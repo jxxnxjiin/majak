@@ -1,0 +1,151 @@
+/**
+ * 디버그용 게임 서버: public/ 정적 파일 + WebSocket(/ws).
+ *
+ *   npm run serve            → http://localhost:8787
+ *   PORT=9000 npm run serve
+ *
+ * 브라우저 한 탭 = 세션 하나 (사람 1 + 봇 3). 세션 id 는 브라우저 localStorage 에 저장돼서
+ * 새로고침해도 이어서 친다.
+ */
+import { createServer, type Server } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { GameSession, type Send } from './session.ts';
+import type { ClientMsg } from './protocol.ts';
+
+const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+};
+
+/** 연결이 끊긴 세션을 얼마나 살려둘지 */
+const IDLE_TTL_MS = 30 * 60 * 1000;
+
+export interface ServerOptions {
+  port?: number;
+  host?: string;
+  botDelayMs?: number;
+}
+
+export interface RunningServer {
+  server: Server;
+  port: number;
+  sessions: Map<string, GameSession>;
+  close(): Promise<void>;
+}
+
+export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
+  const sessions = new Map<string, GameSession>();
+  const idleTimers = new Map<string, NodeJS.Timeout>();
+
+  const http = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? '/', 'http://x');
+      const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+      const file = normalize(join(PUBLIC_DIR, rel));
+      if (!file.startsWith(PUBLIC_DIR) || file.includes(`${sep}..`)) {
+        res.writeHead(403).end();
+        return;
+      }
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end('not found');
+    }
+  });
+
+  const wss = new WebSocketServer({ server: http, path: '/ws' });
+
+  const dropSession = (id: string) => {
+    sessions.get(id)?.close();
+    sessions.delete(id);
+    clearTimeout(idleTimers.get(id));
+    idleTimers.delete(id);
+  };
+
+  wss.on('connection', (ws: WebSocket) => {
+    let session: GameSession | null = null;
+    const send: Send = (msg) => {
+      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+    };
+    const bind = (s: GameSession) => {
+      if (session && session !== s) session.detach(send);
+      session = s;
+      clearTimeout(idleTimers.get(s.id));
+      idleTimers.delete(s.id);
+      s.attach(send);
+    };
+
+    ws.on('message', (data) => {
+      let msg: ClientMsg;
+      try {
+        msg = JSON.parse(String(data));
+      } catch {
+        send({ type: 'error', message: 'JSON 아님' });
+        return;
+      }
+      if (msg.type === 'hello') {
+        const s = msg.sessionId ? sessions.get(msg.sessionId) : undefined;
+        if (s) bind(s);
+        else send({ type: 'error', message: 'no-session' });
+      } else if (msg.type === 'new') {
+        if (session) dropSession(session.id);
+        const id = randomUUID();
+        const s = new GameSession(id, {
+          seed: msg.seed || id,
+          length: msg.length === 'east' ? 'east' : 'south',
+          botDelayMs: opts.botDelayMs,
+        });
+        sessions.set(id, s);
+        bind(s);
+      } else if (session) {
+        session.handle(msg);
+      } else {
+        send({ type: 'error', message: '세션 없음: 먼저 new 를 보내줘' });
+      }
+    });
+
+    ws.on('close', () => {
+      const s = session;
+      if (!s) return;
+      s.detach(send);
+      idleTimers.set(s.id, setTimeout(() => dropSession(s.id), IDLE_TTL_MS).unref());
+    });
+  });
+
+  return new Promise((resolve) => {
+    http.listen(opts.port ?? 8787, opts.host ?? '127.0.0.1', () => {
+      const addr = http.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      resolve({
+        server: http,
+        port,
+        sessions,
+        close: async () => {
+          for (const id of [...sessions.keys()]) dropSession(id);
+          for (const c of wss.clients) c.terminate();
+          await new Promise<void>((r) => wss.close(() => r()));
+          await new Promise<void>((r) => http.close(() => r()));
+        },
+      });
+    });
+  });
+}
+
+// 직접 실행했을 때만 서버를 띄움
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const port = Number(process.env.PORT ?? 8787);
+  const host = process.env.HOST ?? '127.0.0.1';
+  const botDelayMs = process.env.BOT_DELAY ? Number(process.env.BOT_DELAY) : undefined;
+  startServer({ port, host, botDelayMs }).then((s) => {
+    console.log(`마작 디버그 서버: http://localhost:${s.port}`);
+  });
+}

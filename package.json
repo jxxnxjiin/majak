@@ -8,10 +8,15 @@
     "test": "node --test tests/",
     "typecheck": "tsc",
     "sim": "node scripts/sim.ts",
-    "oracle": "node scripts/oracle/gen.ts 20000 $RANDOM | .venv/bin/python scripts/oracle/check.py && node scripts/oracle/fromGames.ts 1000 | .venv/bin/python scripts/oracle/check.py"
+    "oracle": "node scripts/oracle/gen.ts 20000 $RANDOM | .venv/bin/python scripts/oracle/check.py && node scripts/oracle/fromGames.ts 1000 | .venv/bin/python scripts/oracle/check.py",
+    "serve": "node src/server/server.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "ws": "^8.23.2"
   }
 }

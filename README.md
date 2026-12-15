@@ -1,6 +1,6 @@
 # mahjong
 
-일본 리치마작(4인) 게임. 지금은 백엔드 엔진만. 나중에 3D 클라이언트와 Claude API 봇을 붙일 예정.
+일본 리치마작(4인) 게임. 지금은 백엔드 엔진 + 브라우저 디버그 화면. 나중에 3D 클라이언트와 Claude API 봇을 붙일 예정.
 
 Node 26 + TypeScript (빌드 없이 Node가 `.ts`를 바로 실행. 그래서 `enum` 같은 문법은 쓰지 않음).
 
@@ -11,7 +11,11 @@ npm run typecheck # tsc
 npm run sim -- --seed 7          # 봇 4명의 한 국을 텍스트로 관전
 npm run sim -- --match 1         # 반장전 한 판 (국별 결과/점수)
 npm run sim -- --matches 300     # 반장전 통계 (--east 동풍전, --bots simple,random,... 좌석별 봇)
+npm run serve                    # http://localhost:8787 에서 봇 3명이랑 직접 치기
 ```
+
+`serve` 옵션: `PORT=9000`, `HOST=0.0.0.0` (다른 기기에서 접속), `BOT_DELAY=300` (봇 타패 간격 ms, 기본 600).
+디버그 화면에서 패에 마우스를 올리면 버린 뒤 샹텐/유효패가 옆에 나온다.
 
 ### 점수 계산 교차검증 (선택)
 
@@ -40,6 +44,9 @@ src/core/       순수 로직 (네트워크, 화면, AI를 모름)
   scenario.ts   테스트용: 배패/쯔모 순서를 지정한 패산
 src/players/    Player 인터페이스, SimpleBot(유효패 최대), 테스트용 Random/Tsumogiri 봇
 src/game/       playRound / playMatch 드라이버 (+ 리플레이), 텍스트 로그
+src/server/     protocol.ts (클라이언트↔서버 JSON 메시지), session.ts (사람 1 + 봇 3 대국, 재접속),
+                server.ts (정적 파일 + WebSocket /ws)
+public/         디버그 클라이언트 (빌드 없는 HTML/JS). 3D 클라이언트도 같은 프로토콜을 쓰면 됨
 scripts/sim.ts  봇 시뮬레이션 CLI
 scripts/oracle/ 점수 계산 교차검증 (랜덤 화료 생성기 + Python 비교)
 ```
@@ -74,6 +81,6 @@ scripts/oracle/ 점수 계산 교차검증 (랜덤 화료 생성기 + Python 비
 - [x] **M2** 울기 없는 한 국 (쯔모, 타패, 화료, 유국, 더블론/두파). 봇 4명이 텍스트로 대국
 - [x] **M3** 치·퐁·깡, 리치, 후리텐, 울기 우선순위, 도중유국
 - [x] **M4** 점수 계산 (직접 구현 + Python `mahjong` 교차검증 10만+ 건 0 불일치), 반장전 진행
-- [ ] **M5** WebSocket 서버 + 디버그 화면으로 사람이 플레이
+- [x] **M5** WebSocket 서버 + 디버그 화면으로 사람이 플레이
 - [ ] **M6** ClaudeBot: 평소엔 SimpleBot이 타패하고, 중요한 순간과 대사만 Claude가 담당
 - [ ] 3D 클라이언트

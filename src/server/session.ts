@@ -1,0 +1,298 @@
+/**
+ * 대국 세션: 사람 1명 + 봇 3명이 반장전(또는 동풍전) 하나를 친다.
+ *
+ * 통신 방식(WebSocket 등)은 모른다. 메시지를 내보낼 send 함수만 붙였다 뗐다 한다.
+ * 그래서 브라우저 새로고침으로 연결이 끊겨도 판은 그대로 기다리고, 다시 붙으면 이어서 친다.
+ */
+import { applyRoundResult, nextRoundConfig, ranking, startMatch, type MatchLength, type MatchState } from '../core/match.ts';
+import { sameAction, viewFor, visibleCounts, type Action, type GameEvent, type PlayerView, type RoundState } from '../core/round.ts';
+import { uraDoraIndicators } from '../core/wall.ts';
+import { discardOptions } from '../core/shanten.ts';
+import { countsFromTiles } from '../core/tiles.ts';
+import { YAKU_NAMES } from '../core/scoring/score.ts';
+import type { Seat } from '../core/hand.ts';
+import { playRound } from '../game/playRound.ts';
+import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
+import { SimpleBot } from '../players/simpleBot.ts';
+import type { Player } from '../players/types.ts';
+import type { ClientMsg, DiscardHint, RoundEndInfo, ServerMsg } from './protocol.ts';
+
+export type Send = (msg: ServerMsg) => void;
+
+export class SessionClosedError extends Error {}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const WIND = ['東', '南', '西', '北'];
+
+/** 사람 쪽 Player: decide 가 불리면 클라이언트에 묻고, 답이 올 때까지 기다린다 */
+class RemotePlayer implements Player {
+  readonly name: string;
+  private session: GameSession;
+  pending: { legal: Action[]; hints: DiscardHint[]; resolve: (a: Action) => void; reject: (e: Error) => void } | null = null;
+
+  constructor(name: string, session: GameSession) {
+    this.name = name;
+    this.session = session;
+  }
+
+  decide(view: PlayerView, legal: Action[]): Promise<Action> {
+    // 선택지가 패스뿐이면 묻지 않는다
+    if (legal.length === 1 && legal[0].type === 'pass') return Promise.resolve(legal[0]);
+    return new Promise((resolve, reject) => {
+      this.pending = { legal, hints: hintsFor(view, legal), resolve, reject };
+      this.session.sendAsk();
+    });
+  }
+
+  /** 클라이언트가 고른 행동. 불가능한 행동이면 에러 문자열 */
+  answer(action: Action): string | null {
+    const p = this.pending;
+    if (!p) return '지금은 고를 차례가 아니야';
+    const chosen = p.legal.find((a) => sameAction(a, action));
+    if (!chosen) return `불가능한 행동: ${JSON.stringify(action)}`;
+    this.pending = null;
+    p.resolve(chosen);
+    return null;
+  }
+}
+
+/** 봇이 너무 빨리 두면 화면에서 안 보이니까 타패 전에 잠깐 쉰다 */
+class Paced implements Player {
+  readonly name: string;
+  private inner: Player;
+  private delayMs: number;
+  private session: GameSession;
+  constructor(inner: Player, delayMs: number, session: GameSession) {
+    this.inner = inner;
+    this.name = inner.name;
+    this.delayMs = delayMs;
+    this.session = session;
+  }
+  async decide(view: PlayerView, legal: Action[]): Promise<Action> {
+    if (this.delayMs > 0 && legal.some((a) => a.type === 'discard')) await sleep(this.delayMs);
+    this.session.throwIfClosed();
+    return this.inner.decide(view, legal);
+  }
+}
+
+function hintsFor(view: PlayerView, legal: Action[]): DiscardHint[] {
+  if (!legal.some((a) => a.type === 'discard')) return [];
+  const opts = discardOptions(countsFromTiles(view.hand.concealed), view.hand.melds.length, visibleCounts(view));
+  return opts.map((o) => ({ kind: o.kind, shanten: o.shanten, ukeire: o.ukeire, ukeireCount: o.ukeireCount }));
+}
+
+export interface SessionOptions {
+  seed: string;
+  length?: MatchLength;
+  /** 사람이 앉는 자리 (기본 0 = 동가) */
+  humanSeat?: Seat;
+  humanName?: string;
+  /** 봇 타패 간격 (ms). 테스트에선 0 */
+  botDelayMs?: number;
+}
+
+export class GameSession {
+  readonly id: string;
+  readonly seat: Seat;
+  readonly names: string[];
+  private players: Player[];
+  private human: RemotePlayer;
+  private send: Send | null = null;
+  private closed = false;
+  private lastView: PlayerView | null = null;
+  private lastRoundEnd: RoundEndInfo | null = null;
+  private waitNext: (() => void) | null = null;
+  private finalRanking: Extract<ServerMsg, { type: 'matchEnd' }>['ranking'] | null = null;
+  private logTail: string[] = [];
+  readonly opts: Required<SessionOptions>;
+  /** run() 이 끝나면 resolve */
+  readonly done: Promise<void>;
+
+  constructor(id: string, opts: SessionOptions) {
+    this.id = id;
+    this.opts = { length: 'south', humanSeat: 0, humanName: '나', botDelayMs: 600, ...opts };
+    this.seat = this.opts.humanSeat;
+    this.human = new RemotePlayer(this.opts.humanName, this);
+    const botNames = ['냥봇', '멍봇', '삐봇'];
+    let b = 0;
+    this.players = ([0, 1, 2, 3] as Seat[]).map((s) =>
+      s === this.seat ? this.human : new Paced(new SimpleBot(botNames[b++]), this.opts.botDelayMs, this),
+    );
+    this.names = this.players.map((p) => p.name);
+    this.done = this.run().catch((e) => {
+      if (!(e instanceof SessionClosedError)) {
+        console.error(`[session ${id}]`, e);
+        this.emit({ type: 'error', message: `서버 오류: ${(e as Error).message}` });
+      }
+    });
+  }
+
+  // ---------- 연결 ----------
+
+  /** 클라이언트 연결. 지금 상태를 처음부터 다시 보내준다 */
+  attach(send: Send): void {
+    this.send = send;
+    send({ type: 'session', id: this.id, seat: this.seat, names: this.names });
+    for (const text of this.logTail) send({ type: 'log', text });
+    if (this.lastView) send({ type: 'view', view: this.lastView });
+    if (this.finalRanking) send({ type: 'matchEnd', ranking: this.finalRanking });
+    else if (this.waitNext && this.lastRoundEnd) send({ type: 'roundEnd', info: this.lastRoundEnd });
+    else this.sendAsk();
+  }
+
+  detach(send: Send): void {
+    if (this.send === send) this.send = null;
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.send = null;
+    this.human.pending?.reject(new SessionClosedError());
+    this.human.pending = null;
+  }
+
+  throwIfClosed(): void {
+    if (this.closed) throw new SessionClosedError();
+  }
+
+  get ended(): boolean {
+    return this.finalRanking !== null || this.closed;
+  }
+
+  handle(msg: ClientMsg): void {
+    if (msg.type === 'action') {
+      const err = this.human.answer(msg.action);
+      if (err) this.emit({ type: 'error', message: err });
+    } else if (msg.type === 'next') {
+      const w = this.waitNext;
+      this.waitNext = null;
+      w?.();
+    }
+  }
+
+  sendAsk(): void {
+    const p = this.human.pending;
+    if (p) this.emit({ type: 'ask', legal: p.legal, hints: p.hints });
+  }
+
+  private emit(msg: ServerMsg): void {
+    this.send?.(msg);
+  }
+
+  private log(text: string): void {
+    this.logTail.push(text);
+    if (this.logTail.length > 200) this.logTail.shift();
+    this.emit({ type: 'log', text });
+  }
+
+  // ---------- 진행 ----------
+
+  private async run(): Promise<void> {
+    let match = startMatch({ seed: this.opts.seed, length: this.opts.length });
+    let guard = 0;
+    while (!match.ended) {
+      if (++guard > 200) throw new Error('국이 너무 많음');
+      const cfg = nextRoundConfig(match);
+      const rec = await playRound(cfg, this.players, {
+        onState: (s) => {
+          this.throwIfClosed();
+          this.lastView = viewFor(s, this.seat);
+          this.emit({ type: 'view', view: this.lastView });
+        },
+        onEvent: (e) => {
+          const line = this.describe(e);
+          if (line) this.log(line);
+        },
+      });
+      const before = match;
+      match = applyRoundResult(match, rec.final);
+      this.lastRoundEnd = roundEndInfo(before, match, rec.final, this.names);
+      // 다음 국 버튼을 누를 때까지 기다림
+      await new Promise<void>((resolve) => {
+        this.waitNext = resolve;
+        this.emit({ type: 'roundEnd', info: this.lastRoundEnd! });
+      });
+      this.throwIfClosed();
+    }
+    this.finalRanking = ranking(match.scores).map((seat) => ({ seat, name: this.names[seat], score: match.scores[seat] }));
+    this.log(`종국! ${this.finalRanking.map((r, i) => `${i + 1}위 ${r.name} ${r.score}`).join(' · ')}`);
+    this.emit({ type: 'matchEnd', ranking: this.finalRanking });
+  }
+
+  /** 사람 눈에 보이는 이벤트만 로그로 (남의 쯔모패는 비밀) */
+  private describe(e: GameEvent): string | null {
+    const n = (seat: number) => this.names[seat];
+    switch (e.type) {
+      case 'start':
+        return `── ${WIND[e.roundWind - 27]}${e.roundNumber}국 ${e.honba}본장 · 친 ${n(e.dealer)} · 도라표시 ${t(e.doraIndicator)} ──`;
+      case 'draw':
+        return null;
+      case 'discard':
+        return e.riichi ? `${n(e.seat)}: 리치! (${t(e.tile)})` : null;
+      case 'call':
+        return `${n(e.seat)}: ${formatMeld(e.meld)}`;
+      case 'riichi':
+        return null;
+      case 'dora':
+        return `깡도라 표시 ${t(e.indicator)}`;
+      case 'end': {
+        const r = e.result;
+        if (r.type === 'win') {
+          return r.wins
+            .map((w) => `${n(w.winner)} ${w.from === null ? '쯔모' : `론 (방총 ${n(w.from)})`} ${t(w.tile)}`)
+            .join(' / ');
+        }
+        return r.reason === 'exhaustive' ? '황패유국' : '도중유국';
+      }
+    }
+  }
+}
+
+function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, names: string[]): RoundEndInfo {
+  if (s.phase.kind !== 'ended') throw new Error('끝나지 않은 국');
+  const { result, settlement } = s.phase;
+  const title = `${WIND[Math.floor(before.roundIndex / 4)]}${(before.roundIndex % 4) + 1}국 ${before.honba}본장`;
+  const ura = uraDoraIndicators(s.wall);
+  const info: RoundEndInfo = {
+    title,
+    wins: [],
+    draw: null,
+    tenpaiHands: [],
+    deltas: [...settlement.deltas],
+    scoresAfter: [...after.scores],
+    matchEnded: after.ended,
+  };
+  if (result.type === 'win') {
+    info.wins = result.wins.map((w) => {
+      const sc = w.score;
+      const riichi = s.seats[w.winner].riichi !== null;
+      return {
+        winner: w.winner,
+        from: w.from,
+        tile: w.tile,
+        hand: { concealed: [...s.hands[w.winner].concealed], melds: [...s.hands[w.winner].melds] },
+        yaku: sc.yaku.map((y) => ({ name: YAKU_NAMES[y.id], han: y.han, yakuman: y.yakuman })),
+        dora: sc.dora,
+        aka: sc.aka,
+        ura: sc.ura,
+        han: sc.han,
+        fu: sc.fu,
+        limit: sc.limit ? LIMIT_NAMES[sc.limit] : null,
+        uraIndicators: riichi ? ura.slice(0, s.wall.doraRevealed) : [],
+      };
+    });
+  } else if (result.reason === 'exhaustive') {
+    const who = result.tenpai.map((seat) => names[seat]).join(', ');
+    const nagashi = result.nagashi.length ? ` · 유국만관: ${result.nagashi.map((seat) => names[seat]).join(', ')}` : '';
+    info.draw = `황패유국 · 텐파이: ${who || '없음'}${nagashi}`;
+    info.tenpaiHands = result.tenpai.map((seat) => ({
+      seat,
+      hand: { concealed: [...s.hands[seat].concealed], melds: [...s.hands[seat].melds] },
+    }));
+  } else {
+    const ABORT = { sanchahou: '산가호', kyuushu: '구종구패', suufon: '사풍연타', suucha_riichi: '사가리치', suukaikan: '사깡유국' };
+    info.draw = `도중유국 · ${ABORT[result.reason]}`;
+  }
+  return info;
+}
