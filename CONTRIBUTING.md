@@ -21,19 +21,40 @@ python3 -m venv .venv && .venv/bin/pip install mahjong
 npm run oracle
 ```
 
-## 작업 흐름
+## 브랜치와 작업 흐름
 
-1. `main`에서 기능 브랜치를 만듭니다: `feature/<마일스톤>-<주제>` (예: `feature/m6-claudebot`).
-2. 작업 후 `npm test`와 `npm run typecheck`가 모두 통과하는지 확인합니다. Claude Code를 쓴다면 커밋 전에 `/contrib-check`로 테스트와 규칙 검사를 한 번에 할 수 있습니다.
-3. `main`으로 머지할 때는 머지 커밋을 남깁니다 (`git merge --no-ff`).
+여러 명이 같이 작업하므로 브랜치를 세 단계로 나눕니다.
+
+| 브랜치 | 역할 | 직접 커밋 |
+|---|---|---|
+| `main` | 검증이 끝난 안정 버전 | 금지 (develop에서만 올라옴) |
+| `develop` | 기능을 모아 검증하는 통합 브랜치 | 금지 (feature PR로만 병합) |
+| `feature/<마일스톤>-<주제>` | 각자 작업하는 브랜치 (예: `feature/m6-claudebot`) | 자유 |
+
+1. **feature 브랜치에서 자유롭게 작업합니다.** 항상 최신 `develop`에서 만듭니다.
+   ```bash
+   git switch develop && git pull
+   git switch -c feature/m6-claudebot
+   ```
+   커밋 전에 `npm test`와 `npm run typecheck`가 통과하는지 확인합니다. Claude Code를 쓴다면 `/contrib-check`로 테스트와 규칙 검사를 한 번에 할 수 있습니다.
+2. **feature 브랜치는 `develop`에만 병합하며, 병합은 PR로 합니다.**
+   - 브랜치를 push하고 `develop` 대상으로 PR을 엽니다. PR 제목은 커밋 메시지 형식을 따릅니다.
+   - 다른 사람이 리뷰한 뒤 병합합니다. 병합 방식은 "Create a merge commit"(머지 커밋 남기기)입니다.
+   - 작업 중 `develop`이 앞서 나갔다면 `develop`을 feature 브랜치로 merge해서 충돌을 feature 쪽에서 해결합니다.
+   - 병합이 끝난 feature 브랜치는 지웁니다.
+   - feature 브랜치를 `main`으로 바로 PR하지 않습니다.
+3. **`develop`에서 검증이 끝나면 `main`으로 올립니다.** `develop` → `main` PR을 엽니다. 병합 전에 아래를 확인합니다.
+   - `npm test`, `npm run typecheck` 통과
+   - 점수 계산이 바뀌었다면 `npm run oracle` 통과
+   - `npm run serve`로 실제로 몇 국 쳐 봤을 때 이상 없음
 
 ## 커밋 메시지
 
-한국어로, 마일스톤 번호를 앞에 붙입니다. 한 마일스톤을 여러 커밋으로 나누면 `(1/2)`처럼 표시합니다.
+한국어로, 마일스톤 번호를 앞에 붙입니다. 한 마일스톤을 여러 커밋으로 나누면 `(1/2)`처럼 표시합니다. 마일스톤과 무관한 작업(문서, 설정 등)은 번호 없이 한국어 요약만 씁니다.
 
 ```
 M4(1/2): 점수 계산 (역/부수/도라/지불) + 정산, Python mahjong 교차검증
-Merge feature/m4-scoring: M4 점수 계산 + 반장전
+M5: 디버그 화면 개선 (봇 생각 시간 버그 수정 + 화면에서 조절)
 ```
 
 ## 코드 원칙
