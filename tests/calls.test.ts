@@ -104,13 +104,14 @@ test('안깡: 도라 즉시 공개, 영상개화, 천화 아님', () => {
 });
 
 test('가깡 → 창깡, 동순 후리텐은 내 타패로 해제', () => {
-  // 좌석1: 46s 간짱 텐파이. 친이 5s 를 버리면 좌석1 은 패스(→동순 후리텐), 좌석2 가 퐁.
+  // 좌석1: 46s 간짱 텐파이 (역 없음 → 론 불가, 하지만 화료패를 보냈으니 동순 후리텐). 좌석2 가 퐁.
+  // 가깡 때는 창깡이 역이 되어 론 가능.
   let s = start({
     hands: [N0, '123m456p789m46s11z', '258m369m147p255s2z', '258m134679p4567z'],
     draws: '5s9p9p9p5s',
   });
   s = act(s, 0, { type: 'discard', tile: tileIn(s, 0, '5s') });
-  assert.deepEqual(types(s, 1), ['ron', 'chi', 'pass']); // 46s 로 치도 가능
+  assert.deepEqual(types(s, 1), ['chi', 'pass'], '역이 없어 론 불가, 46s 로 치는 가능');
   s = act(s, 1, { type: 'pass' });
   s = act(s, 2, legalActions(s, 2).find((a) => a.type === 'pon')!);
   assert.ok(viewFor(s, 1).furiten, '론 패스 → 동순 후리텐');
@@ -150,8 +151,8 @@ test('리치: 텐파이 유지 타패만 선언 가능, 이후 쯔모기리만, 
 });
 
 test('리치 선언패로 론 당하면 리치 불성립', () => {
-  // 좌석1 이 9m 단기 대기, 친이 9m 으로 리치 선언
-  let s = start({ hands: ['123m456p789s1122z', '123m456p789s444z9m', '258m369p258s3467z', '258m147p147s3567z'], draws: '9m' });
+  // 좌석1 이 9m 단기 대기 (백 커쯔로 역 있음), 친이 9m 으로 리치 선언
+  let s = start({ hands: ['123m456p789s1122z', '123m456p789s555z9m', '258m369p258s3467z', '258m147p147s3567z'], draws: '9m' });
   s = act(s, 0, { type: 'discard', tile: s.drawnTile!, riichi: true });
   s = act(s, 1, { type: 'ron' });
   assert.equal(s.seats[0].riichi?.established, false);
