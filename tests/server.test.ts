@@ -131,3 +131,45 @@ test('서버: public 밖 파일은 못 읽음', async () => {
     await srv.close();
   }
 });
+
+test('서버: BOT_DELAY 를 안 주면 봇 타패 간격 기본값(1000ms)이 적용된다', async () => {
+  // 예전엔 botDelayMs: undefined 가 기본값을 덮어써서 봇이 쉬지 않고 연달아 버렸음
+  const srv = await startServer({ port: 0 });
+  try {
+    const c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'new', seed: 'delay' });
+    await c.next('session');
+    const [session] = srv.sessions.values();
+    assert.equal(session.opts.botDelayMs, 1000);
+    c.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: config 메시지로 봇 생각 시간을 바꾼다 (0~5000ms로 자름)', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'new', seed: 'config' });
+    const hello = await c.next('session');
+    assert.equal(hello.botDelayMs, 0);
+    const [session] = srv.sessions.values();
+    const setAndRead = async (botDelayMs: unknown) => {
+      c.send({ type: 'config', botDelayMs });
+      // 메시지 처리 순서는 보장되니까 아무 응답이나 하나 더 받으면 반영돼 있음
+      c.send({ type: 'hello', sessionId: session.id });
+      await c.next('session');
+      return session.opts.botDelayMs;
+    };
+    assert.equal(await setAndRead(1500), 1500);
+    assert.equal(await setAndRead(99999), 5000);
+    assert.equal(await setAndRead(-3), 0);
+    assert.equal(await setAndRead('abc'), 0); // 숫자가 아니면 무시
+    c.close();
+  } finally {
+    await srv.close();
+  }
+});

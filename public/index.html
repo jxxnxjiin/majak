@@ -16,10 +16,37 @@
       <section class="seat bottom" data-rel="0"></section>
     </main>
     <aside id="side">
-      <div id="status">연결 중…</div>
-      <div id="hint"></div>
-      <ul id="log"></ul>
-      <button id="newGame" class="ghost">새 대국</button>
+      <header class="side-head">
+        <span class="title">마작 디버그</span>
+        <span id="status" class="status">연결 중…</span>
+      </header>
+
+      <section class="panel">
+        <h3>봇 생각 시간</h3>
+        <div class="delay">
+          <input id="delay" type="range" min="0" max="5000" step="100" />
+          <output id="delayOut" class="mono"></output>
+        </div>
+        <div class="presets">
+          <button data-ms="0">즉시</button>
+          <button data-ms="500">0.5s</button>
+          <button data-ms="1000">1s</button>
+          <button data-ms="2000">2s</button>
+          <button data-ms="4000">4s</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3>타패 힌트 <span class="muted">· 패에 마우스</span></h3>
+        <div id="hint" class="hint"><span class="muted">내 차례가 되면 표시</span></div>
+      </section>
+
+      <section class="panel grow">
+        <h3>로그 <label class="muted check"><input id="hideDiscards" type="checkbox" /> 타패 숨기기</label></h3>
+        <ol id="log" class="mono"></ol>
+      </section>
+
+      <button id="newGame" class="btn">새 대국</button>
     </aside>
   </div>
 
@@ -29,7 +56,7 @@
 
   <template id="startTpl">
     <h2>새 대국</h2>
-    <p class="sub">나 + 봇 3명 (냥봇 · 멍봇 · 삐봇)</p>
+    <p class="muted">나 + 봇 3명 (냥봇 · 멍봇 · 삐봇)</p>
     <label>길이
       <select name="length">
         <option value="south">반장전 (동·남)</option>
@@ -37,7 +64,7 @@
       </select>
     </label>
     <label>시드 <input name="seed" placeholder="비우면 랜덤" /></label>
-    <button class="primary" data-act="start">시작!</button>
+    <button class="btn primary" data-act="start">시작</button>
   </template>
 
   <script type="module" src="app.js"></script>
