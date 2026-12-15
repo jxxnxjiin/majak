@@ -19,7 +19,9 @@ export type ClientMsg =
   /** ask 에 대한 답. legal 중 하나여야 함 */
   | { type: 'action'; action: Action }
   /** 국 결과 화면에서 다음 국으로 */
-  | { type: 'next' };
+  | { type: 'next' }
+  /** 디버그 설정. botDelayMs = 봇 생각 시간 (0~5000ms) */
+  | { type: 'config'; botDelayMs: number };
 
 // ---------- 서버 → 클라이언트 ----------
 
@@ -62,7 +64,7 @@ export interface RoundEndInfo {
 }
 
 export type ServerMsg =
-  | { type: 'session'; id: string; seat: Seat; names: string[] }
+  | { type: 'session'; id: string; seat: Seat; names: string[]; botDelayMs: number }
   /** 판 상태가 바뀔 때마다 */
   | { type: 'view'; view: PlayerView }
   /** 내가 결정할 차례. hints 는 타패 후보 분석 (디버그용 도움말) */

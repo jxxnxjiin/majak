@@ -21,8 +21,17 @@ export type Send = (msg: ServerMsg) => void;
 
 export class SessionClosedError extends Error {}
 
+/** 프론트에서 정할 수 있는 봇 생각 시간 상한 */
+export const MAX_BOT_DELAY_MS = 5000;
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const WIND = ['東', '南', '西', '北'];
+const SUIT_KO = ['만', '통', '삭'];
+/** 로그용 패 이름: 3만 / 5통 / 7삭 / 東 */
+const tileKo = (tile: number) => {
+  const k = tile >> 2;
+  return k >= 27 ? t(tile) : `${(k % 9) + 1}${SUIT_KO[Math.floor(k / 9)]}`;
+};
 
 /** 사람 쪽 Player: decide 가 불리면 클라이언트에 묻고, 답이 올 때까지 기다린다 */
 class RemotePlayer implements Player {
@@ -56,20 +65,19 @@ class RemotePlayer implements Player {
   }
 }
 
-/** 봇이 너무 빨리 두면 화면에서 안 보이니까 타패 전에 잠깐 쉰다 */
+/** 봇이 너무 빨리 두면 화면에서 안 보이니까 타패 전에 잠깐 쉰다 (시간은 세션 설정을 매번 읽음) */
 class Paced implements Player {
   readonly name: string;
   private inner: Player;
-  private delayMs: number;
   private session: GameSession;
-  constructor(inner: Player, delayMs: number, session: GameSession) {
+  constructor(inner: Player, session: GameSession) {
     this.inner = inner;
     this.name = inner.name;
-    this.delayMs = delayMs;
     this.session = session;
   }
   async decide(view: PlayerView, legal: Action[]): Promise<Action> {
-    if (this.delayMs > 0 && legal.some((a) => a.type === 'discard')) await sleep(this.delayMs);
+    const delayMs = this.session.opts.botDelayMs;
+    if (delayMs > 0 && legal.some((a) => a.type === 'discard')) await sleep(delayMs);
     this.session.throwIfClosed();
     return this.inner.decide(view, legal);
   }
@@ -87,7 +95,7 @@ export interface SessionOptions {
   /** 사람이 앉는 자리 (기본 0 = 동가) */
   humanSeat?: Seat;
   humanName?: string;
-  /** 봇 타패 간격 (ms). 테스트에선 0 */
+  /** 봇 타패 간격 (ms, 기본 1000). 테스트에선 0 */
   botDelayMs?: number;
 }
 
@@ -110,13 +118,20 @@ export class GameSession {
 
   constructor(id: string, opts: SessionOptions) {
     this.id = id;
-    this.opts = { length: 'south', humanSeat: 0, humanName: '나', botDelayMs: 600, ...opts };
+    // opts 에 undefined 로 들어온 값이 기본값을 덮어쓰지 않게 ?? 로 채운다
+    this.opts = {
+      seed: opts.seed,
+      length: opts.length ?? 'south',
+      humanSeat: opts.humanSeat ?? 0,
+      humanName: opts.humanName ?? '나',
+      botDelayMs: opts.botDelayMs ?? 1000,
+    };
     this.seat = this.opts.humanSeat;
     this.human = new RemotePlayer(this.opts.humanName, this);
     const botNames = ['냥봇', '멍봇', '삐봇'];
     let b = 0;
     this.players = ([0, 1, 2, 3] as Seat[]).map((s) =>
-      s === this.seat ? this.human : new Paced(new SimpleBot(botNames[b++]), this.opts.botDelayMs, this),
+      s === this.seat ? this.human : new Paced(new SimpleBot(botNames[b++]), this),
     );
     this.names = this.players.map((p) => p.name);
     this.done = this.run().catch((e) => {
@@ -132,7 +147,7 @@ export class GameSession {
   /** 클라이언트 연결. 지금 상태를 처음부터 다시 보내준다 */
   attach(send: Send): void {
     this.send = send;
-    send({ type: 'session', id: this.id, seat: this.seat, names: this.names });
+    send({ type: 'session', id: this.id, seat: this.seat, names: this.names, botDelayMs: this.opts.botDelayMs });
     for (const text of this.logTail) send({ type: 'log', text });
     if (this.lastView) send({ type: 'view', view: this.lastView });
     if (this.finalRanking) send({ type: 'matchEnd', ranking: this.finalRanking });
@@ -168,6 +183,13 @@ export class GameSession {
       const w = this.waitNext;
       this.waitNext = null;
       w?.();
+    } else if (msg.type === 'config') {
+      const ms = Number(msg.botDelayMs);
+      if (!Number.isFinite(ms)) {
+        this.emit({ type: 'error', message: `봇 생각 시간이 숫자가 아님: ${msg.botDelayMs}` });
+        return;
+      }
+      this.opts.botDelayMs = Math.round(Math.min(MAX_BOT_DELAY_MS, Math.max(0, ms)));
     }
   }
 
@@ -225,17 +247,17 @@ export class GameSession {
     const n = (seat: number) => this.names[seat];
     switch (e.type) {
       case 'start':
-        return `── ${WIND[e.roundWind - 27]}${e.roundNumber}국 ${e.honba}본장 · 친 ${n(e.dealer)} · 도라표시 ${t(e.doraIndicator)} ──`;
+        return `── ${WIND[e.roundWind - 27]}${e.roundNumber}국 ${e.honba}본장 · 친 ${n(e.dealer)} · 도라표시 ${tileKo(e.doraIndicator)} ──`;
       case 'draw':
         return null;
       case 'discard':
-        return e.riichi ? `${n(e.seat)}: 리치! (${t(e.tile)})` : null;
+        return e.riichi ? `${n(e.seat)}: 리치! (${tileKo(e.tile)})` : `${n(e.seat)}: ${tileKo(e.tile)}${e.tsumogiri ? ' (쯔모기리)' : ''}`;
       case 'call':
         return `${n(e.seat)}: ${formatMeld(e.meld)}`;
       case 'riichi':
         return null;
       case 'dora':
-        return `깡도라 표시 ${t(e.indicator)}`;
+        return `깡도라 표시 ${tileKo(e.indicator)}`;
       case 'end': {
         const r = e.result;
         if (r.type === 'win') {

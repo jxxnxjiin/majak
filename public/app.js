@@ -2,11 +2,12 @@
 // 서버가 보내준 내 시점(view)과 할 수 있는 행동(legal)만으로 화면을 그린다.
 
 const $ = (sel) => document.querySelector(sel);
-const AVATAR = { 나: '🙂', 냥봇: '🐱', 멍봇: '🐶', 삐봇: '🤖' };
 const WIND = ['東', '南', '西', '北'];
 const HONOR = ['東', '南', '西', '北', '白', '發', '中'];
-const SUIT_CHAR = { m: '萬', p: '筒', s: '索' };
+const SUIT_CHAR = { m: '만', p: '통', s: '삭' };
 const MELD_NAME = { chi: '치', pon: '퐁', minkan: '명깡', ankan: '안깡', kakan: '가깡' };
+const DELAY_KEY = 'mahjong.botDelay';
+const HIDE_KEY = 'mahjong.hideDiscards';
 
 const state = {
   ws: null,
@@ -16,6 +17,12 @@ const state = {
   view: null,
   ask: null, // { legal, hints }
   riichiMode: false,
+  /** 가장 최근에 버려진 패 { seat, idx, at } — 다음 타패까지 강조 */
+  lastDiscard: null,
+  /** 봇 생각 시간 (ms). 서버 값과 맞춘다 */
+  botDelayMs: 1000,
+  /** 지금 차례가 시작된 시각 { seat, at } — 생각 막대용 */
+  turnStart: null,
 };
 
 // ---------- 패 ----------
@@ -25,10 +32,10 @@ const isRed = (t) => t === 16 || t === 52 || t === 88;
 const suitOf = (k) => (k < 9 ? 'm' : k < 18 ? 'p' : k < 27 ? 's' : 'z');
 
 function kindLabel(k) {
-  return k >= 27 ? HONOR[k - 27] : `${(k % 9) + 1}${suitOf(k)}`;
+  return k >= 27 ? HONOR[k - 27] : `${(k % 9) + 1}${SUIT_CHAR[suitOf(k)]}`;
 }
 
-/** 패 하나. opts: { small, back, side, cls } */
+/** 패 하나. opts: { small, back, side, cls, title } */
 function tileEl(t, opts = {}) {
   const el = document.createElement('div');
   el.className = 'tile';
@@ -42,7 +49,7 @@ function tileEl(t, opts = {}) {
   const k = kindOf(t);
   const suit = suitOf(k);
   el.classList.add(suit);
-  el.title = kindLabel(k) + (isRed(t) ? ' (적도라)' : '');
+  el.title = (opts.title ? `${opts.title} ` : '') + kindLabel(k) + (isRed(t) ? ' (적도라)' : '');
   if (suit === 'z') {
     if (k === 31) el.classList.add('dragon-w');
     if (k === 32) el.classList.add('dragon-g');
@@ -75,6 +82,9 @@ function meldEl(m, owner) {
   return box;
 }
 
+const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text !== undefined ? { textContent: text } : {});
+const seatColor = (seat) => `var(--seat${seat})`;
+
 // ---------- 그리기 ----------
 
 function render() {
@@ -87,50 +97,68 @@ function render() {
   renderCenter(v);
 }
 
-function seatHead(v, seat) {
-  const head = document.createElement('div');
-  head.className = 'head';
-  const name = state.names[seat];
+function seatHead(v, seat, active) {
+  const head = el('div', 'head');
+  head.append(el('span', 'seat-id', `S${seat}`), el('span', 'name', state.names[seat]));
   const windK = 27 + ((seat - v.dealer + 4) % 4);
-  head.innerHTML = `<span class="avatar">${AVATAR[name] ?? '🀄'}</span><span>${name}</span>
-    <span class="wind">${HONOR[windK - 27]}${seat === v.dealer ? ' · 친' : ''}</span>`;
-  if (v.riichi[seat]) head.append(Object.assign(document.createElement('span'), { className: 'riichi-stick', title: '리치' }));
-  const sc = document.createElement('span');
-  sc.className = 'score';
-  sc.textContent = v.scores[seat].toLocaleString();
-  head.append(sc);
+  head.append(el('span', seat === v.dealer ? 'badge dealer' : 'badge', `${HONOR[windK - 27]}${seat === v.dealer ? ' 친' : ''}`));
+  if (v.riichi[seat]) head.append(el('span', 'badge riichi', '리치'));
+  if (seat === state.seat && v.furiten) head.append(el('span', 'badge furiten', '후리텐'));
+  if (active) head.append(el('span', 'badge turn', seat === state.seat ? '내 차례' : '생각 중'));
+  head.append(
+    el('span', 'meta mono', `손 ${v.handSizes[seat]} · 버림 ${v.discards[seat].length} · 울기 ${v.melds[seat].length}`),
+    el('span', 'score', v.scores[seat].toLocaleString()),
+  );
   return head;
 }
 
 function pondEl(v, seat) {
-  const pond = document.createElement('div');
-  pond.className = 'pond';
-  const pile = v.discards[seat];
-  const lastIdx = pile.length - 1;
-  const ph = v.phase;
-  pile.forEach((d, i) => {
+  const pond = el('div', 'pond');
+  v.discards[seat].forEach((d, i) => {
     const cls = [d.calledBy !== undefined ? 'called' : '', d.tsumogiri ? 'tsumogiri' : ''];
-    if (ph.kind === 'response' && ph.reason === 'discard' && ph.from === seat && i === lastIdx) cls.push('last');
-    pond.append(tileEl(d.tile, { small: true, side: !!d.riichi, cls: cls.join(' ') }));
+    const ld = state.lastDiscard;
+    if (ld && ld.seat === seat && ld.idx === i) {
+      cls.push('last');
+      if (Date.now() - ld.at < 300) cls.push('fresh');
+    }
+    const notes = [`#${i + 1}`, d.tsumogiri ? '쯔모기리' : '', d.riichi ? '리치 선언' : '', d.calledBy !== undefined ? `${state.names[d.calledBy]}가 울어감` : ''];
+    pond.append(tileEl(d.tile, { small: true, side: !!d.riichi, cls: cls.join(' '), title: notes.filter(Boolean).join(' · ') }));
   });
   return pond;
+}
+
+/** 봇 생각 시간 막대. 다시 그려도 이어지게 시작 시각 기준으로 음수 delay 를 준다 */
+function thinkBar(seat) {
+  if (state.botDelayMs <= 0 || state.turnStart?.seat !== seat) return null;
+  const bar = el('div', 'think');
+  bar.style.animationDuration = `${state.botDelayMs}ms`;
+  bar.style.animationDelay = `${-(Date.now() - state.turnStart.at)}ms`;
+  return bar;
 }
 
 function renderSeat(sec, v, seat) {
   sec.replaceChildren();
   const ph = v.phase;
-  sec.classList.toggle('active', ph.kind === 'turn' && ph.seat === seat);
+  const active = ph.kind === 'turn' && ph.seat === seat;
+  sec.dataset.seat = String(seat);
+  sec.classList.toggle('active', active);
   sec.classList.toggle('mine', seat === state.seat);
-  sec.append(seatHead(v, seat));
+  sec.append(seatHead(v, seat, active));
 
   if (seat !== state.seat) {
-    const line = document.createElement('div');
-    line.className = 'hand-line';
-    const hidden = document.createElement('div');
-    hidden.className = 'row';
-    for (let i = 0; i < v.handSizes[seat]; i++) hidden.append(tileEl(null, { small: true, back: true }));
-    const melds = document.createElement('div');
-    melds.className = 'melds';
+    if (active) {
+      const bar = thinkBar(seat);
+      if (bar) sec.append(bar);
+    }
+    const line = el('div', 'hand-line');
+    const hidden = el('div', 'row');
+    // 쯔모한 직후(손패 3n+2장)면 마지막 한 장을 살짝 떼서 방금 뽑은 패처럼 보여준다
+    const justDrew = active && v.handSizes[seat] % 3 === 2;
+    for (let i = 0; i < v.handSizes[seat]; i++) {
+      const drawn = justDrew && i === v.handSizes[seat] - 1;
+      hidden.append(tileEl(null, { small: true, back: true, cls: drawn ? 'drawn' : '' }));
+    }
+    const melds = el('div', 'melds');
     for (const m of v.melds[seat]) melds.append(meldEl(m, seat));
     line.append(hidden, melds);
     sec.append(line, pondEl(v, seat));
@@ -139,10 +167,8 @@ function renderSeat(sec, v, seat) {
 
   // ----- 내 자리 -----
   sec.append(pondEl(v, seat));
-  const line = document.createElement('div');
-  line.className = 'hand-line';
-  const hand = document.createElement('div');
-  hand.className = 'row my-hand';
+  const line = el('div', 'hand-line');
+  const hand = el('div', 'row my-hand');
   const legal = state.ask?.legal ?? [];
   const discards = legal.filter((a) => a.type === 'discard');
   const riichiTiles = new Set(discards.filter((a) => a.riichi).map((a) => a.tile));
@@ -155,28 +181,25 @@ function renderSeat(sec, v, seat) {
     const canClick = state.riichiMode ? riichiTiles.has(t) : normalTiles.has(t);
     const cls = [t === drawn ? 'drawn' : '', canClick ? 'clickable' : discards.length ? 'dim' : ''];
     if (state.riichiMode && riichiTiles.has(t)) cls.push('riichi-ok');
-    const el = tileEl(t, { cls: cls.join(' ') });
+    const tile = tileEl(t, { cls: cls.join(' '), title: t === drawn ? '쯔모' : '' });
     if (canClick) {
-      el.addEventListener('click', () => act({ type: 'discard', tile: t, ...(state.riichiMode ? { riichi: true } : {}) }));
-      el.addEventListener('mouseenter', () => showHint(kindOf(t)));
+      tile.addEventListener('click', () => act({ type: 'discard', tile: t, ...(state.riichiMode ? { riichi: true } : {}) }));
+      tile.addEventListener('mouseenter', () => showHint(kindOf(t)));
     }
-    hand.append(el);
+    hand.append(tile);
   }
-  const melds = document.createElement('div');
-  melds.className = 'melds';
+  const melds = el('div', 'melds');
   for (const m of v.hand.melds) melds.append(meldEl(m, seat));
   line.append(hand, melds);
-  if (v.furiten) line.append(Object.assign(document.createElement('span'), { className: 'tag warn', textContent: '후리텐' }));
   sec.append(line, actionsEl(v, legal));
 }
 
 function actionsEl(v, legal) {
-  const bar = document.createElement('div');
+  const bar = el('div');
   bar.id = 'actions';
   if (!legal.length) return bar;
   const btn = (label, cls, action) => {
-    const b = document.createElement('button');
-    b.className = cls;
+    const b = el('button', cls);
     if (typeof label === 'string') b.textContent = label;
     else b.append(...label);
     b.addEventListener('click', () => act(action));
@@ -186,15 +209,14 @@ function actionsEl(v, legal) {
   const ph = v.phase;
   if (ph.kind === 'response') {
     const what = ph.reason === 'discard' ? '타패' : ph.reason === 'kakan' ? '가깡' : '안깡';
-    const p = document.createElement('span');
-    p.className = 'prompt';
-    p.append(`${state.names[ph.from]}의 ${what} `, tileEl(ph.tile, { small: true }), ' →');
+    const p = el('span', 'prompt');
+    p.append(`${state.names[ph.from]}의 ${what}`, tileEl(ph.tile, { small: true }), '→');
     bar.append(p);
   }
   for (const a of legal) {
     switch (a.type) {
-      case 'tsumo': btn('쯔모!', 'win', a); break;
-      case 'ron': btn('론!', 'win', a); break;
+      case 'tsumo': btn('쯔모', 'win', a); break;
+      case 'ron': btn('론', 'win', a); break;
       case 'chi': case 'pon':
         btn([`${a.type === 'chi' ? '치' : '퐁'}`, ...a.tiles.map((t) => tileEl(t, { small: true }))], 'call', a);
         break;
@@ -206,9 +228,7 @@ function actionsEl(v, legal) {
     }
   }
   if (legal.some((a) => a.type === 'discard' && a.riichi)) {
-    const b = document.createElement('button');
-    b.className = 'riichi' + (state.riichiMode ? ' on' : '');
-    b.textContent = state.riichiMode ? '리치 취소' : '리치';
+    const b = el('button', 'riichi' + (state.riichiMode ? ' on' : ''), state.riichiMode ? '리치 취소' : '리치');
     b.addEventListener('click', () => {
       state.riichiMode = !state.riichiMode;
       render();
@@ -221,57 +241,140 @@ function actionsEl(v, legal) {
 function renderCenter(v) {
   const c = $('#center');
   c.replaceChildren();
-  const round = document.createElement('div');
-  round.className = 'round';
-  round.textContent = `${WIND[v.roundWind - 27]}${v.roundNumber}국`;
-  const sub = document.createElement('div');
-  sub.className = 'sub';
-  sub.textContent = `${v.honba}본장 · 공탁 ${v.riichiSticks} · 남은 패 ${v.tilesLeft}`;
-  const dora = document.createElement('div');
-  dora.className = 'dora';
-  dora.title = '도라 표시패';
+  const h = el('h2', '', `${WIND[v.roundWind - 27]}${v.roundNumber}국`);
+  h.append(el('span', 'muted mono', `${v.honba}본장`));
+
+  const kv = el('dl', 'kv');
+  const row = (k, ...vals) => {
+    const dd = el('dd');
+    dd.append(...vals);
+    kv.append(el('dt', '', k), dd);
+  };
+  const dora = el('div', 'dora');
   for (let i = 0; i < 5; i++) dora.append(tileEl(v.doraIndicators[i] ?? null, { small: true, back: i >= v.doraIndicators.length }));
-  const label = document.createElement('div');
-  label.className = 'sub';
-  label.textContent = '도라 표시패';
-  c.append(round, sub, dora, label);
+
+  const ph = v.phase;
+  const phase = el('span', 'phase');
+  if (ph.kind === 'turn') {
+    phase.style.setProperty('--c', seatColor(ph.seat));
+    phase.append('TURN ', el('b', '', `S${ph.seat} ${state.names[ph.seat]}`));
+  } else if (ph.kind === 'response') {
+    phase.append(`RESPONSE ← S${ph.from} (${ph.reason})`);
+  } else {
+    phase.append(ph.kind.toUpperCase());
+  }
+  const turns = v.discards.reduce((n, p) => n + p.length, 0);
+  row('단계', phase);
+  row('남은 패', String(v.tilesLeft));
+  row('타패 수', String(turns));
+  row('공탁', String(v.riichiSticks));
+  row('도라 표시', dora);
+  c.append(h, kv);
+}
+
+/** 이전 view 와 비교해서 누가 방금 패를 버렸는지, 차례가 언제 시작됐는지 기록 */
+function trackView(prev, next) {
+  const ph = next.phase;
+  const turnSeat = ph.kind === 'turn' ? ph.seat : null;
+  if (turnSeat === null) state.turnStart = null;
+  else if (state.turnStart?.seat !== turnSeat) state.turnStart = { seat: turnSeat, at: Date.now() };
+
+  const sameRound = prev && prev.roundWind === next.roundWind && prev.roundNumber === next.roundNumber && prev.honba === next.honba;
+  if (!sameRound) {
+    state.lastDiscard = null;
+    return;
+  }
+  for (let s = 0; s < 4; s++) {
+    if (next.discards[s].length > prev.discards[s].length) {
+      state.lastDiscard = { seat: s, idx: next.discards[s].length - 1, at: Date.now() };
+    }
+  }
 }
 
 // ---------- 힌트 (샹텐/유효패) ----------
 
 function showHint(kind) {
   const box = $('#hint');
-  const h = state.ask?.hints?.find((x) => x.kind === kind);
+  const hints = state.ask?.hints ?? [];
+  const h = hints.find((x) => x.kind === kind);
   if (!h) {
-    box.textContent = '';
+    box.replaceChildren(el('span', 'muted', '내 차례가 되면 표시'));
     return;
   }
-  const best = state.ask.hints[0];
+  const best = hints[0];
   const sh = h.shanten === -1 ? '화료형' : h.shanten === 0 ? '텐파이' : `${h.shanten}샹텐`;
-  const good = h.shanten === best.shanten && h.ukeireCount === best.ukeireCount ? ' 👍' : '';
-  box.replaceChildren(`${kindLabel(kind)} 버리면 → ${sh}, 유효패 ${h.ukeireCount}장${good}`);
-  const row = document.createElement('div');
-  row.className = 'row';
+  const isBest = h.shanten === best.shanten && h.ukeireCount === best.ukeireCount;
+  const line = el('div', 'mono');
+  line.append(tileEl(kind * 4 + 1, { small: true }), ` 버림 → ${sh} · 유효패 ${h.ukeireCount}장${isBest ? ' · 최선' : ''}`);
+  line.style.display = 'flex';
+  line.style.alignItems = 'center';
+  line.style.gap = '6px';
+  const row = el('div', 'row');
   for (const u of h.ukeire) {
     const chip = kindChip(u.kind);
     chip.title = `${kindLabel(u.kind)} 남은 ${u.remaining}장`;
     if (u.remaining === 0) chip.classList.add('dim');
     row.append(chip);
   }
-  box.append(row);
+  box.replaceChildren(line, row);
 }
 
-// ---------- 로그 / 모달 ----------
+// ---------- 로그 ----------
+
+const DISCARD_LINE = /^\S+: (\d[만통삭]|[東南西北白發中])( \(쯔모기리\))?$/;
 
 function addLog(text) {
-  const li = document.createElement('li');
-  li.textContent = text;
+  const li = el('li');
   if (text.startsWith('──')) li.className = 'round';
+  else if (text.startsWith('⚠')) li.className = 'warn';
+  else if (DISCARD_LINE.test(text)) li.className = 'discard';
+
+  const body = el('span');
+  const m = text.match(/^(\S+): (.*)$/);
+  const seat = m ? state.names.indexOf(m[1]) : -1;
+  if (seat >= 0) {
+    const who = el('span', 'who', m[1]);
+    who.style.color = seatColor(seat);
+    body.append(who, ` ${m[2]}`);
+  } else {
+    body.textContent = li.className === 'round' ? text.replace(/─/g, '').trim() : text;
+  }
+  li.append(body);
   const log = $('#log');
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
   log.append(li);
-  while (log.children.length > 300) log.firstChild.remove();
-  log.scrollTop = log.scrollHeight;
+  while (log.children.length > 500) log.firstChild.remove();
+  if (atBottom) log.scrollTop = log.scrollHeight;
 }
+
+// ---------- 설정 (봇 생각 시간) ----------
+
+function showDelay(ms) {
+  state.botDelayMs = ms;
+  $('#delay').value = String(ms);
+  $('#delayOut').value = ms === 0 ? '즉시' : `${(ms / 1000).toFixed(1)}s`;
+  for (const b of document.querySelectorAll('.presets button')) b.classList.toggle('on', Number(b.dataset.ms) === ms);
+}
+
+function setDelay(ms) {
+  showDelay(ms);
+  localStorage.setItem(DELAY_KEY, String(ms));
+  send({ type: 'config', botDelayMs: ms });
+}
+
+$('#delay').addEventListener('input', (e) => showDelay(Number(e.target.value)));
+$('#delay').addEventListener('change', (e) => setDelay(Number(e.target.value)));
+for (const b of document.querySelectorAll('.presets button')) b.addEventListener('click', () => setDelay(Number(b.dataset.ms)));
+
+const hideBox = $('#hideDiscards');
+hideBox.checked = localStorage.getItem(HIDE_KEY) === '1';
+$('#log').classList.toggle('hide-discards', hideBox.checked);
+hideBox.addEventListener('change', () => {
+  localStorage.setItem(HIDE_KEY, hideBox.checked ? '1' : '0');
+  $('#log').classList.toggle('hide-discards', hideBox.checked);
+});
+
+// ---------- 모달 ----------
 
 function openModal(nodes) {
   $('#modal').replaceChildren(...nodes);
@@ -291,82 +394,62 @@ function showStart() {
   });
 }
 
+function seatName(seat) {
+  const s = el('span', 'who', state.names[seat]);
+  s.style.color = seatColor(seat);
+  return s;
+}
+
 function handEl(hand, winTile) {
-  const row = document.createElement('div');
-  row.className = 'hand-line';
-  const r = document.createElement('div');
-  r.className = 'row';
+  const row = el('div', 'hand-line');
+  const r = el('div', 'row');
   // 쯔모면 화료패가 손 안에 있음 → 맨 끝으로 빼서 표시
   for (const t of [...hand.concealed].filter((x) => x !== winTile).sort((a, b) => a - b)) r.append(tileEl(t, { small: true }));
-  if (winTile !== undefined) {
-    const w = tileEl(winTile, { small: true, cls: 'last' });
-    w.style.marginLeft = '8px';
-    r.append(w);
-  }
-  const m = document.createElement('div');
-  m.className = 'melds';
+  if (winTile !== undefined) r.append(tileEl(winTile, { small: true, cls: 'last drawn' }));
+  const m = el('div', 'melds');
   for (const x of hand.melds) m.append(meldEl(x, 0));
   row.append(r, m);
   return row;
 }
 
 function showRoundEnd(info) {
-  const nodes = [];
-  const h = document.createElement('h2');
-  h.textContent = info.title;
-  nodes.push(h);
+  const nodes = [el('h2', '', info.title)];
   for (const w of info.wins) {
-    const box = document.createElement('div');
-    box.className = 'win-box';
-    const who = document.createElement('div');
-    who.innerHTML = `<b>${AVATAR[state.names[w.winner]] ?? ''} ${state.names[w.winner]}</b> ${w.from === null ? '쯔모' : `론 ← ${state.names[w.from]}`}`;
-    const yaku = document.createElement('div');
-    yaku.className = 'yaku';
+    const box = el('div', 'win-box');
+    const who = el('div');
+    who.append(seatName(w.winner), w.from === null ? ' 쯔모' : ' 론 ← ', ...(w.from === null ? [] : [seatName(w.from)]));
+    const yaku = el('div', 'yaku');
     for (const y of w.yaku) {
-      const s = document.createElement('span');
-      s.textContent = y.yakuman ? `${y.name}${y.yakuman > 1 ? ` ×${y.yakuman}` : ''}` : `${y.name} ${y.han}판`;
-      yaku.append(s);
+      yaku.append(el('span', '', y.yakuman ? `${y.name}${y.yakuman > 1 ? ` ×${y.yakuman}` : ''}` : `${y.name} ${y.han}판`));
     }
     for (const [label, n] of [['도라', w.dora], ['적도라', w.aka], ['우라도라', w.ura]]) {
-      if (n) yaku.append(Object.assign(document.createElement('span'), { textContent: `${label} ${n}` }));
+      if (n) yaku.append(el('span', '', `${label} ${n}`));
     }
-    const pts = document.createElement('div');
-    pts.className = 'points';
     const isYakuman = w.yaku.some((y) => y.yakuman);
-    pts.textContent = isYakuman ? w.limit : `${w.han}판 ${w.fu}부${w.limit ? ` · ${w.limit}` : ''}`;
+    const pts = el('div', 'points', isYakuman ? w.limit : `${w.han}판 ${w.fu}부${w.limit ? ` · ${w.limit}` : ''}`);
     box.append(who, handEl(w.hand, w.tile), yaku, pts);
     if (w.uraIndicators.length) {
-      const u = document.createElement('div');
-      u.className = 'row';
-      u.append('우라 표시패 ', ...w.uraIndicators.map((t) => tileEl(t, { small: true })));
+      const u = el('div', 'row');
+      u.append(el('span', 'muted', '우라 표시패 '), ...w.uraIndicators.map((t) => tileEl(t, { small: true })));
       box.append(u);
     }
     nodes.push(box);
   }
   if (info.draw) {
-    const p = document.createElement('p');
-    p.textContent = info.draw;
-    nodes.push(p);
-    for (const th of info.tenpaiHands) {
-      const lbl = document.createElement('div');
-      lbl.textContent = state.names[th.seat];
-      nodes.push(lbl, handEl(th.hand));
-    }
+    nodes.push(el('p', '', info.draw));
+    for (const th of info.tenpaiHands) nodes.push(seatName(th.seat), handEl(th.hand));
   }
-  const table = document.createElement('div');
-  table.className = 'deltas';
+  const table = el('div', 'deltas');
   for (let s = 0; s < 4; s++) {
     const d = info.deltas[s];
     table.append(
-      Object.assign(document.createElement('span'), { textContent: `${AVATAR[state.names[s]] ?? ''} ${state.names[s]}` }),
-      Object.assign(document.createElement('span'), { textContent: d > 0 ? `+${d}` : d < 0 ? `${d}` : '±0', className: d > 0 ? 'plus' : d < 0 ? 'minus' : '' }),
-      Object.assign(document.createElement('span'), { textContent: info.scoresAfter[s].toLocaleString() }),
+      seatName(s),
+      el('span', d > 0 ? 'plus' : d < 0 ? 'minus' : '', d > 0 ? `+${d}` : d < 0 ? `${d}` : '±0'),
+      el('span', '', info.scoresAfter[s].toLocaleString()),
     );
   }
   nodes.push(table);
-  const next = document.createElement('button');
-  next.className = 'primary';
-  next.textContent = info.matchEnded ? '최종 결과 보기' : '다음 국';
+  const next = el('button', 'btn primary', info.matchEnded ? '최종 결과 보기' : '다음 국');
   next.addEventListener('click', () => {
     send({ type: 'next' });
     closeModal();
@@ -376,17 +459,14 @@ function showRoundEnd(info) {
 }
 
 function showMatchEnd(ranking) {
-  const nodes = [Object.assign(document.createElement('h2'), { textContent: '종국 🎉' })];
-  const table = document.createElement('div');
-  table.className = 'deltas';
+  const nodes = [el('h2', '', '종국')];
+  const table = el('div', 'deltas');
   ranking.forEach((r, i) => {
-    table.append(
-      Object.assign(document.createElement('span'), { textContent: `${i + 1}위 ${AVATAR[r.name] ?? ''} ${r.name}` }),
-      Object.assign(document.createElement('span'), { textContent: '' }),
-      Object.assign(document.createElement('span'), { textContent: r.score.toLocaleString() }),
-    );
+    const name = seatName(r.seat);
+    name.prepend(`${i + 1}위 `);
+    table.append(name, el('span'), el('span', '', r.score.toLocaleString()));
   });
-  const again = Object.assign(document.createElement('button'), { className: 'primary', textContent: '한 판 더' });
+  const again = el('button', 'btn primary', '한 판 더');
   again.addEventListener('click', showStart);
   nodes.push(table, again);
   openModal(nodes);
@@ -398,7 +478,7 @@ function act(action) {
   if (!state.ask) return;
   state.ask = null;
   state.riichiMode = false;
-  $('#hint').textContent = '';
+  showHint(null);
   send({ type: 'action', action });
   render();
 }
@@ -409,21 +489,29 @@ function send(msg) {
 
 function onMessage(msg) {
   switch (msg.type) {
-    case 'session':
+    case 'session': {
       state.sessionId = msg.id;
       state.seat = msg.seat;
       state.names = msg.names;
       state.ask = null;
       localStorage.setItem('mahjong.session', msg.id);
       $('#log').replaceChildren();
+      // 저장해 둔 생각 시간이 있으면 서버에 맞춰 달라고 하고, 없으면 서버 값을 따른다
+      const saved = localStorage.getItem(DELAY_KEY);
+      if (saved !== null && Number(saved) !== msg.botDelayMs) setDelay(Number(saved));
+      else showDelay(msg.botDelayMs);
       break;
+    }
     case 'view':
+      trackView(state.view, msg.view);
       state.view = msg.view;
       render();
       break;
     case 'ask':
       state.ask = { legal: msg.legal, hints: msg.hints };
       state.riichiMode = false;
+      // 타패 차례면 최선 후보를 먼저 보여준다
+      if (msg.hints.length) showHint(msg.hints[0].kind);
       render();
       break;
     case 'log':
@@ -453,15 +541,18 @@ function connect() {
   state.ws = ws;
   ws.addEventListener('open', () => {
     $('#status').textContent = '연결됨';
+    $('#status').className = 'status ok';
     if (state.sessionId) send({ type: 'hello', sessionId: state.sessionId });
     else showStart();
   });
   ws.addEventListener('message', (ev) => onMessage(JSON.parse(ev.data)));
   ws.addEventListener('close', () => {
-    $('#status').textContent = '연결 끊김… 다시 연결 중';
+    $('#status').textContent = '연결 끊김 · 재연결 중';
+    $('#status').className = 'status bad';
     setTimeout(connect, 1000);
   });
 }
 
+showDelay(Number(localStorage.getItem(DELAY_KEY) ?? 1000));
 $('#newGame').addEventListener('click', showStart);
 connect();
