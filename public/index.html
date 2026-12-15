@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>마작 디버그 테이블</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <main id="table">
+      <section class="seat top" data-rel="2"></section>
+      <section class="seat left" data-rel="3"></section>
+      <section id="center"></section>
+      <section class="seat right" data-rel="1"></section>
+      <section class="seat bottom" data-rel="0"></section>
+    </main>
+    <aside id="side">
+      <div id="status">연결 중…</div>
+      <div id="hint"></div>
+      <ul id="log"></ul>
+      <button id="newGame" class="ghost">새 대국</button>
+    </aside>
+  </div>
+
+  <div id="overlay" hidden>
+    <div id="modal"></div>
+  </div>
+
+  <template id="startTpl">
+    <h2>새 대국</h2>
+    <p class="sub">나 + 봇 3명 (냥봇 · 멍봇 · 삐봇)</p>
+    <label>길이
+      <select name="length">
+        <option value="south">반장전 (동·남)</option>
+        <option value="east">동풍전</option>
+      </select>
+    </label>
+    <label>시드 <input name="seed" placeholder="비우면 랜덤" /></label>
+    <button class="primary" data-act="start">시작!</button>
+  </template>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

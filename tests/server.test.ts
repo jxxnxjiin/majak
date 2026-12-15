@@ -1,0 +1,133 @@
+/**
+ * 서버 끝-끝 테스트: 진짜 WebSocket 으로 붙어서 동풍전 한 판을 끝까지 둔다.
+ * 사람 자리는 간단한 자동 클라이언트가 대신 고른다.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { startServer } from '../src/server/server.ts';
+import type { ServerMsg } from '../src/server/protocol.ts';
+import type { Action } from '../src/core/round.ts';
+import { kindOf } from '../src/core/tiles.ts';
+
+/** 메시지를 큐에 쌓고 조건에 맞는 걸 기다리는 작은 클라이언트 */
+class Client {
+  ws: WebSocket;
+  inbox: ServerMsg[] = [];
+  private waiters: Array<() => void> = [];
+  opened: Promise<void>;
+  constructor(port: number) {
+    this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    this.opened = new Promise((r) => this.ws.addEventListener('open', () => r()));
+    this.ws.addEventListener('message', (ev) => {
+      this.inbox.push(JSON.parse(String(ev.data)));
+      for (const w of this.waiters.splice(0)) w();
+    });
+  }
+  send(msg: unknown) {
+    this.ws.send(JSON.stringify(msg));
+  }
+  /** 받은 메시지 중 pred 에 맞는 첫 것을 꺼냄 (없으면 올 때까지 대기) */
+  async next<T extends ServerMsg['type']>(...types: T[]): Promise<Extract<ServerMsg, { type: T }>> {
+    for (;;) {
+      const i = this.inbox.findIndex((m) => (types as string[]).includes(m.type));
+      if (i >= 0) return this.inbox.splice(i, 1)[0] as Extract<ServerMsg, { type: T }>;
+      await new Promise<void>((r) => {
+        const timer = setTimeout(() => r(), 5000);
+        this.waiters.push(() => {
+          clearTimeout(timer);
+          r();
+        });
+      });
+    }
+  }
+  close() {
+    this.ws.close();
+  }
+}
+
+function choose(legal: Action[], hints: Extract<ServerMsg, { type: 'ask' }>['hints']): Action {
+  const win = legal.find((a) => a.type === 'tsumo' || a.type === 'ron');
+  if (win) return win;
+  const discards = legal.filter((a) => a.type === 'discard' && !a.riichi);
+  if (discards.length) {
+    const best = hints.find((h) => discards.some((d) => d.type === 'discard' && kindOf(d.tile) === h.kind));
+    return discards.find((d) => d.type === 'discard' && best && kindOf(d.tile) === best.kind) ?? discards[0];
+  }
+  return legal.find((a) => a.type === 'pass') ?? legal[0];
+}
+
+test('서버: 동풍전 한 판 끝까지 + 재접속 + 잘못된 행동 거부', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    let c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'hello', sessionId: 'nope' });
+    assert.equal((await c.next('error')).message, 'no-session');
+
+    c.send({ type: 'new', seed: 'server-test', length: 'east' });
+    const sess = await c.next('session');
+    assert.equal(sess.seat, 0);
+    assert.equal(sess.names.length, 4);
+
+    // 잘못된 행동은 에러로 돌려받고 판은 계속
+    const ask0 = await c.next('ask');
+    c.send({ type: 'action', action: { type: 'discard', tile: 999 } });
+    assert.match((await c.next('error')).message, /불가능한 행동/);
+
+    // 재접속: 끊고 다시 붙으면 같은 질문을 다시 받는다
+    c.close();
+    c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'hello', sessionId: sess.id });
+    assert.equal((await c.next('session')).id, sess.id);
+    const view = await c.next('view');
+    assert.equal(view.view.seat, 0);
+    // 남의 손패는 안 보임
+    assert.equal(view.view.hand.concealed.length >= 13, true);
+    assert.equal(JSON.stringify(view.view).includes('"hands"'), false);
+    const again = await c.next('ask');
+    assert.deepEqual(again.legal, ask0.legal);
+
+    let pending: Extract<ServerMsg, { type: 'ask' }> | null = again;
+    let rounds = 0;
+    for (;;) {
+      if (pending) {
+        c.send({ type: 'action', action: choose(pending.legal, pending.hints) });
+        pending = null;
+      }
+      const m = await c.next('ask', 'roundEnd', 'matchEnd', 'error');
+      if (m.type === 'error') assert.fail(m.message);
+      if (m.type === 'ask') pending = m;
+      if (m.type === 'roundEnd') {
+        rounds++;
+        assert.equal(m.info.deltas.length, 4);
+        c.send({ type: 'next' });
+      }
+      if (m.type === 'matchEnd') {
+        assert.equal(m.ranking.length, 4);
+        const total = m.ranking.reduce((a, r) => a + r.score, 0);
+        assert.equal(total % 1000, 0); // 남은 공탁은 1등에게
+        assert.equal(total, 100000);
+        break;
+      }
+    }
+    assert.ok(rounds >= 4, `국 수 ${rounds}`);
+    c.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: public 밖 파일은 못 읽음', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const ok = await fetch(`http://127.0.0.1:${srv.port}/`);
+    assert.equal(ok.status, 200);
+    for (const p of ['/../package.json', '/%2e%2e/package.json', '/..%2fpackage.json']) {
+      const r = await fetch(`http://127.0.0.1:${srv.port}${p}`);
+      assert.notEqual(r.status, 200, p);
+    }
+  } finally {
+    await srv.close();
+  }
+});

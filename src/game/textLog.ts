@@ -36,7 +36,7 @@ export function formatResult(r: RoundResult): string {
   return `도중유국: ${ABORT_NAMES[r.reason]}`;
 }
 
-const LIMIT_NAMES = { mangan: '만관', haneman: '하네만', baiman: '배만', sanbaiman: '삼배만', yakuman: '역만', kazoe: '헤아림 역만' };
+export const LIMIT_NAMES = { mangan: '만관', haneman: '하네만', baiman: '배만', sanbaiman: '삼배만', yakuman: '역만', kazoe: '헤아림 역만' };
 
 export function formatScore(sc: ScoreResult): string {
   const yaku = sc.yaku.map((y) => (y.yakuman ? `${YAKU_NAMES[y.id]}${y.yakuman > 1 ? `(${y.yakuman}배)` : ''}` : `${YAKU_NAMES[y.id]} ${y.han}`));
