@@ -40,20 +40,24 @@ if (values.seed !== undefined) {
   });
 } else {
   const n = Number(values.rounds);
-  const stat = { tsumo: 0, ron: 0, draw: 0, abort: 0, turns: 0, wins: [0, 0, 0, 0] };
+  const stat = { tsumo: 0, ron: 0, draw: 0, abort: 0, turns: 0, wins: [0, 0, 0, 0], riichi: 0, calls: 0 };
   const t0 = performance.now();
   for (let i = 0; i < n; i++) {
     const rec = await playRound({ seed: i, dealer: (i % 4) as Seat }, makePlayers(i));
     stat.turns += rec.final.discards.reduce((a, d) => a + d.length, 0);
     const r = rec.result;
-    if (r.type === 'tsumo') { stat.tsumo++; stat.wins[r.winner]++; }
-    else if (r.type === 'ron') { stat.ron++; r.winners.forEach((w) => stat.wins[w]++); }
-    else if (r.reason === 'exhaustive') stat.draw++;
+    if (r.type === 'win') {
+      if (r.wins[0].from === null) stat.tsumo++; else stat.ron++;
+      r.wins.forEach((w) => stat.wins[w.winner]++);
+    } else if (r.reason === 'exhaustive') stat.draw++;
     else stat.abort++;
+    stat.riichi += rec.final.seats.filter((st) => st.riichi).length;
+    stat.calls += rec.final.hands.reduce((a, h) => a + h.melds.length, 0);
   }
   const ms = performance.now() - t0;
   const pct = (x: number) => `${((x / n) * 100).toFixed(1)}%`;
   console.log(`${n}국 (${values.bots})  ${(ms / n).toFixed(2)}ms/국`);
-  console.log(`  쯔모 ${pct(stat.tsumo)}  론 ${pct(stat.ron)}  유국 ${pct(stat.draw)}  산가호 ${pct(stat.abort)}`);
+  console.log(`  쯔모 ${pct(stat.tsumo)}  론 ${pct(stat.ron)}  황패유국 ${pct(stat.draw)}  도중유국 ${pct(stat.abort)}`);
+  console.log(`  국당 리치 ${(stat.riichi / n).toFixed(2)}  국당 부로 ${(stat.calls / n).toFixed(2)}`);
   console.log(`  평균 타패 수 ${(stat.turns / n).toFixed(1)}  좌석별 화료: ${stat.wins.join(' / ')}`);
 }

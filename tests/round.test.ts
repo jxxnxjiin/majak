@@ -28,8 +28,13 @@ function checkInvariants(s: RoundState) {
   s.hands.forEach((h, seat) => {
     const holds14 =
       (ph.kind === 'turn' && ph.seat === seat) ||
-      (ph.kind === 'ended' && ph.result.type === 'tsumo' && ph.result.winner === seat);
-    assert.equal(h.concealed.length + h.melds.length * 3, holds14 ? 14 : 13, `좌석 ${seat} 손패 장수`);
+      (ph.kind === 'ended' && ph.result.type === 'win' && ph.result.wins.some((w) => w.from === null && w.winner === seat));
+    const n = h.concealed.length + h.melds.length * 3;
+    if (ph.kind === 'ended' && ph.result.type === 'ryuukyoku' && ph.result.reason === 'kyuushu') {
+      assert.ok(n === 13 || n === 14, '구종구패 선언자는 14장');
+    } else {
+      assert.equal(n, holds14 ? 14 : 13, `좌석 ${seat} 손패 장수`);
+    }
   });
 }
 
@@ -37,7 +42,7 @@ test('시작: 친 14장, 나머지 13장, 쯔모산 69장', () => {
   const { state, events } = startRound({ seed: 1, dealer: 2 });
   assert.deepEqual(state.hands.map((h) => h.concealed.length), [13, 13, 14, 13]);
   assert.equal(state.wall.live.length, 69);
-  assert.deepEqual(state.phase, { kind: 'turn', seat: 2 });
+  assert.deepEqual(state.phase, { kind: 'turn', seat: 2, afterCall: false, forbidden: [] });
   assert.equal(events[0].type, 'start');
   checkInvariants(state);
 });
@@ -58,7 +63,11 @@ test('쯔모 화료 (텐호 시나리오)', () => {
   assert.ok(legal.some((a) => a.type === 'tsumo'));
   const end = applyAction(state, 0, { type: 'tsumo' }).state;
   assert.equal(end.phase.kind, 'ended');
-  assert.deepEqual(end.phase.kind === 'ended' && end.phase.result, { type: 'tsumo', winner: 0, tile: end.hands[0].concealed.at(-1) });
+  const r = end.phase.kind === 'ended' ? end.phase.result : null;
+  assert.ok(r?.type === 'win');
+  assert.deepEqual([r.wins[0].winner, r.wins[0].from, r.wins[0].tile], [0, null, end.hands[0].concealed.at(-1)]);
+  assert.ok(r.wins[0].flags.tenhou, '친의 첫 쯔모 화료 = 천화');
+  assert.ok(r.wins[0].flags.tsumo);
 });
 
 test('론: 친이 1z 를 버리면 좌석1이 론 가능', () => {
@@ -68,16 +77,19 @@ test('론: 친이 1z 를 버리면 좌석1이 론 가능', () => {
   state = applyAction(state, 0, { type: 'discard', tile: east }).state;
   assert.equal(state.phase.kind, 'response');
   assert.deepEqual(actingSeats(state), [1]);
-  assert.deepEqual(legalActions(state, 1), [{ type: 'ron' }, { type: 'pass' }]);
+  assert.deepEqual(legalActions(state, 1).map((a) => a.type), ['ron', 'pon', 'pass']); // 1z 또이쯔라 퐁도 가능
   assert.deepEqual(legalActions(state, 2), []);
 
   // 패스하면 다음 사람(좌석1) 쯔모로 진행
   const passed = applyAction(state, 1, { type: 'pass' }).state;
-  assert.deepEqual(passed.phase, { kind: 'turn', seat: 1 });
+  assert.deepEqual(passed.phase, { kind: 'turn', seat: 1, afterCall: false, forbidden: [] });
 
   const ron = applyAction(state, 1, { type: 'ron' }).state;
   assert.equal(ron.phase.kind, 'ended');
-  assert.deepEqual(ron.phase.kind === 'ended' && ron.phase.result, { type: 'ron', winners: [1], loser: 0, tile: east });
+  const r = ron.phase.kind === 'ended' ? ron.phase.result : null;
+  assert.ok(r?.type === 'win');
+  assert.deepEqual(r.wins.map((w) => [w.winner, w.from, w.tile]), [[1, 0, east]]);
+  assert.ok(!r.wins[0].flags.tsumo && !r.wins[0].flags.chiihou);
 });
 
 test('더블론 / 두파 설정', () => {
@@ -94,14 +106,14 @@ test('더블론 / 두파 설정', () => {
   s = applyAction(s, 2, { type: 'ron' }).state; // 늦게 앉은 사람이 먼저 응답해도
   assert.equal(s.phase.kind, 'response', '전원 응답 전엔 판정하지 않음');
   s = applyAction(s, 1, { type: 'ron' }).state;
-  assert.ok(s.phase.kind === 'ended' && s.phase.result.type === 'ron');
-  assert.deepEqual(s.phase.result.winners, [1, 2]);
+  assert.ok(s.phase.kind === 'ended' && s.phase.result.type === 'win');
+  assert.deepEqual(s.phase.result.wins.map((w) => w.winner), [1, 2]);
 
   let h = discardEast({ ...DEFAULT_RULES, doubleRon: false });
   h = applyAction(h, 2, { type: 'ron' }).state;
   h = applyAction(h, 1, { type: 'ron' }).state;
-  assert.ok(h.phase.kind === 'ended' && h.phase.result.type === 'ron');
-  assert.deepEqual(h.phase.result.winners, [1], '두파: 방총자 다음 순서 우선');
+  assert.ok(h.phase.kind === 'ended' && h.phase.result.type === 'win');
+  assert.deepEqual(h.phase.result.wins.map((w) => w.winner), [1], '두파: 방총자 다음 순서 우선');
 });
 
 test('황패유국: 텐파이 좌석 기록', async () => {
@@ -139,7 +151,7 @@ test('퍼징: 랜덤/심플 봇 150국, 매 단계 불변 조건 + 리플레이 
 test('SimpleBot 은 화료 가능하면 화료', async () => {
   const wall = wallFromScenario({ hands: [TENPAI_1, NOTEN_0, NOTEN_2, NOTEN_3], draws: '1z' });
   const rec = await playRound({ seed: 0, wall }, [new SimpleBot(), new SimpleBot(), new SimpleBot(), new SimpleBot()]);
-  assert.equal(rec.result.type, 'tsumo');
+  assert.ok(rec.result.type === 'win' && rec.result.wins[0].from === null);
 });
 
 test('SimpleBot 은 고립 자패부터 버림', () => {
