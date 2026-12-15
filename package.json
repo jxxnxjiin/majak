@@ -7,7 +7,8 @@
   "scripts": {
     "test": "node --test tests/",
     "typecheck": "tsc",
-    "sim": "node scripts/sim.ts"
+    "sim": "node scripts/sim.ts",
+    "oracle": "node scripts/oracle/gen.ts 20000 $RANDOM | .venv/bin/python scripts/oracle/check.py && node scripts/oracle/fromGames.ts 1000 | .venv/bin/python scripts/oracle/check.py"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

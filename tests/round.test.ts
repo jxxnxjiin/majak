@@ -120,7 +120,8 @@ test('황패유국: 텐파이 좌석 기록', async () => {
   const wall = wallFromScenario({ hands: [NOTEN_0, TENPAI_1, NOTEN_2, NOTEN_3] });
   const bots = [0, 1, 2, 3].map(() => new TsumogiriBot());
   const rec = await playRound({ seed: 0, wall }, bots, { onState: checkInvariants });
-  assert.deepEqual(rec.result, { type: 'ryuukyoku', reason: 'exhaustive', tenpai: [1] });
+  assert.ok(rec.result.type === 'ryuukyoku' && rec.result.reason === 'exhaustive');
+  assert.deepEqual(rec.result.tenpai, [1]);
   assert.equal(rec.final.discards.reduce((a, d) => a + d.length, 0), 70, '쯔모 가능 패 70장 전부 소진');
 });
 
