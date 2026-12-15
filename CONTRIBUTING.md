@@ -24,7 +24,7 @@ npm run oracle
 ## 작업 흐름
 
 1. `main`에서 기능 브랜치를 만듭니다: `feature/<마일스톤>-<주제>` (예: `feature/m6-claudebot`).
-2. 작업 후 `npm test`와 `npm run typecheck`가 모두 통과하는지 확인합니다.
+2. 작업 후 `npm test`와 `npm run typecheck`가 모두 통과하는지 확인합니다. Claude Code를 쓴다면 커밋 전에 `/contrib-check`로 테스트와 규칙 검사를 한 번에 할 수 있습니다.
 3. `main`으로 머지할 때는 머지 커밋을 남깁니다 (`git merge --no-ff`).
 
 ## 커밋 메시지
