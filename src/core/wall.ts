@@ -20,7 +20,7 @@ import { createRng, shuffled } from './rng.ts';
 export interface Wall {
   /** 남은 쯔모산. 앞에서부터 뽑는다. */
   readonly live: readonly TileId[];
-  /** 왕패 14장 (레이아웃은 위 주석) */
+  /** 왕패. 0..13 레이아웃은 위 주석. 깡마다 쯔모산 끝 패가 뒤에 붙는다. */
   readonly dead: readonly TileId[];
   /** 뒤집힌 도라 표시패 수 (1..5) */
   readonly doraRevealed: number;
@@ -72,7 +72,8 @@ export function drawRinshan(w: Wall): [TileId, Wall] {
   if (w.rinshanTaken >= MAX_KANS) throw new Error('영상패가 더 없음');
   if (w.live.length === 0) throw new Error('쯔모산이 비어서 깡 불가');
   const tile = w.dead[w.rinshanTaken];
-  return [tile, { ...w, live: w.live.slice(0, -1), rinshanTaken: w.rinshanTaken + 1 }];
+  // 쯔모산 끝 패는 왕패 뒤에 붙인다 (인덱스 0..13 레이아웃은 유지)
+  return [tile, { ...w, live: w.live.slice(0, -1), dead: [...w.dead, w.live.at(-1)!], rinshanTaken: w.rinshanTaken + 1 }];
 }
 
 export function revealDora(w: Wall): Wall {

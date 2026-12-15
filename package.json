@@ -6,7 +6,8 @@
   "private": true,
   "scripts": {
     "test": "node --test tests/",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "sim": "node scripts/sim.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
