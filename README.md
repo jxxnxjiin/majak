@@ -9,7 +9,18 @@ npm install
 npm test          # node:test
 npm run typecheck # tsc
 npm run sim -- --seed 7          # 봇 4명의 한 국을 텍스트로 관전
-npm run sim -- --rounds 1000     # 통계 (--bots simple,random,... 로 좌석별 봇 지정)
+npm run sim -- --match 1         # 반장전 한 판 (국별 결과/점수)
+npm run sim -- --matches 300     # 반장전 통계 (--east 동풍전, --bots simple,random,... 좌석별 봇)
+```
+
+### 점수 계산 교차검증 (선택)
+
+점수 계산은 직접 구현했고, Python [`mahjong`](https://github.com/MahjongRepository/mahjong) 라이브러리를 정답지로 삼아 대량 비교한다.
+`.venv` 가 있으면 `npm test` 에 3000개 비교가 포함되고, 없으면 그 테스트만 건너뛴다.
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install mahjong
+npm run oracle    # 랜덤 화료 2만 개 + 실제 봇 대국 화료 비교
 ```
 
 ## 구조
@@ -22,12 +33,15 @@ src/core/       순수 로직 (네트워크, 화면, AI를 모름)
   hand.ts       손패 + 부로 자료형
   shanten.ts    샹텐(일반/치또이/국사), 유효패, 타패 후보 분석
   calls.ts      치/퐁 후보 (적도라 조합별), 쿠이카에 금지패
+  scoring/      화료형 분해(decompose.ts), 역·부수·도라·점수(score.ts)
+  match.ts      반장전/동풍전 진행: 점수, 연짱, 본장, 공탁, 종료 판정
   round.ts      한 국 상태 머신: startRound / legalActions / applyAction / viewFor
   rules.ts      룰 옵션 (적도라, 쿠이탄, 더블론 ...)
   scenario.ts   테스트용: 배패/쯔모 순서를 지정한 패산
 src/players/    Player 인터페이스, SimpleBot(유효패 최대), 테스트용 Random/Tsumogiri 봇
-src/game/       playRound 드라이버 (+ 리플레이), 텍스트 로그
+src/game/       playRound / playMatch 드라이버 (+ 리플레이), 텍스트 로그
 scripts/sim.ts  봇 시뮬레이션 CLI
+scripts/oracle/ 점수 계산 교차검증 (랜덤 화료 생성기 + Python 비교)
 ```
 
 ## 설계 원칙
@@ -47,14 +61,19 @@ scripts/sim.ts  봇 시뮬레이션 CLI
 - 일발: 울기(안깡 포함)가 있거나 리치한 사람이 다시 타패하면 사라짐.
 - 후리텐: 자기 강(울려간 패 포함)에 대기패가 있을 때 / 동순(내 다음 타패까지) / 리치 후 화료패를 보냄(국 끝까지). 쯔모는 후리텐이어도 가능.
 - 도중유국: 구종구패(선언 선택), 사풍연타, 사가리치, 사깡유국(2명 이상이 깡 4번), 산가호(트리플론).
-- 아직 없음: 역 유무 판정, 유국만관, 책임지불(파오) → M4
+- 역이 없으면 쯔모/론 불가 (화료패를 보내면 후리텐은 걸림).
+- 점수: 적도라 3장, 쿠이탄 있음, 더블역만 있음(국사13면/사암각단기/순정구련/대사희), 헤아림 역만 있음, 절상만관 없음, 인화 없음.
+- 더블론: 본장/공탁은 방총자 다음 순서의 첫 화료자만.
+- 책임지불: 대삼원/대사희의 마지막 몸통을 울게 해 준 사람. 쯔모면 전액, 론이면 방총자와 반반.
+- 유국만관: 버린 패가 전부 요구패이고 하나도 울리지 않았을 때. 만관 쯔모로 지불하고 텐파이료는 없음.
+- 반장전: 25000 시작, 30000 기준. 0점 미만이면 토비 종료. 오라스에 친이 1등이면 종료(아가리야메). 아무도 30000 미만이면 서입, 30000 넘는 순간 종료. 남은 공탁은 1등에게.
 
 ## 로드맵
 
 - [x] **M1** 패, 패산, 손패, 샹텐, 유효패 + 테스트 (브루트포스 교차검증 포함)
 - [x] **M2** 울기 없는 한 국 (쯔모, 타패, 화료, 유국, 더블론/두파). 봇 4명이 텍스트로 대국
 - [x] **M3** 치·퐁·깡, 리치, 후리텐, 울기 우선순위, 도중유국
-- [ ] **M4** 점수 계산 (mahjong_ts 검토, 안 되면 Python `mahjong`), 반장전 진행
+- [x] **M4** 점수 계산 (직접 구현 + Python `mahjong` 교차검증 10만+ 건 0 불일치), 반장전 진행
 - [ ] **M5** WebSocket 서버 + 디버그 화면으로 사람이 플레이
 - [ ] **M6** ClaudeBot: 평소엔 SimpleBot이 타패하고, 중요한 순간과 대사만 Claude가 담당
 - [ ] 3D 클라이언트

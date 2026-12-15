@@ -155,3 +155,20 @@ test('교차검증: Python mahjong 과 랜덤 화료 3000개 판/부/점수 일�
   const out = execSync(`node scripts/oracle/gen.ts 3000 test-oracle | ${py} scripts/oracle/check.py`, { encoding: 'utf8' });
   assert.match(out, / 0 mismatches/);
 });
+
+test('책임지불 대상: 대삼원의 세 번째 삼원패를 울게 해 준 사람', async () => {
+  const { paoSeat } = await import('../src/core/scoring/score.ts');
+  const used = new Set<number>();
+  const pon = (s: string, from: Seat): Meld => ({ type: 'pon', tiles: parseTiles(s, used), from });
+  const melds = [pon('555z', 1), pon('666z', 2), pon('777z', 3)];
+  const concealed = parseTiles('234m5p', used);
+  const [winTile] = parseTiles('5p', used);
+  const r = scoreHand({
+    concealed: [...concealed, winTile], melds, winTile, seatWind: 28, roundWind: 27, isDealer: false,
+    doraIndicators: [], uraIndicators: [], rules: DEFAULT_RULES, flags: { ...NO_FLAGS, tsumo: true },
+  })!;
+  assert.deepEqual(ids(r), ['daisangen']);
+  assert.equal(paoSeat(melds, r), 3);
+  // 세 번째 삼원패 몸통이 손 안에서 완성되면 책임 없음
+  assert.equal(paoSeat(melds.slice(0, 2), r), null);
+});
