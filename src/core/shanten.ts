@@ -112,6 +112,8 @@ export function shanten(counts: readonly number[], meldCount = 0): number {
   if (raw !== 0) return raw;
   // 공식은 "5번째 패" 대기를 구분 못 한다 (예: 7777m 을 777m + 7m 단기로 봄).
   // 텐파이 판정은 게임 규칙(리치/노텐벌칙)에 직접 쓰이므로 여기서 실제 대기가 있는지 확인한다.
+  // 4장을 다 쥔 패가 없으면 모든 대기패를 실제로 받을 수 있으니 검사 불필요 (대부분의 경우).
+  if (!counts.some((n) => n === 4)) return 0;
   const c = [...counts];
   const total = c.reduce((a, b) => a + b, 0);
   if ((total + 3 * meldCount) % 3 === 1) return hasRealWait(c, meldCount) ? 0 : 1;

@@ -91,9 +91,9 @@ export function parseKinds(s: string): Kind[] {
 /**
  * 문자열 → TileId 배열. 같은 패가 겹치지 않게 copy 를 배정한다.
  * 일반 5 는 copy 1,2,3 을 먼저 쓰고 (적도라 아님) 모자라면 copy 0.
+ * used 를 넘기면 여러 문자열에 걸쳐 같은 물리 패를 두 번 쓰지 않는다 (시나리오 패산 만들 때).
  */
-export function parseTiles(s: string): TileId[] {
-  const used = new Set<TileId>();
+export function parseTiles(s: string, used: Set<TileId> = new Set()): TileId[] {
   const raw = parseRaw(s);
   const result: TileId[] = new Array(raw.length);
   // 적도라 먼저 배정해야 일반 5 가 copy 0 을 뺏지 않는다
