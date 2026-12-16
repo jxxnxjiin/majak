@@ -10,6 +10,9 @@ const DELAY_KEY = 'mahjong.botDelay';
 /** 서버 protocol.ts 의 PROTOCOL_VERSION 과 같아야 한다 */
 const PROTOCOL_VERSION = 2;
 const SHOUT_MS = 1500;
+const BOT_NAMES = ['냥봇', '멍봇', '삐봇'];
+const LEVEL_NAMES = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const LEVELS_KEY = 'mahjong.botLevels';
 /** 새 대국 화면의 룰 체크박스 (순서 = 화면 순서) */
 const RULE_LABELS = {
   akaDora: '적도라 3장',
@@ -32,6 +35,8 @@ const state = {
   sessionId: localStorage.getItem('mahjong.session'),
   seat: 0,
   names: ['나', '냥봇', '멍봇', '삐봇'],
+  /** 좌석별 봇 강도 (사람 자리 null) */
+  levels: [null, null, null, null],
   view: null,
   ask: null, // { legal, hints }
   riichiMode: false,
@@ -128,6 +133,8 @@ function render() {
 function seatHead(v, seat, active) {
   const head = el('div', 'head');
   head.append(el('span', 'seat-id', `S${seat}`), el('span', 'name', state.names[seat]));
+  const lv = state.replay ? null : state.levels[seat];
+  if (lv) head.append(el('span', `badge level ${lv}`, LEVEL_NAMES[lv]));
   const windK = 27 + ((seat - v.dealer + 4) % 4);
   head.append(el('span', seat === v.dealer ? 'badge dealer' : 'badge', `${HONOR[windK - 27]}${seat === v.dealer ? ' 친' : ''}`));
   if (v.riichi[seat]) head.append(el('span', 'badge riichi', '리치'));
@@ -424,6 +431,7 @@ function setDelay(ms) {
   send({ type: 'config', botDelayMs: ms });
 }
 
+$('#showReasons').addEventListener('change', (e) => send({ type: 'config', showBotReasons: e.target.checked }));
 $('#delay').addEventListener('input', (e) => showDelay(Number(e.target.value)));
 $('#delay').addEventListener('change', (e) => setDelay(Number(e.target.value)));
 for (const b of document.querySelectorAll('.presets button')) b.addEventListener('click', () => setDelay(Number(b.dataset.ms)));
@@ -446,6 +454,17 @@ const closeModal = () => ($('#overlay').hidden = true);
 
 function showStart() {
   const frag = $('#startTpl').content.cloneNode(true);
+  const saved = JSON.parse(localStorage.getItem(LEVELS_KEY) ?? '[]');
+  const lvBox = frag.querySelector('.bot-levels');
+  BOT_NAMES.forEach((name, i) => {
+    const l = el('label', '', name);
+    const sel = el('select');
+    sel.dataset.bot = String(i);
+    for (const [v, t] of Object.entries(LEVEL_NAMES)) sel.append(Object.assign(el('option', '', t), { value: v }));
+    sel.value = saved[i] ?? 'normal';
+    l.append(sel);
+    lvBox.append(l);
+  });
   const box = frag.querySelector('.rules');
   const r = state.defaultRules;
   if (r) {
@@ -478,7 +497,9 @@ function showStart() {
       const v = box.type === 'checkbox' ? box.checked : Number(box.value);
       if (state.defaultRules && v !== state.defaultRules[k]) rules[k] = v;
     }
-    send({ type: 'new', protocolVersion: PROTOCOL_VERSION, length, ...(seed ? { seed } : {}), ...(Object.keys(rules).length ? { rules } : {}) });
+    const bots = [...document.querySelectorAll('#modal select[data-bot]')].map((s) => s.value);
+    localStorage.setItem(LEVELS_KEY, JSON.stringify(bots));
+    send({ type: 'new', protocolVersion: PROTOCOL_VERSION, length, bots, ...(seed ? { seed } : {}), ...(Object.keys(rules).length ? { rules } : {}) });
     closeModal();
   });
 }
@@ -763,7 +784,9 @@ function onMessage(msg) {
       state.sessionId = msg.id;
       state.seat = msg.seat;
       state.names = msg.names;
+      state.levels = msg.levels;
       state.ask = null;
+      $('#showReasons').checked = msg.showBotReasons;
       localStorage.setItem('mahjong.session', msg.id);
       $('#log').replaceChildren();
       // 저장해 둔 생각 시간이 있으면 서버에 맞춰 달라고 하고, 없으면 서버 값을 따른다

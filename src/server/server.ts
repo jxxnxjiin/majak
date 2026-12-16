@@ -187,6 +187,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           seed: msg.seed || id,
           length: msg.length === 'east' ? 'east' : 'south',
           rules,
+          bots: msg.bots,
           botDelayMs: opts.botDelayMs,
           onSave,
         });

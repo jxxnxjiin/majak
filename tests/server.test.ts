@@ -325,3 +325,37 @@ test('서버: welcome → 버전 다르면 거절, 룰 옵션으로 새 대국, 
     await srv.close();
   }
 });
+
+test('서버: 봇 강도를 골라 새 대국 → 세션/패보에 기록, 판단 이유 로그는 켰을 때만', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, bots: ['easy', 'hard'] });
+    assert.match((await c.next('error')).message, /bots/);
+
+    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'levels', length: 'east', bots: ['easy', 'normal', 'hard'] });
+    const sess = await c.next('session');
+    assert.deepEqual(sess.levels, [null, 'easy', 'normal', 'hard']);
+    assert.equal(sess.showBotReasons, false);
+    const kifu = srv.sessions.get(sess.id)!.snapshot().kifu;
+    assert.deepEqual(kifu.players.map((p) => p.level), [undefined, 'easy', 'normal', 'hard']);
+
+    c.send({ type: 'config', showBotReasons: 'yes' });
+    assert.match((await c.next('error')).message, /showBotReasons/);
+    c.send({ type: 'config', showBotReasons: true });
+    // easy 봇은 실수가 잦아서 몇 국 안에 이유 로그가 나온다
+    let reasons = 0;
+    for (let i = 0; i < 300 && reasons === 0; i++) {
+      const m = await c.next('ask', 'roundEnd', 'matchEnd', 'log');
+      if (m.type === 'log' && m.text.startsWith('🤖')) reasons++;
+      if (m.type === 'ask') c.send({ type: 'action', action: choose(m.legal, m.hints) });
+      if (m.type === 'roundEnd') c.send({ type: 'next' });
+      if (m.type === 'matchEnd') break;
+    }
+    assert.ok(reasons > 0, '봇 판단 이유 로그가 나옴');
+    c.close();
+  } finally {
+    await srv.close();
+  }
+});

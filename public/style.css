@@ -74,7 +74,8 @@ button { cursor: pointer; }
 .seat.active { border-color: var(--turn); background: linear-gradient(var(--turn-soft), var(--panel) 48px); }
 .seat.active::before { background: var(--turn); opacity: 1; }
 
-.head { display: flex; align-items: center; gap: 6px; min-height: 22px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 22px; }
+.head .name, .head .badge, .head .meta { white-space: nowrap; }
 .seat-id { font-family: var(--mono); font-size: 11px; color: #fff; background: var(--c); border-radius: 3px; padding: 1px 5px; }
 .name { font-weight: 700; }
 .badge { font-size: 11px; border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; line-height: 18px; color: var(--muted); }
@@ -245,3 +246,11 @@ body.replaying .live-only { display: none; }
 #modal .rules label.num { font-size: 13px; }
 #modal .rules label.num input { width: 90px; }
 .badge.shout { background: #fff4d6; border-color: #e0a800; color: #8a5a00; font-weight: 700; }
+
+/* ---------- 봇 강도 ---------- */
+.bot-levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#modal .bot-levels label { flex-direction: column; align-items: stretch; gap: 4px; font-size: 13px; }
+.badge.level.easy { background: #e8f7ee; color: #1d7a45; border-color: #9bd3b2; }
+.badge.level.normal { background: #eef2ff; color: #3a4fb5; border-color: #b4c0f0; }
+.badge.level.hard { background: #fdecec; color: #b42323; border-color: #f0b0b0; }
+.reasons { display: flex; gap: 4px; align-items: center; margin-top: 6px; font-size: 12px; cursor: pointer; }

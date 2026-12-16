@@ -13,12 +13,15 @@ import { applyRoundResult, nextRoundConfig, startMatch, type MatchConfig, type M
 import type { RoundState } from '../core/round.ts';
 import type { RuleConfig } from '../core/rules.ts';
 import { replayRound, type LoggedAction } from './playRound.ts';
+import type { BotLevel } from '../players/ruleBot.ts';
 
 export const KIFU_VERSION = 1;
 
 export interface KifuPlayer {
   name: string;
   kind: 'human' | 'bot';
+  /** 봇 강도 (M8 이전 패보엔 없음 = hard) */
+  level?: BotLevel;
 }
 
 export interface Kifu {

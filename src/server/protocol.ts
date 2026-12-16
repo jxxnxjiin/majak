@@ -16,6 +16,7 @@ import type { Hand, Seat } from '../core/hand.ts';
 import type { Kind, TileId } from '../core/tiles.ts';
 import type { MatchLength } from '../core/match.ts';
 import type { Kifu } from '../game/kifu.ts';
+import { isBotLevel, type BotLevel } from '../players/ruleBot.ts';
 
 /** 메시지 모양이 바뀌면 올린다. 1 = M5, 2 = M7 (event, welcome, 룰 옵션) */
 export const PROTOCOL_VERSION = 2;
@@ -25,14 +26,14 @@ export const PROTOCOL_VERSION = 2;
 export type ClientMsg =
   /** 접속 직후. 예전 세션 id 가 있으면 이어서 */
   | { type: 'hello'; protocolVersion: number; sessionId?: string }
-  /** 새 대국. rules 는 기본 룰에서 바꿀 것만 */
-  | { type: 'new'; protocolVersion: number; seed?: string; length?: MatchLength; rules?: Partial<RuleConfig> }
+  /** 새 대국. rules 는 기본 룰에서 바꿀 것만. bots = 봇 자리(좌석 순, 사람 자리 빼고 3개)의 강도 */
+  | { type: 'new'; protocolVersion: number; seed?: string; length?: MatchLength; rules?: Partial<RuleConfig>; bots?: BotLevel[] }
   /** ask 에 대한 답. legal 중 하나여야 함 */
   | { type: 'action'; action: Action }
   /** 국 결과 화면에서 다음 국으로 */
   | { type: 'next' }
-  /** 디버그 설정. botDelayMs = 봇 생각 시간 (0~5000ms) */
-  | { type: 'config'; botDelayMs: number }
+  /** 디버그 설정. botDelayMs = 봇 생각 시간 (0~5000ms), showBotReasons = 봇 판단 이유를 로그에 (치트) */
+  | { type: 'config'; botDelayMs?: number; showBotReasons?: boolean }
   /** 저장된 패보 목록 요청 */
   | { type: 'kifuList' }
   /** 리플레이 열기: 저장된 세션 id 또는 패보 JSON. 열면 지금 세션에서 떨어진다 (돌아갈 땐 hello) */
@@ -114,7 +115,8 @@ export interface ReplayFrame {
 export type ServerMsg =
   /** 접속 직후 한 번. 기본 룰은 새 대국 화면의 초기값용 */
   | { type: 'welcome'; protocolVersion: number; defaultRules: RuleConfig }
-  | { type: 'session'; id: string; seat: Seat; names: string[]; botDelayMs: number }
+  /** levels = 좌석별 봇 강도 (사람 자리는 null) */
+  | { type: 'session'; id: string; seat: Seat; names: string[]; levels: Array<BotLevel | null>; botDelayMs: number; showBotReasons: boolean }
   /** 판에서 일어난 일 (남의 쯔모패는 가림). 바로 뒤에 바뀐 view 가 온다 */
   | { type: 'event'; event: PublicEvent }
   /** 판 상태가 바뀔 때마다 */
@@ -152,6 +154,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | string {
       if (!optString(m.seed)) return 'seed 는 문자열';
       if (m.length !== undefined && m.length !== 'east' && m.length !== 'south') return `length 는 east/south: ${String(m.length)}`;
       if (m.rules !== undefined && (typeof m.rules !== 'object' || m.rules === null || Array.isArray(m.rules))) return 'rules 는 객체';
+      if (m.bots !== undefined && !(Array.isArray(m.bots) && m.bots.length === 3 && m.bots.every(isBotLevel))) return 'bots 는 easy/normal/hard 3개';
       return m as ClientMsg;
     }
     case 'action': {
@@ -167,7 +170,9 @@ export function parseClientMsg(raw: unknown): ClientMsg | string {
     case 'kifuList':
       return m as ClientMsg;
     case 'config':
-      return typeof m.botDelayMs === 'number' && Number.isFinite(m.botDelayMs) ? (m as ClientMsg) : `봇 생각 시간이 숫자가 아님: ${String(m.botDelayMs)}`;
+      if (m.botDelayMs !== undefined && !(typeof m.botDelayMs === 'number' && Number.isFinite(m.botDelayMs))) return `봇 생각 시간이 숫자가 아님: ${String(m.botDelayMs)}`;
+      if (m.showBotReasons !== undefined && typeof m.showBotReasons !== 'boolean') return 'showBotReasons 는 true/false';
+      return m as ClientMsg;
     case 'replay':
       return optString(m.id) ? (m as ClientMsg) : 'id 는 문자열';
     case 'seek':

@@ -18,7 +18,7 @@ import type { Seat } from '../core/hand.ts';
 import { playRound, type LoggedAction } from '../game/playRound.ts';
 import { matchConfigOf, newKifu, replayKifu, type Kifu } from '../game/kifu.ts';
 import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
-import { SimpleBot } from '../players/simpleBot.ts';
+import { RuleBot, type BotLevel } from '../players/ruleBot.ts';
 import type { Player } from '../players/types.ts';
 import type { ClientMsg, DiscardHint, RoundEndInfo, ServerMsg } from './protocol.ts';
 import { SAVED_SESSION_VERSION, type SavedSession } from './store.ts';
@@ -85,7 +85,9 @@ class Paced implements Player {
     const delayMs = this.session.opts.botDelayMs;
     if (delayMs > 0 && legal.some((a) => a.type === 'discard')) await sleep(delayMs);
     this.session.throwIfClosed();
-    return this.inner.decide(view, legal);
+    const action = await this.inner.decide(view, legal);
+    if (this.inner instanceof RuleBot && this.inner.lastReason) this.session.botReason(this.name, this.inner.lastReason);
+    return action;
   }
 }
 
@@ -105,6 +107,10 @@ export interface SessionOptions {
   humanName?: string;
   /** 봇 타패 간격 (ms, 기본 1000). 테스트에선 0 */
   botDelayMs?: number;
+  /** 봇 자리(좌석 순, 사람 자리 빼고)의 강도. 기본 전원 hard */
+  bots?: BotLevel[];
+  /** 봇 판단 이유를 로그에 (디버그용 치트, 기본 꺼짐) */
+  showBotReasons?: boolean;
   /** 저장해 둔 패보에서 이어서 칠 때. seed / length / 이름은 패보 것을 쓴다 */
   kifu?: Kifu;
   /** 패보나 설정이 바뀔 때마다 호출 (저장소에 쓰기) */
@@ -124,7 +130,9 @@ export class GameSession {
   private waitNext: (() => void) | null = null;
   private finalRanking: Extract<ServerMsg, { type: 'matchEnd' }>['ranking'] | null = null;
   private logTail: string[] = [];
-  readonly opts: Required<Omit<SessionOptions, 'kifu' | 'onSave' | 'rules'>>;
+  readonly opts: Required<Omit<SessionOptions, 'kifu' | 'onSave' | 'rules' | 'bots'>>;
+  /** 좌석별 봇 강도 (사람 자리는 null) */
+  readonly levels: Array<BotLevel | null>;
   private readonly kifu: Kifu;
   private readonly onSave: ((rec: SavedSession) => void) | undefined;
   /** 패보나 설정이 마지막으로 바뀐 시각 */
@@ -143,20 +151,29 @@ export class GameSession {
       humanSeat,
       humanName: k?.players[humanSeat].name ?? opts.humanName ?? '나',
       botDelayMs: opts.botDelayMs ?? 1000,
+      showBotReasons: opts.showBotReasons ?? false,
     };
     this.seat = this.opts.humanSeat;
     this.human = new RemotePlayer(this.opts.humanName, this);
-    const botNames = k ? k.players.map((p) => p.name) : ['냥봇', '멍봇', '삐봇'];
-    let b = 0;
-    this.players = ([0, 1, 2, 3] as Seat[]).map((s) =>
-      s === this.seat ? this.human : new Paced(new SimpleBot(k ? botNames[s] : botNames[b++]), this),
-    );
+    // 봇 자리마다 이름과 강도. 패보에서 이어 치면 패보 것 (강도가 없던 옛 패보는 hard = SimpleBot)
+    const seats = [0, 1, 2, 3] as Seat[];
+    const botSeats = seats.filter((s) => s !== this.seat);
+    const defaultNames = ['냥봇', '멍봇', '삐봇'];
+    this.levels = seats.map((s) => {
+      if (s === this.seat) return null;
+      return k ? (k.players[s].level ?? 'hard') : (opts.bots?.[botSeats.indexOf(s)] ?? 'hard');
+    });
+    this.players = seats.map((s) => {
+      if (s === this.seat) return this.human;
+      const name = k ? k.players[s].name : defaultNames[botSeats.indexOf(s)];
+      return new Paced(new RuleBot(name, this.levels[s]!, `${this.opts.seed}:bot:${s}`), this);
+    });
     this.names = this.players.map((p) => p.name);
     this.kifu =
       k ??
       newKifu(
         { seed: this.opts.seed, length: this.opts.length, rules: opts.rules ?? DEFAULT_RULES },
-        this.players.map((p) => ({ name: p.name, kind: p === this.human ? 'human' : 'bot' })),
+        this.players.map((p, s) => (p === this.human ? { name: p.name, kind: 'human' } : { name: p.name, kind: 'bot', level: this.levels[s]! })),
       );
     this.onSave = opts.onSave;
     this.done = this.run().catch((e) => {
@@ -172,7 +189,10 @@ export class GameSession {
   /** 클라이언트 연결. 지금 상태를 처음부터 다시 보내준다 */
   attach(send: Send): void {
     this.send = send;
-    send({ type: 'session', id: this.id, seat: this.seat, names: this.names, botDelayMs: this.opts.botDelayMs });
+    send({
+      type: 'session', id: this.id, seat: this.seat, names: this.names, levels: this.levels,
+      botDelayMs: this.opts.botDelayMs, showBotReasons: this.opts.showBotReasons,
+    });
     for (const text of this.logTail) send({ type: 'log', text });
     if (this.lastView) send({ type: 'view', view: this.lastView });
     if (this.finalRanking) send({ type: 'matchEnd', ranking: this.finalRanking });
@@ -209,14 +229,22 @@ export class GameSession {
       this.waitNext = null;
       w?.();
     } else if (msg.type === 'config') {
-      const ms = Number(msg.botDelayMs);
-      if (!Number.isFinite(ms)) {
-        this.emit({ type: 'error', message: `봇 생각 시간이 숫자가 아님: ${msg.botDelayMs}` });
-        return;
+      if (msg.botDelayMs !== undefined) {
+        const ms = Number(msg.botDelayMs);
+        if (!Number.isFinite(ms)) {
+          this.emit({ type: 'error', message: `봇 생각 시간이 숫자가 아님: ${msg.botDelayMs}` });
+          return;
+        }
+        this.opts.botDelayMs = Math.round(Math.min(MAX_BOT_DELAY_MS, Math.max(0, ms)));
+        this.save();
       }
-      this.opts.botDelayMs = Math.round(Math.min(MAX_BOT_DELAY_MS, Math.max(0, ms)));
-      this.save();
+      if (typeof msg.showBotReasons === 'boolean') this.opts.showBotReasons = msg.showBotReasons;
     }
+  }
+
+  /** 봇 판단 이유 한 줄 (켜 뒀을 때만) */
+  botReason(name: string, reason: string): void {
+    if (this.opts.showBotReasons) this.log(`🤖 ${name} · ${reason}`);
   }
 
   sendAsk(): void {
