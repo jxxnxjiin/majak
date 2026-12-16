@@ -8,6 +8,7 @@ import type { Action, PlayerView } from '../core/round.ts';
 import type { Hand, Seat } from '../core/hand.ts';
 import type { Kind, TileId } from '../core/tiles.ts';
 import type { MatchLength } from '../core/match.ts';
+import type { Kifu } from '../game/kifu.ts';
 
 // ---------- 클라이언트 → 서버 ----------
 
@@ -21,7 +22,13 @@ export type ClientMsg =
   /** 국 결과 화면에서 다음 국으로 */
   | { type: 'next' }
   /** 디버그 설정. botDelayMs = 봇 생각 시간 (0~5000ms) */
-  | { type: 'config'; botDelayMs: number };
+  | { type: 'config'; botDelayMs: number }
+  /** 저장된 패보 목록 요청 */
+  | { type: 'kifuList' }
+  /** 리플레이 열기: 저장된 세션 id 또는 패보 JSON. 열면 지금 세션에서 떨어진다 (돌아갈 땐 hello) */
+  | { type: 'replay'; id?: string; kifu?: unknown }
+  /** 리플레이에서 round 번째 국(0부터)의 처음 step 개 행동까지 둔 화면을 seat 시점으로 */
+  | { type: 'seek'; round: number; step: number; seat?: Seat };
 
 // ---------- 서버 → 클라이언트 ----------
 
@@ -63,6 +70,37 @@ export interface RoundEndInfo {
   matchEnded: boolean;
 }
 
+export interface KifuListItem {
+  id: string;
+  updatedAt: string;
+  ended: boolean;
+  /** 지금 서버 메모리에서 진행 중인 세션 */
+  live: boolean;
+  seed: string;
+  length: MatchLength;
+  names: string[];
+  rounds: number;
+}
+
+export interface ReplayRoundInfo {
+  /** "東2국 1본장" */
+  title: string;
+  /** 이 국의 행동 수 (step 은 0..steps) */
+  steps: number;
+  ended: boolean;
+}
+
+export interface ReplayFrame {
+  round: number;
+  step: number;
+  seat: Seat;
+  view: PlayerView;
+  /** 방금 둔 행동을 사람 말로 (여러 줄일 수 있음) */
+  caption: string[];
+  /** 이 국 처음부터 지금까지의 로그 (넘기기 같은 조용한 행동은 빠짐) */
+  log: string[];
+}
+
 export type ServerMsg =
   | { type: 'session'; id: string; seat: Seat; names: string[]; botDelayMs: number }
   /** 판 상태가 바뀔 때마다 */
@@ -73,4 +111,8 @@ export type ServerMsg =
   | { type: 'log'; text: string }
   | { type: 'roundEnd'; info: RoundEndInfo }
   | { type: 'matchEnd'; ranking: Array<{ seat: Seat; name: string; score: number }> }
+  | { type: 'kifuList'; items: KifuListItem[] }
+  /** 리플레이가 열림. kifu 는 파일로 내려받기용 */
+  | { type: 'replay'; names: string[]; rounds: ReplayRoundInfo[]; kifu: Kifu }
+  | ({ type: 'replayFrame' } & ReplayFrame)
   | { type: 'error'; message: string };

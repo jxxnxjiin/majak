@@ -30,6 +30,8 @@ export interface SessionStore {
   save(rec: SavedSession): void;
   /** 저장된 세션 전부. 읽을 수 없는 파일은 건너뛰고 경고만 */
   loadAll(): Promise<SavedSession[]>;
+  /** 세션 하나. 없거나 못 읽으면 null */
+  load(id: string): Promise<SavedSession | null>;
   /** 밀린 쓰기가 다 끝날 때까지 기다림 */
   flush(): Promise<void>;
 }
@@ -71,6 +73,15 @@ export class FileSessionStore implements SessionStore {
 
   async flush(): Promise<void> {
     while (this.writing.size > 0) await Promise.all(this.writing.values());
+  }
+
+  async load(id: string): Promise<SavedSession | null> {
+    if (!SAFE_ID.test(id)) return null;
+    try {
+      return parseSavedSession(await readFile(join(this.dir, `${id}.json`), 'utf8'));
+    } catch {
+      return null;
+    }
   }
 
   async loadAll(): Promise<SavedSession[]> {

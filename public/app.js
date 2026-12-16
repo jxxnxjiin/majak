@@ -23,6 +23,10 @@ const state = {
   botDelayMs: 1000,
   /** 지금 차례가 시작된 시각 { seat, at } — 생각 막대용 */
   turnStart: null,
+  /** 리플레이 중이면 { names, rounds, kifu, round, step, seat } */
+  replay: null,
+  /** 재연결 뒤 리플레이를 다시 열면 돌아갈 위치 */
+  replayResume: null,
 };
 
 // ---------- 패 ----------
@@ -129,6 +133,7 @@ function pondEl(v, seat) {
 
 /** 봇 생각 시간 막대. 다시 그려도 이어지게 시작 시각 기준으로 음수 delay 를 준다 */
 function thinkBar(seat) {
+  if (state.replay) return null;
   if (state.botDelayMs <= 0 || state.turnStart?.seat !== seat) return null;
   const bar = el('div', 'think');
   bar.style.animationDuration = `${state.botDelayMs}ms`;
@@ -472,6 +477,161 @@ function showMatchEnd(ranking) {
   openModal(nodes);
 }
 
+// ---------- 패보 / 리플레이 ----------
+
+function showKifuList(items) {
+  const nodes = [el('h2', '', '패보')];
+  const list = el('div', 'kifu-list');
+  if (!items.length) list.append(el('p', 'muted', '저장된 패보가 없어요'));
+  for (const it of items) {
+    const b = el('button');
+    const when = new Date(it.updatedAt).toLocaleString();
+    const tag = it.id === state.sessionId ? '지금 대국' : it.ended ? '종료' : it.live ? '진행 중' : '중단';
+    b.append(
+      el('b', '', `${it.length === 'east' ? '동풍전' : '반장전'} · 시드 ${it.seed}`),
+      el('span', 'tag', tag),
+      el('span', 'muted', `${it.names.join(' · ')} · ${it.rounds}국`),
+      el('span', 'muted mono', when),
+    );
+    b.addEventListener('click', () => {
+      send({ type: 'replay', id: it.id });
+      closeModal();
+    });
+    list.append(b);
+  }
+  const file = el('input');
+  file.type = 'file';
+  file.accept = '.json,application/json';
+  file.addEventListener('change', async () => {
+    const f = file.files?.[0];
+    if (!f) return;
+    try {
+      const raw = JSON.parse(await f.text());
+      // 세션 저장 파일(logs/sessions/*.json)이면 안의 kifu 를 꺼낸다
+      send({ type: 'replay', kifu: raw.kifu ?? raw });
+      closeModal();
+    } catch (e) {
+      addLog(`⚠ 패보 파일을 읽지 못함: ${e.message}`);
+    }
+  });
+  const upload = el('label', '', '파일 불러오기');
+  upload.append(file);
+  const cancel = el('button', 'btn', '닫기');
+  cancel.addEventListener('click', closeModal);
+  nodes.push(list, upload, cancel);
+  openModal(nodes);
+}
+
+function enterReplay(msg) {
+  const resume = state.replayResume;
+  state.replayResume = null;
+  state.replay = { names: msg.names, rounds: msg.rounds, kifu: msg.kifu, round: 0, step: 0, seat: 0 };
+  state.names = msg.names;
+  state.ask = null;
+  state.view = null;
+  state.lastDiscard = null;
+  document.body.classList.add('replaying');
+  $('#replayRound').replaceChildren(...msg.rounds.map((r, i) => Object.assign(el('option', '', `${i + 1}. ${r.title}${r.ended ? '' : ' (진행 중)'}`), { value: String(i) })));
+  $('#replaySeat').replaceChildren(...msg.names.map((n, i) => Object.assign(el('option', '', `S${i} ${n} 시점`), { value: String(i) })));
+  closeModal();
+  if (resume) seek(resume.round, resume.step, resume.seat);
+}
+
+function onReplayFrame(f) {
+  const r = state.replay;
+  if (!r) return;
+  // 같은 국에서 앞으로 한 수 갔을 때만 "방금 버린 패" 강조
+  const forward = f.round === r.round && f.step === r.step + 1 && f.seat === r.seat;
+  if (forward) trackView(state.view, f.view);
+  else state.lastDiscard = null;
+  Object.assign(r, { round: f.round, step: f.step, seat: f.seat });
+  state.view = f.view;
+  state.seat = f.seat;
+  state.turnStart = null;
+  render();
+  const steps = r.rounds[f.round].steps;
+  $('#replayRound').value = String(f.round);
+  $('#replaySeat').value = String(f.seat);
+  $('#replaySlider').max = String(steps);
+  $('#replaySlider').value = String(f.step);
+  $('#replayPos').textContent = `${f.round + 1}/${r.rounds.length}국 · ${f.step}/${steps}수`;
+  $('#log').replaceChildren();
+  for (const line of f.log) addLog(line);
+  $('#log').scrollTop = $('#log').scrollHeight;
+  $('#replayCaption').replaceChildren(...(f.caption.length ? f.caption : ['배패']).map((t) => el('li', '', t)));
+}
+
+function seek(round, step, seat = state.replay?.seat ?? 0) {
+  if (!state.replay) return;
+  send({ type: 'seek', round, step, seat });
+}
+
+/** 한 수 이동. 국 끝/처음을 넘어가면 옆 국으로 */
+function stepBy(d) {
+  const r = state.replay;
+  if (!r) return;
+  const steps = r.rounds[r.round].steps;
+  if (d > 0 && r.step >= steps) {
+    if (r.round + 1 < r.rounds.length) seek(r.round + 1, 0);
+  } else if (d < 0 && r.step <= 0) {
+    if (r.round > 0) seek(r.round - 1, r.rounds[r.round - 1].steps);
+  } else {
+    seek(r.round, r.step + d);
+  }
+}
+
+function roundBy(d) {
+  const r = state.replay;
+  if (!r) return;
+  const next = Math.min(r.rounds.length - 1, Math.max(0, r.round + d));
+  if (next !== r.round) seek(next, 0);
+}
+
+function exitReplay() {
+  state.replay = null;
+  state.view = null;
+  state.lastDiscard = null;
+  document.body.classList.remove('replaying');
+  if (state.sessionId) send({ type: 'hello', sessionId: state.sessionId });
+  else showStart();
+}
+
+function downloadKifu() {
+  const k = state.replay?.kifu;
+  if (!k) return;
+  const blob = new Blob([JSON.stringify(k, null, 1)], { type: 'application/json' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `kifu-${k.seed}.json` });
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+$('#openKifu').addEventListener('click', () => send({ type: 'kifuList' }));
+$('#replayExit').addEventListener('click', exitReplay);
+$('#replayDownload').addEventListener('click', downloadKifu);
+$('#replayRound').addEventListener('change', (e) => seek(Number(e.target.value), 0));
+$('#replaySeat').addEventListener('change', (e) => state.replay && seek(state.replay.round, state.replay.step, Number(e.target.value)));
+$('#replaySlider').addEventListener('input', (e) => state.replay && seek(state.replay.round, Number(e.target.value)));
+for (const b of document.querySelectorAll('[data-go]')) {
+  b.addEventListener('click', () => {
+    const r = state.replay;
+    if (!r) return;
+    const go = b.dataset.go;
+    if (go === 'prev') stepBy(-1);
+    else if (go === 'next') stepBy(1);
+    else seek(r.round, go === 'first' ? 0 : r.rounds[r.round].steps);
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if (!state.replay || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName) || !$('#overlay').hidden) return;
+  const r = state.replay;
+  if (e.key === 'ArrowRight') e.shiftKey ? roundBy(1) : stepBy(1);
+  else if (e.key === 'ArrowLeft') e.shiftKey ? roundBy(-1) : stepBy(-1);
+  else if (e.key === 'Home') seek(r.round, 0);
+  else if (e.key === 'End') seek(r.round, r.rounds[r.round].steps);
+  else return;
+  e.preventDefault();
+});
+
 // ---------- 통신 ----------
 
 function act(action) {
@@ -488,8 +648,22 @@ function send(msg) {
 }
 
 function onMessage(msg) {
+  // 리플레이 중에는 대국 메시지를 무시 (서버도 세션에서 떼어 둠)
+  if (state.replay && ['view', 'ask', 'log', 'roundEnd', 'matchEnd'].includes(msg.type)) return;
   switch (msg.type) {
+    case 'kifuList':
+      showKifuList(msg.items);
+      break;
+    case 'replay':
+      enterReplay(msg);
+      break;
+    case 'replayFrame':
+      onReplayFrame(msg);
+      break;
     case 'session': {
+      // 리플레이 중에 새 대국을 시작하거나 돌아오면 리플레이 화면을 닫는다
+      state.replay = null;
+      document.body.classList.remove('replaying');
       state.sessionId = msg.id;
       state.seat = msg.seat;
       state.names = msg.names;
@@ -542,7 +716,11 @@ function connect() {
   ws.addEventListener('open', () => {
     $('#status').textContent = '연결됨';
     $('#status').className = 'status ok';
-    if (state.sessionId) send({ type: 'hello', sessionId: state.sessionId });
+    if (state.replay) {
+      // 서버는 리플레이 상태를 연결마다 들고 있으니 다시 연다
+      state.replayResume = { round: state.replay.round, step: state.replay.step, seat: state.replay.seat };
+      send({ type: 'replay', kifu: state.replay.kifu });
+    } else if (state.sessionId) send({ type: 'hello', sessionId: state.sessionId });
     else showStart();
   });
   ws.addEventListener('message', (ev) => onMessage(JSON.parse(ev.data)));

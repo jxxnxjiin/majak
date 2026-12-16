@@ -18,7 +18,10 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GameSession, type Send } from './session.ts';
 import { FileSessionStore, type SessionStore } from './store.ts';
-import type { ClientMsg } from './protocol.ts';
+import type { ClientMsg, KifuListItem } from './protocol.ts';
+import { Replay } from './replay.ts';
+import { parseKifu, type Kifu } from '../game/kifu.ts';
+import type { Seat } from '../core/hand.ts';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
 const MIME: Record<string, string> = {
@@ -47,6 +50,25 @@ export interface RunningServer {
   port: number;
   sessions: Map<string, GameSession>;
   close(): Promise<void>;
+}
+
+/** 저장소 파일 + 메모리에서 진행 중인 세션 (최근 것 먼저) */
+async function listKifu(sessions: Map<string, GameSession>, store: SessionStore | undefined): Promise<KifuListItem[]> {
+  const recs = new Map((await (store?.loadAll() ?? Promise.resolve([]))).map((r) => [r.id, r]));
+  for (const s of sessions.values()) recs.set(s.id, s.snapshot());
+  return [...recs.values()]
+    .map((r) => ({
+      id: r.id,
+      updatedAt: r.updatedAt,
+      ended: r.ended,
+      live: sessions.has(r.id),
+      seed: String(r.kifu.seed),
+      length: r.kifu.length,
+      names: r.kifu.players.map((p) => p.name),
+      rounds: r.kifu.rounds.length,
+    }))
+    .filter((x) => x.rounds > 0)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export async function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
@@ -94,7 +116,16 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       s.attach(send);
     };
 
-    ws.on('message', (data) => {
+    let replay: Replay | null = null;
+    const unbind = () => {
+      if (!session) return;
+      const s = session;
+      s.detach(send);
+      session = null;
+      idleTimers.set(s.id, setTimeout(() => dropSession(s.id), IDLE_TTL_MS).unref());
+    };
+
+    ws.on('message', async (data) => {
       let msg: ClientMsg;
       try {
         msg = JSON.parse(String(data));
@@ -102,11 +133,41 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         send({ type: 'error', message: 'JSON 아님' });
         return;
       }
-      if (msg.type === 'hello') {
+      if (msg.type === 'kifuList') {
+        send({ type: 'kifuList', items: await listKifu(sessions, store) });
+      } else if (msg.type === 'replay') {
+        try {
+          let kifu: Kifu | undefined;
+          if (msg.kifu !== undefined) kifu = parseKifu(msg.kifu);
+          else if (typeof msg.id === 'string') kifu = sessions.get(msg.id)?.snapshot().kifu ?? (await store?.load(msg.id))?.kifu;
+          if (!kifu) throw new Error(`패보 없음: ${msg.id ?? '(id 없음)'}`);
+          const r = new Replay(kifu);
+          if (r.rounds.length === 0) throw new Error('아직 국이 하나도 없는 패보');
+          unbind();
+          replay = r;
+          send({ type: 'replay', names: r.names, rounds: r.rounds, kifu });
+          send({ type: 'replayFrame', ...r.frame(0, 0, 0) });
+        } catch (e) {
+          send({ type: 'error', message: `리플레이 실패: ${(e as Error).message}` });
+        }
+      } else if (msg.type === 'seek') {
+        if (!replay) {
+          send({ type: 'error', message: '리플레이 중이 아님' });
+          return;
+        }
+        const seat = ([0, 1, 2, 3] as const).includes(msg.seat as Seat) ? (msg.seat as Seat) : 0;
+        try {
+          send({ type: 'replayFrame', ...replay.frame(Number(msg.round), Number(msg.step), seat) });
+        } catch (e) {
+          send({ type: 'error', message: `리플레이 이동 실패: ${(e as Error).message}` });
+        }
+      } else if (msg.type === 'hello') {
+        replay = null;
         const s = msg.sessionId ? sessions.get(msg.sessionId) : undefined;
         if (s) bind(s);
         else send({ type: 'error', message: 'no-session' });
       } else if (msg.type === 'new') {
+        replay = null;
         if (session) dropSession(session.id);
         const id = randomUUID();
         const s = new GameSession(id, {

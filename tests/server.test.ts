@@ -221,3 +221,61 @@ test('서버: 재시작해도 저장된 세션을 같은 자리부터 이어서 
     await rm(dir, { recursive: true });
   }
 });
+
+test('서버: 패보 목록 → 리플레이 열기 → 앞뒤 이동 → 대국으로 복귀', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'new', seed: 'replay-test', length: 'east' });
+    const sess = await c.next('session');
+    for (let i = 0; i < 3; i++) {
+      const ask = await c.next('ask');
+      c.send({ type: 'action', action: choose(ask.legal, ask.hints) });
+    }
+    const pendingAsk = await c.next('ask');
+
+    c.send({ type: 'kifuList' });
+    const list = await c.next('kifuList');
+    const item = list.items.find((x) => x.id === sess.id)!;
+    assert.ok(item.live && !item.ended && item.rounds === 1);
+
+    c.send({ type: 'replay', id: sess.id });
+    const rp = await c.next('replay');
+    assert.deepEqual(rp.names, sess.names);
+    assert.equal(rp.rounds.length, 1);
+    const steps = rp.rounds[0].steps;
+    assert.ok(steps > 0);
+    const f0 = await c.next('replayFrame');
+    assert.deepEqual([f0.round, f0.step, f0.seat], [0, 0, 0]);
+    assert.match(f0.caption[0], /국/);
+
+    // 한 수 앞으로: 친(좌석 0)의 첫 타패
+    c.send({ type: 'seek', round: 0, step: 1, seat: 2 });
+    const f1 = await c.next('replayFrame');
+    assert.equal(f1.seat, 2);
+    assert.equal(f1.view.seat, 2, '고른 좌석 시점');
+    assert.equal(f1.view.discards[0].length, 1);
+    assert.equal(JSON.stringify(f1.view).includes('"hands"'), false, '남의 손패는 안 보임');
+
+    // 범위 밖은 끝으로 잘림
+    c.send({ type: 'seek', round: 9, step: 999 });
+    const fEnd = await c.next('replayFrame');
+    assert.deepEqual([fEnd.round, fEnd.step], [0, steps]);
+
+    // 내려받은 패보 JSON 으로도 열림, 망가진 건 에러
+    c.send({ type: 'replay', kifu: rp.kifu });
+    assert.equal((await c.next('replay')).rounds[0].steps, steps);
+    c.send({ type: 'replay', kifu: { ...rp.kifu, version: 99 } });
+    assert.match((await c.next('error')).message, /리플레이 실패/);
+
+    // 대국으로 돌아가면 기다리던 질문을 다시 받는다
+    c.inbox.length = 0;
+    c.send({ type: 'hello', sessionId: sess.id });
+    await c.next('session');
+    assert.deepEqual((await c.next('ask')).legal, pendingAsk.legal);
+    c.close();
+  } finally {
+    await srv.close();
+  }
+});

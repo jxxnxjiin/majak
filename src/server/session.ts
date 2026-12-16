@@ -125,6 +125,8 @@ export class GameSession {
   readonly opts: Required<Omit<SessionOptions, 'kifu' | 'onSave'>>;
   private readonly kifu: Kifu;
   private readonly onSave: ((rec: SavedSession) => void) | undefined;
+  /** 패보나 설정이 마지막으로 바뀐 시각 */
+  private updatedAt = new Date().toISOString();
   /** run() 이 끝나면 resolve */
   readonly done: Promise<void>;
 
@@ -228,12 +230,13 @@ export class GameSession {
       humanSeat: this.seat,
       botDelayMs: this.opts.botDelayMs,
       ended: this.finalRanking !== null,
-      updatedAt: new Date().toISOString(),
+      updatedAt: this.updatedAt,
       kifu: { ...this.kifu, players: this.kifu.players.map((p) => ({ ...p })), rounds: this.kifu.rounds.map((r) => [...r]) },
     };
   }
 
   private save(): void {
+    this.updatedAt = new Date().toISOString();
     if (this.closed || !this.onSave) return;
     this.onSave(this.snapshot());
   }
@@ -285,7 +288,7 @@ export class GameSession {
           this.emit({ type: 'view', view: this.lastView });
         },
         onEvent: (e) => {
-          const line = this.describe(e);
+          const line = describeEvent(e, this.names);
           if (line) this.log(line);
         },
       });
@@ -310,36 +313,37 @@ export class GameSession {
     this.throwIfClosed();
   }
 
-  /** 사람 눈에 보이는 이벤트만 로그로 (남의 쯔모패는 비밀) */
-  private describe(e: GameEvent): string | null {
-    const n = (seat: number) => this.names[seat];
-    switch (e.type) {
-      case 'start':
-        return `── ${WIND[e.roundWind - 27]}${e.roundNumber}국 ${e.honba}본장 · 친 ${n(e.dealer)} · 도라표시 ${tileKo(e.doraIndicator)} ──`;
-      case 'draw':
-        return null;
-      case 'discard':
-        return e.riichi ? `${n(e.seat)}: 리치! (${tileKo(e.tile)})` : `${n(e.seat)}: ${tileKo(e.tile)}${e.tsumogiri ? ' (쯔모기리)' : ''}`;
-      case 'call':
-        return `${n(e.seat)}: ${formatMeld(e.meld)}`;
-      case 'riichi':
-        return null;
-      case 'dora':
-        return `깡도라 표시 ${tileKo(e.indicator)}`;
-      case 'end': {
-        const r = e.result;
-        if (r.type === 'win') {
-          return r.wins
-            .map((w) => `${n(w.winner)} ${w.from === null ? '쯔모' : `론 (방총 ${n(w.from)})`} ${t(w.tile)}`)
-            .join(' / ');
-        }
-        return r.reason === 'exhaustive' ? '황패유국' : '도중유국';
+}
+
+/** 사람 눈에 보이는 이벤트만 로그로 (남의 쯔모패는 비밀) */
+export function describeEvent(e: GameEvent, names: readonly string[]): string | null {
+  const n = (seat: number) => names[seat];
+  switch (e.type) {
+    case 'start':
+      return `── ${WIND[e.roundWind - 27]}${e.roundNumber}국 ${e.honba}본장 · 친 ${n(e.dealer)} · 도라표시 ${tileKo(e.doraIndicator)} ──`;
+    case 'draw':
+      return null;
+    case 'discard':
+      return e.riichi ? `${n(e.seat)}: 리치! (${tileKo(e.tile)})` : `${n(e.seat)}: ${tileKo(e.tile)}${e.tsumogiri ? ' (쯔모기리)' : ''}`;
+    case 'call':
+      return `${n(e.seat)}: ${formatMeld(e.meld)}`;
+    case 'riichi':
+      return null;
+    case 'dora':
+      return `깡도라 표시 ${tileKo(e.indicator)}`;
+    case 'end': {
+      const r = e.result;
+      if (r.type === 'win') {
+        return r.wins
+          .map((w) => `${n(w.winner)} ${w.from === null ? '쯔모' : `론 (방총 ${n(w.from)})`} ${t(w.tile)}`)
+          .join(' / ');
       }
+      return r.reason === 'exhaustive' ? '황패유국' : '도중유국';
     }
   }
 }
 
-function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, names: string[]): RoundEndInfo {
+export function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, names: string[]): RoundEndInfo {
   if (s.phase.kind !== 'ended') throw new Error('끝나지 않은 국');
   const { result, settlement } = s.phase;
   const title = `${WIND[Math.floor(before.roundIndex / 4)]}${(before.roundIndex % 4) + 1}국 ${before.honba}본장`;
