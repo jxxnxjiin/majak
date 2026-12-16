@@ -7,6 +7,24 @@ const HONOR = ['東', '南', '西', '北', '白', '發', '中'];
 const SUIT_CHAR = { m: '만', p: '통', s: '삭' };
 const MELD_NAME = { chi: '치', pon: '퐁', minkan: '명깡', ankan: '안깡', kakan: '가깡' };
 const DELAY_KEY = 'mahjong.botDelay';
+/** 서버 protocol.ts 의 PROTOCOL_VERSION 과 같아야 한다 */
+const PROTOCOL_VERSION = 2;
+const SHOUT_MS = 1500;
+/** 새 대국 화면의 룰 체크박스 (순서 = 화면 순서) */
+const RULE_LABELS = {
+  akaDora: '적도라 3장',
+  kuitan: '쿠이탄',
+  doubleRon: '더블론 (끄면 두파)',
+  tripleRonAbort: '트리플론 유국',
+  doubleYakuman: '더블역만',
+  kazoeYakuman: '헤아림 역만',
+  kiriage: '절상만관',
+  nagashiMangan: '유국만관',
+  pao: '책임지불',
+  tobi: '토비 종료',
+  agariYame: '아가리야메',
+  westExtension: '서입',
+};
 const HIDE_KEY = 'mahjong.hideDiscards';
 
 const state = {
@@ -27,6 +45,12 @@ const state = {
   replay: null,
   /** 재연결 뒤 리플레이를 다시 열면 돌아갈 위치 */
   replayResume: null,
+  /** 서버가 welcome 으로 알려준 기본 룰 */
+  defaultRules: null,
+  /** 방금 타패 이벤트가 온 좌석 (바로 뒤 view 에서 강조 위치를 정함) */
+  pendingDiscard: null,
+  /** 좌석별 외침 { text, at } — 치/퐁/깡/리치/론/쯔모 */
+  shouts: {},
 };
 
 // ---------- 패 ----------
@@ -109,6 +133,8 @@ function seatHead(v, seat, active) {
   if (v.riichi[seat]) head.append(el('span', 'badge riichi', '리치'));
   if (seat === state.seat && v.furiten) head.append(el('span', 'badge furiten', '후리텐'));
   if (active) head.append(el('span', 'badge turn', seat === state.seat ? '내 차례' : '생각 중'));
+  const shout = state.shouts[seat];
+  if (shout && Date.now() - shout.at < SHOUT_MS) head.append(el('span', 'badge shout', shout.text));
   head.append(
     el('span', 'meta mono', `손 ${v.handSizes[seat]} · 버림 ${v.discards[seat].length} · 울기 ${v.melds[seat].length}`),
     el('span', 'score', v.scores[seat].toLocaleString()),
@@ -277,12 +303,43 @@ function renderCenter(v) {
   c.append(h, kv);
 }
 
-/** 이전 view 와 비교해서 누가 방금 패를 버렸는지, 차례가 언제 시작됐는지 기록 */
-function trackView(prev, next) {
+/** 차례가 언제 시작됐는지 기록 (생각 막대용) */
+function trackTurn(next) {
   const ph = next.phase;
   const turnSeat = ph.kind === 'turn' ? ph.seat : null;
   if (turnSeat === null) state.turnStart = null;
   else if (state.turnStart?.seat !== turnSeat) state.turnStart = { seat: turnSeat, at: Date.now() };
+}
+
+/** 대국 중: 서버 이벤트로 강조/외침을 정한다 (화면 자체는 바로 뒤에 오는 view 로 그림) */
+function onEvent(e) {
+  const shout = (seat, text) => {
+    state.shouts[seat] = { text, at: Date.now() };
+    setTimeout(render, SHOUT_MS + 50);
+  };
+  switch (e.type) {
+    case 'start':
+      state.lastDiscard = null;
+      state.shouts = {};
+      break;
+    case 'discard':
+      state.pendingDiscard = e.seat;
+      break;
+    case 'call':
+      shout(e.seat, MELD_NAME[e.meld.type]);
+      break;
+    case 'riichi':
+      shout(e.seat, '리치');
+      break;
+    case 'end':
+      if (e.result.type === 'win') for (const w of e.result.wins) shout(w.winner, w.from === null ? '쯔모' : '론');
+      break;
+  }
+}
+
+/** 리플레이: 이전 view 와 비교해서 누가 방금 패를 버렸는지 기록 */
+function diffDiscards(prev, next) {
+  trackTurn(next);
 
   const sameRound = prev && prev.roundWind === next.roundWind && prev.roundNumber === next.roundNumber && prev.honba === next.honba;
   if (!sameRound) {
@@ -389,12 +446,39 @@ const closeModal = () => ($('#overlay').hidden = true);
 
 function showStart() {
   const frag = $('#startTpl').content.cloneNode(true);
+  const box = frag.querySelector('.rules');
+  const r = state.defaultRules;
+  if (r) {
+    for (const [k, label] of Object.entries(RULE_LABELS)) {
+      const l = el('label', 'check');
+      const c = Object.assign(el('input'), { type: 'checkbox', checked: r[k] });
+      c.dataset.rule = k;
+      l.append(c, label);
+      box.append(l);
+    }
+    for (const [k, label] of [['startScore', '시작 점수'], ['targetScore', '기준점']]) {
+      const l = el('label', 'num', label);
+      const n = Object.assign(el('input'), { type: 'number', step: '1000', min: '1000', value: String(r[k]) });
+      n.dataset.rule = k;
+      l.append(n);
+      box.append(l);
+    }
+  } else {
+    box.append(el('span', 'muted', '서버에서 룰 정보를 못 받음 (기본 룰로 시작)'));
+  }
   openModal([...frag.childNodes]);
   $('#modal [data-act=start]').addEventListener('click', () => {
     const length = $('#modal select[name=length]').value;
     const seed = $('#modal input[name=seed]').value.trim();
     $('#log').replaceChildren();
-    send({ type: 'new', length, ...(seed ? { seed } : {}) });
+    // 기본값과 다른 룰만 보낸다
+    const rules = {};
+    for (const box of document.querySelectorAll('#modal input[data-rule]')) {
+      const k = box.dataset.rule;
+      const v = box.type === 'checkbox' ? box.checked : Number(box.value);
+      if (state.defaultRules && v !== state.defaultRules[k]) rules[k] = v;
+    }
+    send({ type: 'new', protocolVersion: PROTOCOL_VERSION, length, ...(seed ? { seed } : {}), ...(Object.keys(rules).length ? { rules } : {}) });
     closeModal();
   });
 }
@@ -542,7 +626,7 @@ function onReplayFrame(f) {
   if (!r) return;
   // 같은 국에서 앞으로 한 수 갔을 때만 "방금 버린 패" 강조
   const forward = f.round === r.round && f.step === r.step + 1 && f.seat === r.seat;
-  if (forward) trackView(state.view, f.view);
+  if (forward) diffDiscards(state.view, f.view);
   else state.lastDiscard = null;
   Object.assign(r, { round: f.round, step: f.step, seat: f.seat });
   state.view = f.view;
@@ -592,7 +676,7 @@ function exitReplay() {
   state.view = null;
   state.lastDiscard = null;
   document.body.classList.remove('replaying');
-  if (state.sessionId) send({ type: 'hello', sessionId: state.sessionId });
+  if (state.sessionId) send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: state.sessionId });
   else showStart();
 }
 
@@ -649,8 +733,20 @@ function send(msg) {
 
 function onMessage(msg) {
   // 리플레이 중에는 대국 메시지를 무시 (서버도 세션에서 떼어 둠)
-  if (state.replay && ['view', 'ask', 'log', 'roundEnd', 'matchEnd'].includes(msg.type)) return;
+  if (state.replay && ['event', 'view', 'ask', 'log', 'roundEnd', 'matchEnd'].includes(msg.type)) return;
   switch (msg.type) {
+    case 'welcome':
+      state.defaultRules = msg.defaultRules;
+      if (msg.protocolVersion !== PROTOCOL_VERSION) {
+        $('#status').textContent = `서버 프로토콜 v${msg.protocolVersion} ≠ 화면 v${PROTOCOL_VERSION} · 새로고침 필요`;
+        $('#status').className = 'status bad';
+      } else if (!state.sessionId && !state.replay) {
+        showStart();
+      }
+      break;
+    case 'event':
+      onEvent(msg.event);
+      break;
     case 'kifuList':
       showKifuList(msg.items);
       break;
@@ -677,7 +773,12 @@ function onMessage(msg) {
       break;
     }
     case 'view':
-      trackView(state.view, msg.view);
+      trackTurn(msg.view);
+      if (state.pendingDiscard !== null) {
+        const seat = state.pendingDiscard;
+        state.pendingDiscard = null;
+        state.lastDiscard = { seat, idx: msg.view.discards[seat].length - 1, at: Date.now() };
+      }
       state.view = msg.view;
       render();
       break;
@@ -720,8 +821,8 @@ function connect() {
       // 서버는 리플레이 상태를 연결마다 들고 있으니 다시 연다
       state.replayResume = { round: state.replay.round, step: state.replay.step, seat: state.replay.seat };
       send({ type: 'replay', kifu: state.replay.kifu });
-    } else if (state.sessionId) send({ type: 'hello', sessionId: state.sessionId });
-    else showStart();
+    } else if (state.sessionId) send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: state.sessionId });
+    // 세션이 없으면 welcome(기본 룰)을 받은 뒤 새 대국 화면을 연다
   });
   ws.addEventListener('message', (ev) => onMessage(JSON.parse(ev.data)));
   ws.addEventListener('close', () => {

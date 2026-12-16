@@ -54,3 +54,32 @@ export const DEFAULT_RULES: RuleConfig = {
   agariYame: true,
   westExtension: true,
 };
+
+/** 점수 항목: 100점 단위 정수, 이 범위 안 */
+const SCORE_KEYS = ['startScore', 'targetScore'] as const;
+const SCORE_MIN = 1000;
+const SCORE_MAX = 200000;
+
+/**
+ * 밖에서 들어온 룰 덮어쓰기(JSON)를 검사해서 기본 룰과 합친다.
+ * 모르는 키, 타입이 다른 값, 이상한 점수는 에러 문자열로 돌려준다.
+ */
+export function mergeRules(input: unknown, base: RuleConfig = DEFAULT_RULES): RuleConfig | string {
+  if (input === undefined || input === null) return base;
+  if (typeof input !== 'object' || Array.isArray(input)) return '룰은 객체여야 함';
+  const out: RuleConfig = { ...base };
+  for (const [k, v] of Object.entries(input)) {
+    if (!(k in base)) return `모르는 룰: ${k}`;
+    const key = k as keyof RuleConfig;
+    if ((SCORE_KEYS as readonly string[]).includes(key)) {
+      if (typeof v !== 'number' || !Number.isInteger(v) || v % 100 !== 0 || v < SCORE_MIN || v > SCORE_MAX) {
+        return `${k} 는 ${SCORE_MIN}~${SCORE_MAX} 사이 100점 단위 정수: ${JSON.stringify(v)}`;
+      }
+    } else if (typeof v !== 'boolean') {
+      return `${k} 는 true/false: ${JSON.stringify(v)}`;
+    }
+    (out as unknown as Record<string, unknown>)[key] = v;
+  }
+  if (out.targetScore < out.startScore) return `기준점(${out.targetScore})이 시작 점수(${out.startScore})보다 낮음`;
+  return out;
+}

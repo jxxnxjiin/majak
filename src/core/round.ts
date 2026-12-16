@@ -854,6 +854,19 @@ export function viewFor(s: RoundState, seat: Seat): PlayerView {
   };
 }
 
+/**
+ * 클라이언트에 보내도 되는 이벤트. 남의 쯔모패만 가린다 (tile: null).
+ * seat = null 이면 관전자 시점: 모든 쯔모패를 가린다.
+ */
+export type PublicEvent =
+  | Exclude<GameEvent, { type: 'draw' }>
+  | { type: 'draw'; seat: Seat; tile: TileId | null; rinshan: boolean };
+
+export function eventFor(e: GameEvent, seat: Seat | null): PublicEvent {
+  if (e.type === 'draw' && e.seat !== seat) return { ...e, tile: null };
+  return e;
+}
+
 /** 내 손 밖에서 보이는 패 개수 (강 + 모든 부로 + 도라표시패). 유효패 남은 장수 계산용. */
 export function visibleCounts(v: PlayerView): number[] {
   const c = new Array<number>(NUM_KINDS).fill(0);

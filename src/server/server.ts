@@ -18,7 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GameSession, type Send } from './session.ts';
 import { FileSessionStore, type SessionStore } from './store.ts';
-import type { ClientMsg, KifuListItem } from './protocol.ts';
+import { parseClientMsg, PROTOCOL_VERSION, type ClientMsg, type KifuListItem } from './protocol.ts';
+import { DEFAULT_RULES, mergeRules } from '../core/rules.ts';
 import { Replay } from './replay.ts';
 import { parseKifu, type Kifu } from '../game/kifu.ts';
 import type { Seat } from '../core/hand.ts';
@@ -116,6 +117,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       s.attach(send);
     };
 
+    send({ type: 'welcome', protocolVersion: PROTOCOL_VERSION, defaultRules: DEFAULT_RULES });
     let replay: Replay | null = null;
     const unbind = () => {
       if (!session) return;
@@ -126,13 +128,19 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     };
 
     ws.on('message', async (data) => {
-      let msg: ClientMsg;
+      let raw: unknown;
       try {
-        msg = JSON.parse(String(data));
+        raw = JSON.parse(String(data));
       } catch {
         send({ type: 'error', message: 'JSON 아님' });
         return;
       }
+      const parsed = parseClientMsg(raw);
+      if (typeof parsed === 'string') {
+        send({ type: 'error', message: parsed });
+        return;
+      }
+      const msg: ClientMsg = parsed;
       if (msg.type === 'kifuList') {
         send({ type: 'kifuList', items: await listKifu(sessions, store) });
       } else if (msg.type === 'replay') {
@@ -167,12 +175,18 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         if (s) bind(s);
         else send({ type: 'error', message: 'no-session' });
       } else if (msg.type === 'new') {
+        const rules = mergeRules(msg.rules);
+        if (typeof rules === 'string') {
+          send({ type: 'error', message: `룰 오류: ${rules}` });
+          return;
+        }
         replay = null;
         if (session) dropSession(session.id);
         const id = randomUUID();
         const s = new GameSession(id, {
           seed: msg.seed || id,
           length: msg.length === 'east' ? 'east' : 'south',
+          rules,
           botDelayMs: opts.botDelayMs,
           onSave,
         });

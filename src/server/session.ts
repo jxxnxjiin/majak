@@ -8,8 +8,8 @@
  * 저장된 패보를 opts.kifu 로 넘겨 같은 자리부터 이어서 친다.
  */
 import { applyRoundResult, nextRoundConfig, ranking, startMatch, type MatchLength, type MatchState } from '../core/match.ts';
-import { DEFAULT_RULES } from '../core/rules.ts';
-import { sameAction, viewFor, visibleCounts, type Action, type GameEvent, type PlayerView, type RoundState } from '../core/round.ts';
+import { DEFAULT_RULES, type RuleConfig } from '../core/rules.ts';
+import { eventFor, sameAction, viewFor, visibleCounts, type Action, type GameEvent, type PlayerView, type RoundState } from '../core/round.ts';
 import { uraDoraIndicators } from '../core/wall.ts';
 import { discardOptions } from '../core/shanten.ts';
 import { countsFromTiles } from '../core/tiles.ts';
@@ -98,6 +98,8 @@ function hintsFor(view: PlayerView, legal: Action[]): DiscardHint[] {
 export interface SessionOptions {
   seed: string;
   length?: MatchLength;
+  /** 룰 (기본 DEFAULT_RULES). 패보에서 이어서 칠 땐 패보 것을 씀 */
+  rules?: RuleConfig;
   /** 사람이 앉는 자리 (기본 0 = 동가) */
   humanSeat?: Seat;
   humanName?: string;
@@ -122,7 +124,7 @@ export class GameSession {
   private waitNext: (() => void) | null = null;
   private finalRanking: Extract<ServerMsg, { type: 'matchEnd' }>['ranking'] | null = null;
   private logTail: string[] = [];
-  readonly opts: Required<Omit<SessionOptions, 'kifu' | 'onSave'>>;
+  readonly opts: Required<Omit<SessionOptions, 'kifu' | 'onSave' | 'rules'>>;
   private readonly kifu: Kifu;
   private readonly onSave: ((rec: SavedSession) => void) | undefined;
   /** 패보나 설정이 마지막으로 바뀐 시각 */
@@ -153,7 +155,7 @@ export class GameSession {
     this.kifu =
       k ??
       newKifu(
-        { seed: this.opts.seed, length: this.opts.length, rules: DEFAULT_RULES },
+        { seed: this.opts.seed, length: this.opts.length, rules: opts.rules ?? DEFAULT_RULES },
         this.players.map((p) => ({ name: p.name, kind: p === this.human ? 'human' : 'bot' })),
       );
     this.onSave = opts.onSave;
@@ -288,6 +290,7 @@ export class GameSession {
           this.emit({ type: 'view', view: this.lastView });
         },
         onEvent: (e) => {
+          this.emit({ type: 'event', event: eventFor(e, this.seat) });
           const line = describeEvent(e, this.names);
           if (line) this.log(line);
         },

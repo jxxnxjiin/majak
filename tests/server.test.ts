@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from '../src/server/server.ts';
-import type { ServerMsg } from '../src/server/protocol.ts';
+import { PROTOCOL_VERSION, type ServerMsg } from '../src/server/protocol.ts';
 import type { Action, PlayerView } from '../src/core/round.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -65,10 +65,10 @@ test('서버: 동풍전 한 판 끝까지 + 재접속 + 잘못된 행동 거부'
   try {
     let c = new Client(srv.port);
     await c.opened;
-    c.send({ type: 'hello', sessionId: 'nope' });
+    c.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: 'nope' });
     assert.equal((await c.next('error')).message, 'no-session');
 
-    c.send({ type: 'new', seed: 'server-test', length: 'east' });
+    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'server-test', length: 'east' });
     const sess = await c.next('session');
     assert.equal(sess.seat, 0);
     assert.equal(sess.names.length, 4);
@@ -82,7 +82,7 @@ test('서버: 동풍전 한 판 끝까지 + 재접속 + 잘못된 행동 거부'
     c.close();
     c = new Client(srv.port);
     await c.opened;
-    c.send({ type: 'hello', sessionId: sess.id });
+    c.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: sess.id });
     assert.equal((await c.next('session')).id, sess.id);
     const view = await c.next('view');
     assert.equal(view.view.seat, 0);
@@ -142,7 +142,7 @@ test('서버: BOT_DELAY 를 안 주면 봇 타패 간격 기본값(1000ms)이 �
   try {
     const c = new Client(srv.port);
     await c.opened;
-    c.send({ type: 'new', seed: 'delay' });
+    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'delay' });
     await c.next('session');
     const [session] = srv.sessions.values();
     assert.equal(session.opts.botDelayMs, 1000);
@@ -157,14 +157,14 @@ test('서버: config 메시지로 봇 생각 시간을 바꾼다 (0~5000ms로 �
   try {
     const c = new Client(srv.port);
     await c.opened;
-    c.send({ type: 'new', seed: 'config' });
+    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'config' });
     const hello = await c.next('session');
     assert.equal(hello.botDelayMs, 0);
     const [session] = srv.sessions.values();
     const setAndRead = async (botDelayMs: unknown) => {
       c.send({ type: 'config', botDelayMs });
       // 메시지 처리 순서는 보장되니까 아무 응답이나 하나 더 받으면 반영돼 있음
-      c.send({ type: 'hello', sessionId: session.id });
+      c.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: session.id });
       await c.next('session');
       return session.opts.botDelayMs;
     };
@@ -185,7 +185,7 @@ test('서버: 재시작해도 저장된 세션을 같은 자리부터 이어서 
     let srv = await startServer({ port: 0, botDelayMs: 0, store });
     let c = new Client(srv.port);
     await c.opened;
-    c.send({ type: 'new', seed: 'restart-test', length: 'east' });
+    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'restart-test', length: 'east' });
     const sess = await c.next('session');
     // 몇 수 두고 나서 서버를 끔
     for (let i = 0; i < 5; i++) {
@@ -208,7 +208,7 @@ test('서버: 재시작해도 저장된 세션을 같은 자리부터 이어서 
     assert.ok(srv.sessions.has(sess.id));
     c = new Client(srv.port);
     await c.opened;
-    c.send({ type: 'hello', sessionId: sess.id });
+    c.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: sess.id });
     assert.deepEqual((await c.next('session')).names, sess.names);
     const again = await c.next('ask');
     assert.deepEqual(again.legal, ask.legal);
@@ -227,7 +227,7 @@ test('서버: 패보 목록 → 리플레이 열기 → 앞뒤 이동 → 대국
   try {
     const c = new Client(srv.port);
     await c.opened;
-    c.send({ type: 'new', seed: 'replay-test', length: 'east' });
+    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'replay-test', length: 'east' });
     const sess = await c.next('session');
     for (let i = 0; i < 3; i++) {
       const ask = await c.next('ask');
@@ -271,9 +271,55 @@ test('서버: 패보 목록 → 리플레이 열기 → 앞뒤 이동 → 대국
 
     // 대국으로 돌아가면 기다리던 질문을 다시 받는다
     c.inbox.length = 0;
-    c.send({ type: 'hello', sessionId: sess.id });
+    c.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: sess.id });
     await c.next('session');
     assert.deepEqual((await c.next('ask')).legal, pendingAsk.legal);
+    c.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: welcome → 버전 다르면 거절, 룰 옵션으로 새 대국, 이벤트는 남의 쯔모패를 가림', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const c = new Client(srv.port);
+    await c.opened;
+    const w = await c.next('welcome');
+    assert.equal(w.protocolVersion, PROTOCOL_VERSION);
+    assert.equal(w.defaultRules.akaDora, true);
+
+    c.send({ type: 'hello', protocolVersion: 1 });
+    assert.match((await c.next('error')).message, /protocol-mismatch/);
+    c.send({ type: 'new' });
+    assert.match((await c.next('error')).message, /protocol-mismatch/);
+    c.send({ type: 'action', action: { type: 'discard', tile: 'x' } });
+    assert.match((await c.next('error')).message, /tile/);
+    c.send({ type: 'whatever' });
+    assert.match((await c.next('error')).message, /모르는 메시지/);
+    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, rules: { akaDora: 'yes' } });
+    assert.match((await c.next('error')).message, /룰 오류/);
+
+    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'rules-test', length: 'east', rules: { akaDora: false, startScore: 30000, targetScore: 30000 } });
+    const sess = await c.next('session');
+    const saved = srv.sessions.get(sess.id)!.snapshot();
+    assert.equal(saved.kifu.rules.akaDora, false);
+    assert.equal(saved.kifu.rules.kuitan, true, '안 보낸 룰은 기본값');
+    const v = await c.next('view');
+    assert.deepEqual(v.view.scores, [30000, 30000, 30000, 30000]);
+
+    // 몇 수 두면서 이벤트 확인: 이벤트 다음엔 항상 view, 남의 쯔모패는 null
+    for (let i = 0; i < 4; i++) {
+      const ask = await c.next('ask');
+      c.send({ type: 'action', action: choose(ask.legal, ask.hints) });
+    }
+    await c.next('ask');
+    const evs = c.inbox.filter((m) => m.type === 'event').map((m) => (m as Extract<ServerMsg, { type: 'event' }>).event);
+    const draws = evs.filter((e) => e.type === 'draw');
+    assert.ok(draws.some((e) => e.seat === 0 && e.tile !== null), '내 쯔모패는 보임');
+    assert.ok(draws.some((e) => e.seat !== 0));
+    assert.ok(draws.every((e) => e.seat === 0 || e.tile === null), '남의 쯔모패는 가림');
+    assert.ok(evs.some((e) => e.type === 'discard'));
     c.close();
   } finally {
     await srv.close();

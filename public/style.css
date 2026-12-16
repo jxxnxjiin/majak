@@ -237,3 +237,11 @@ body.replaying .live-only { display: none; }
 .kifu-list button { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; text-align: left; padding: 6px 10px; border: 1px solid var(--line); background: #fff; border-radius: 5px; cursor: pointer; font-size: 12px; }
 .kifu-list button:hover { border-color: var(--turn); }
 .kifu-list .tag { font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--turn-soft); color: var(--turn); }
+
+/* ---------- 새 대국: 룰 ---------- */
+.rules-box summary { cursor: pointer; font-weight: 600; }
+.rules { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; margin-top: 8px; }
+#modal .rules label.check { justify-content: flex-start; gap: 6px; font-size: 13px; }
+#modal .rules label.num { font-size: 13px; }
+#modal .rules label.num input { width: 90px; }
+.badge.shout { background: #fff4d6; border-color: #e0a800; color: #8a5a00; font-weight: 700; }
