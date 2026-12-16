@@ -3,19 +3,25 @@
  *
  * 통신 방식(WebSocket 등)은 모른다. 메시지를 내보낼 send 함수만 붙였다 뗐다 한다.
  * 그래서 브라우저 새로고침으로 연결이 끊겨도 판은 그대로 기다리고, 다시 붙으면 이어서 친다.
+ *
+ * 둔 행동은 전부 패보(kifu)에 쌓고, 바뀔 때마다 onSave 로 넘긴다. 서버가 재시작되면
+ * 저장된 패보를 opts.kifu 로 넘겨 같은 자리부터 이어서 친다.
  */
 import { applyRoundResult, nextRoundConfig, ranking, startMatch, type MatchLength, type MatchState } from '../core/match.ts';
+import { DEFAULT_RULES } from '../core/rules.ts';
 import { sameAction, viewFor, visibleCounts, type Action, type GameEvent, type PlayerView, type RoundState } from '../core/round.ts';
 import { uraDoraIndicators } from '../core/wall.ts';
 import { discardOptions } from '../core/shanten.ts';
 import { countsFromTiles } from '../core/tiles.ts';
 import { YAKU_NAMES } from '../core/scoring/score.ts';
 import type { Seat } from '../core/hand.ts';
-import { playRound } from '../game/playRound.ts';
+import { playRound, type LoggedAction } from '../game/playRound.ts';
+import { matchConfigOf, newKifu, replayKifu, type Kifu } from '../game/kifu.ts';
 import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
 import { SimpleBot } from '../players/simpleBot.ts';
 import type { Player } from '../players/types.ts';
 import type { ClientMsg, DiscardHint, RoundEndInfo, ServerMsg } from './protocol.ts';
+import { SAVED_SESSION_VERSION, type SavedSession } from './store.ts';
 
 export type Send = (msg: ServerMsg) => void;
 
@@ -97,6 +103,10 @@ export interface SessionOptions {
   humanName?: string;
   /** 봇 타패 간격 (ms, 기본 1000). 테스트에선 0 */
   botDelayMs?: number;
+  /** 저장해 둔 패보에서 이어서 칠 때. seed / length / 이름은 패보 것을 쓴다 */
+  kifu?: Kifu;
+  /** 패보나 설정이 바뀔 때마다 호출 (저장소에 쓰기) */
+  onSave?: (rec: SavedSession) => void;
 }
 
 export class GameSession {
@@ -112,28 +122,39 @@ export class GameSession {
   private waitNext: (() => void) | null = null;
   private finalRanking: Extract<ServerMsg, { type: 'matchEnd' }>['ranking'] | null = null;
   private logTail: string[] = [];
-  readonly opts: Required<SessionOptions>;
+  readonly opts: Required<Omit<SessionOptions, 'kifu' | 'onSave'>>;
+  private readonly kifu: Kifu;
+  private readonly onSave: ((rec: SavedSession) => void) | undefined;
   /** run() 이 끝나면 resolve */
   readonly done: Promise<void>;
 
   constructor(id: string, opts: SessionOptions) {
     this.id = id;
     // opts 에 undefined 로 들어온 값이 기본값을 덮어쓰지 않게 ?? 로 채운다
+    const k = opts.kifu;
+    const humanSeat = opts.humanSeat ?? 0;
     this.opts = {
-      seed: opts.seed,
-      length: opts.length ?? 'south',
-      humanSeat: opts.humanSeat ?? 0,
-      humanName: opts.humanName ?? '나',
+      seed: String(k?.seed ?? opts.seed),
+      length: k?.length ?? opts.length ?? 'south',
+      humanSeat,
+      humanName: k?.players[humanSeat].name ?? opts.humanName ?? '나',
       botDelayMs: opts.botDelayMs ?? 1000,
     };
     this.seat = this.opts.humanSeat;
     this.human = new RemotePlayer(this.opts.humanName, this);
-    const botNames = ['냥봇', '멍봇', '삐봇'];
+    const botNames = k ? k.players.map((p) => p.name) : ['냥봇', '멍봇', '삐봇'];
     let b = 0;
     this.players = ([0, 1, 2, 3] as Seat[]).map((s) =>
-      s === this.seat ? this.human : new Paced(new SimpleBot(botNames[b++]), this),
+      s === this.seat ? this.human : new Paced(new SimpleBot(k ? botNames[s] : botNames[b++]), this),
     );
     this.names = this.players.map((p) => p.name);
+    this.kifu =
+      k ??
+      newKifu(
+        { seed: this.opts.seed, length: this.opts.length, rules: DEFAULT_RULES },
+        this.players.map((p) => ({ name: p.name, kind: p === this.human ? 'human' : 'bot' })),
+      );
+    this.onSave = opts.onSave;
     this.done = this.run().catch((e) => {
       if (!(e instanceof SessionClosedError)) {
         console.error(`[session ${id}]`, e);
@@ -190,12 +211,31 @@ export class GameSession {
         return;
       }
       this.opts.botDelayMs = Math.round(Math.min(MAX_BOT_DELAY_MS, Math.max(0, ms)));
+      this.save();
     }
   }
 
   sendAsk(): void {
     const p = this.human.pending;
     if (p) this.emit({ type: 'ask', legal: p.legal, hints: p.hints });
+  }
+
+  /** 저장용 스냅숏 (패보는 복사본) */
+  snapshot(): SavedSession {
+    return {
+      version: SAVED_SESSION_VERSION,
+      id: this.id,
+      humanSeat: this.seat,
+      botDelayMs: this.opts.botDelayMs,
+      ended: this.finalRanking !== null,
+      updatedAt: new Date().toISOString(),
+      kifu: { ...this.kifu, players: this.kifu.players.map((p) => ({ ...p })), rounds: this.kifu.rounds.map((r) => [...r]) },
+    };
+  }
+
+  private save(): void {
+    if (this.closed || !this.onSave) return;
+    this.onSave(this.snapshot());
   }
 
   private emit(msg: ServerMsg): void {
@@ -211,12 +251,34 @@ export class GameSession {
   // ---------- 진행 ----------
 
   private async run(): Promise<void> {
-    let match = startMatch({ seed: this.opts.seed, length: this.opts.length });
+    // 저장된 패보가 있으면 그 자리까지 재생
+    const restored = this.kifu.rounds.length > 0 ? replayKifu(this.kifu) : null;
+    let match = restored?.match ?? startMatch(matchConfigOf(this.kifu));
+    let resume: LoggedAction[] | undefined;
+    if (restored?.round) {
+      if (restored.round.phase.kind === 'ended') {
+        // 국은 끝났고 다음 국 버튼을 기다리던 중
+        this.lastView = viewFor(restored.round, this.seat);
+        await this.roundEnded(restored.matchBefore, match, restored.round);
+      } else {
+        resume = this.kifu.rounds.at(-1)!;
+      }
+    }
+
     let guard = 0;
     while (!match.ended) {
       if (++guard > 200) throw new Error('국이 너무 많음');
-      const cfg = nextRoundConfig(match);
-      const rec = await playRound(cfg, this.players, {
+      if (!resume) {
+        this.kifu.rounds.push([]);
+        this.save();
+      }
+      const log = this.kifu.rounds.at(-1)!;
+      const rec = await playRound(nextRoundConfig(match), this.players, {
+        resume: resume ? [...resume] : undefined,
+        onAction: (entry) => {
+          log.push(entry);
+          this.save();
+        },
         onState: (s) => {
           this.throwIfClosed();
           this.lastView = viewFor(s, this.seat);
@@ -227,19 +289,25 @@ export class GameSession {
           if (line) this.log(line);
         },
       });
+      resume = undefined;
       const before = match;
       match = applyRoundResult(match, rec.final);
-      this.lastRoundEnd = roundEndInfo(before, match, rec.final, this.names);
-      // 다음 국 버튼을 누를 때까지 기다림
-      await new Promise<void>((resolve) => {
-        this.waitNext = resolve;
-        this.emit({ type: 'roundEnd', info: this.lastRoundEnd! });
-      });
-      this.throwIfClosed();
+      await this.roundEnded(before, match, rec.final);
     }
     this.finalRanking = ranking(match.scores).map((seat) => ({ seat, name: this.names[seat], score: match.scores[seat] }));
+    this.save();
     this.log(`종국! ${this.finalRanking.map((r, i) => `${i + 1}위 ${r.name} ${r.score}`).join(' · ')}`);
     this.emit({ type: 'matchEnd', ranking: this.finalRanking });
+  }
+
+  /** 국 결과를 보여주고 다음 국 버튼을 누를 때까지 기다림 */
+  private async roundEnded(before: MatchState, after: MatchState, final: RoundState): Promise<void> {
+    this.lastRoundEnd = roundEndInfo(before, after, final, this.names);
+    await new Promise<void>((resolve) => {
+      this.waitNext = resolve;
+      this.emit({ type: 'roundEnd', info: this.lastRoundEnd! });
+    });
+    this.throwIfClosed();
   }
 
   /** 사람 눈에 보이는 이벤트만 로그로 (남의 쯔모패는 비밀) */

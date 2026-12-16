@@ -6,6 +6,9 @@
  *
  * 브라우저 한 탭 = 세션 하나 (사람 1 + 봇 3). 세션 id 는 브라우저 localStorage 에 저장돼서
  * 새로고침해도 이어서 친다.
+ *
+ * 세션은 SESSION_DIR(기본 logs/sessions)에 패보로 저장되고, 서버를 다시 켜면 최근(24시간)
+ * 진행 중이던 대국을 복원한다. 끝난 대국 파일은 패보 보관함으로 남는다.
  */
 import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -14,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GameSession, type Send } from './session.ts';
+import { FileSessionStore, type SessionStore } from './store.ts';
 import type { ClientMsg } from './protocol.ts';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
@@ -27,11 +31,15 @@ const MIME: Record<string, string> = {
 
 /** 연결이 끊긴 세션을 얼마나 살려둘지 */
 const IDLE_TTL_MS = 30 * 60 * 1000;
+/** 서버 시작 때 이보다 오래 손대지 않은 진행 중 대국은 복원하지 않음 */
+const RESTORE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export interface ServerOptions {
   port?: number;
   host?: string;
   botDelayMs?: number;
+  /** 세션 저장소. 없으면 저장/복원 안 함 (테스트 기본) */
+  store?: SessionStore;
 }
 
 export interface RunningServer {
@@ -41,9 +49,11 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
-export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
+export async function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const sessions = new Map<string, GameSession>();
   const idleTimers = new Map<string, NodeJS.Timeout>();
+  const store = opts.store;
+  const onSave = store ? store.save.bind(store) : undefined;
 
   const http = createServer(async (req, res) => {
     try {
@@ -103,6 +113,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
           seed: msg.seed || id,
           length: msg.length === 'east' ? 'east' : 'south',
           botDelayMs: opts.botDelayMs,
+          onSave,
         });
         sessions.set(id, s);
         bind(s);
@@ -121,6 +132,16 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     });
   });
 
+  // 저장된 진행 중 대국 복원. 접속이 없으면 보통 세션처럼 IDLE_TTL 뒤에 메모리에서 내림
+  if (store) {
+    const now = Date.now();
+    for (const rec of await store.loadAll()) {
+      if (rec.ended || now - Date.parse(rec.updatedAt) > RESTORE_MAX_AGE_MS) continue;
+      sessions.set(rec.id, new GameSession(rec.id, { seed: String(rec.kifu.seed), humanSeat: rec.humanSeat, botDelayMs: rec.botDelayMs, kifu: rec.kifu, onSave }));
+      idleTimers.set(rec.id, setTimeout(() => dropSession(rec.id), IDLE_TTL_MS).unref());
+    }
+  }
+
   return new Promise((resolve) => {
     http.listen(opts.port ?? 8787, opts.host ?? '127.0.0.1', () => {
       const addr = http.address();
@@ -134,6 +155,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
           for (const c of wss.clients) c.terminate();
           await new Promise<void>((r) => wss.close(() => r()));
           await new Promise<void>((r) => http.close(() => r()));
+          await store?.flush();
         },
       });
     });
@@ -145,7 +167,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.env.PORT ?? 8787);
   const host = process.env.HOST ?? '127.0.0.1';
   const botDelayMs = process.env.BOT_DELAY ? Number(process.env.BOT_DELAY) : undefined;
-  startServer({ port, host, botDelayMs }).then((s) => {
-    console.log(`마작 디버그 서버: http://localhost:${s.port}`);
+  const store = new FileSessionStore(process.env.SESSION_DIR ?? 'logs/sessions');
+  startServer({ port, host, botDelayMs, store }).then((s) => {
+    console.log(`마작 디버그 서버: http://localhost:${s.port} (세션 ${s.sessions.size}개 복원, 저장 위치 ${store.dir})`);
   });
 }

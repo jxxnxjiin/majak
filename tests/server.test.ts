@@ -6,7 +6,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from '../src/server/server.ts';
 import type { ServerMsg } from '../src/server/protocol.ts';
-import type { Action } from '../src/core/round.ts';
+import type { Action, PlayerView } from '../src/core/round.ts';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { FileSessionStore } from '../src/server/store.ts';
 import { kindOf } from '../src/core/tiles.ts';
 
 /** 메시지를 큐에 쌓고 조건에 맞는 걸 기다리는 작은 클라이언트 */
@@ -171,5 +175,49 @@ test('서버: config 메시지로 봇 생각 시간을 바꾼다 (0~5000ms로 �
     c.close();
   } finally {
     await srv.close();
+  }
+});
+
+test('서버: 재시작해도 저장된 세션을 같은 자리부터 이어서 친다', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sessions-'));
+  try {
+    const store = new FileSessionStore(dir);
+    let srv = await startServer({ port: 0, botDelayMs: 0, store });
+    let c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'new', seed: 'restart-test', length: 'east' });
+    const sess = await c.next('session');
+    // 몇 수 두고 나서 서버를 끔
+    for (let i = 0; i < 5; i++) {
+      const ask = await c.next('ask');
+      c.send({ type: 'action', action: choose(ask.legal, ask.hints) });
+    }
+    const ask = await c.next('ask');
+    let lastView: PlayerView | null = null;
+    for (const m of c.inbox) if (m.type === 'view') lastView = m.view;
+    c.close();
+    await srv.close();
+
+    const saved = (await store.loadAll()).find((r) => r.id === sess.id)!;
+    assert.ok(saved, '세션 파일이 저장됨');
+    assert.equal(saved.ended, false);
+    assert.equal(saved.kifu.rounds.length, 1);
+
+    // 새 서버가 파일에서 복원 → 같은 id 로 다시 붙으면 같은 화면, 같은 질문
+    srv = await startServer({ port: 0, botDelayMs: 0, store: new FileSessionStore(dir) });
+    assert.ok(srv.sessions.has(sess.id));
+    c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'hello', sessionId: sess.id });
+    assert.deepEqual((await c.next('session')).names, sess.names);
+    const again = await c.next('ask');
+    assert.deepEqual(again.legal, ask.legal);
+    let view: PlayerView | null = null;
+    for (const m of c.inbox) if (m.type === 'view') view = m.view;
+    assert.deepEqual(view, lastView);
+    c.close();
+    await srv.close();
+  } finally {
+    await rm(dir, { recursive: true });
   }
 });
