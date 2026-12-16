@@ -20,6 +20,10 @@ export interface PlayRoundOptions {
   onEvent?: (e: GameEvent, state: RoundState) => void;
   /** 매 행동 적용 후 호출 (불변 조건 검사 등) */
   onState?: (state: RoundState) => void;
+  /** 플레이어가 새로 고른 행동이 적용될 때마다 (패보 기록용). resume 으로 다시 적용한 행동은 안 부름 */
+  onAction?: (entry: LoggedAction, state: RoundState) => void;
+  /** 이미 둔 행동들 (복원용). 플레이어에게 묻지 않고 먼저 적용한 뒤 이어서 진행 */
+  resume?: readonly LoggedAction[];
 }
 
 export interface RoundRecord {
@@ -41,6 +45,14 @@ export async function playRound(
   opts.onState?.(state);
   const log: LoggedAction[] = [];
 
+  for (const entry of opts.resume ?? []) {
+    const step = applyAction(state, entry.seat, entry.action);
+    state = step.state;
+    log.push(entry);
+    emit(step.events);
+    opts.onState?.(state);
+  }
+
   while (state.phase.kind !== 'ended') {
     const seats = actingSeats(state);
     // 동시에 결정할 수 있는 사람들(론 여부)은 병렬로 물어봄 — Claude 봇 지연 대비
@@ -59,6 +71,7 @@ export async function playRound(
       const step = applyAction(state, d.seat, d.action);
       state = step.state;
       log.push(d);
+      opts.onAction?.(d, state);
       emit(step.events);
       opts.onState?.(state);
     }

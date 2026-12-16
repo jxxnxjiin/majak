@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseKifu, replayKifu, truncateKifu, type Kifu, type KifuReplay } from '../src/game/kifu.ts';
 import { actingSeats, allTiles, applyAction, legalActions, type Action, type RoundState } from '../src/core/round.ts';
 import { kindOf, parseKinds, type TileId } from '../src/core/tiles.ts';
 import type { Seat } from '../src/core/hand.ts';
@@ -57,4 +59,24 @@ export function checkInvariants(s: RoundState) {
       assert.equal(n, holds14 ? 14 : 13, `좌석 ${seat} 손패 장수`);
     }
   });
+}
+
+// ---------- 패보로 버그 재현 ----------
+//
+// 디버그 서버에서 이상한 장면을 만나면 logs/sessions/<세션 id>.json 의 kifu 를
+// tests/kifu/ 에 복사해 두고, 그 장면까지 재생해서 상태를 검사한다.
+//
+//   const k = loadKifu('tests/kifu/bug-123.json');
+//   const { round } = kifuAt(k, 2, 57);   // 3번째 국의 57번째 행동까지
+//   assert.deepEqual(types(round!, 1), [...]);
+
+/** 패보 파일(패보 자체 또는 세션 저장 파일)을 읽어서 검증까지 */
+export function loadKifu(path: string): Kifu {
+  const raw = JSON.parse(readFileSync(path, 'utf8'));
+  return parseKifu('kifu' in raw ? raw.kifu : raw);
+}
+
+/** round 번째 국(0부터)의 처음 step 개 행동까지 재생. step 생략 = 그 국 끝까지 */
+export function kifuAt(kifu: Kifu, round: number, step?: number): KifuReplay {
+  return replayKifu(truncateKifu(kifu, round, step ?? kifu.rounds[round]?.length ?? 0));
 }
