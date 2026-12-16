@@ -44,7 +44,7 @@ src/core/       순수 로직 (네트워크, 화면, AI를 모름)
   round.ts      한 국 상태 머신: startRound / legalActions / applyAction / viewFor
   rules.ts      룰 옵션 (적도라, 쿠이탄, 더블론 ...)
   scenario.ts   테스트용: 배패/쯔모 순서를 지정한 패산
-src/players/    Player 인터페이스, RuleBot(강도 프로필 easy/normal/hard), SimpleBot(= RuleBot hard), 테스트용 Random/Tsumogiri 봇
+src/players/    Player 인터페이스, RuleBot(강도 프로필 easy/normal/hard: 울기, 리치/다마, 위험도, 밀기/접기, 깡), botEval(위험도·위협·역 경로·점수 추정), SimpleBot(M8까지의 봇), 테스트용 Random/Tsumogiri 봇
 src/game/       playRound / playMatch 드라이버 (+ 이어서 두기), kifu.ts (패보: 기록/재생/자르기), 텍스트 로그
 src/server/     protocol.ts (클라이언트↔서버 JSON 메시지), session.ts (사람 1 + 봇 3 대국, 재접속),
                 store.ts (세션 = 패보 파일 저장/복원), replay.ts (패보 리플레이),
@@ -88,7 +88,7 @@ scripts/oracle/ 점수 계산 교차검증 (랜덤 화료 생성기 + Python 비
 - [x] **M6** 패보 · 리플레이 · 세션 영속화
 - [x] **M7** 프로토콜 정리 (이벤트 스트림, 룰 옵션, 메시지 검증)
 - [x] **M8** 봇 강도 · 성격 프레임워크 (시드 RNG, 프로필, sim 지표)
-- [ ] **M9** 룰베이스 봇 판단 강화 (울기, 리치/다마, 위험도, 밀기/접기)
+- [x] **M9** 룰베이스 봇 판단 강화 (울기, 리치/다마, 위험도, 밀기/접기)
 - [ ] **M10** 게임 편의 (제한시간, 자동 옵션, 디버그 모드)
 - [ ] 장기: 3D 클라이언트, 멀티플레이, 전적, 배포, ClaudeBot
 

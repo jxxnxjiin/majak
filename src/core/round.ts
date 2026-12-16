@@ -818,6 +818,8 @@ export interface PlayerView {
   riichi: boolean[];
   doraIndicators: TileId[];
   tilesLeft: number;
+  /** 룰 (공개 정보. 봇의 점수 추정용) */
+  rules: RuleConfig;
   phase:
     | { kind: 'turn'; seat: Seat; afterCall: boolean }
     | { kind: 'response'; reason: ResponseReason; from: Seat; tile: TileId }
@@ -845,6 +847,7 @@ export function viewFor(s: RoundState, seat: Seat): PlayerView {
     riichi: s.seats.map((st) => st.riichi !== null),
     doraIndicators: doraIndicators(s.wall),
     tilesLeft: tilesLeft(s.wall),
+    rules: s.config.rules,
     phase:
       ph.kind === 'turn'
         ? { kind: 'turn', seat: ph.seat, afterCall: ph.afterCall }

@@ -5,7 +5,7 @@ import { playMatch } from '../src/game/playMatch.ts';
 import { ranking } from '../src/core/match.ts';
 import type { Action, PlayerView } from '../src/core/round.ts';
 import { SimpleBot } from '../src/players/simpleBot.ts';
-import { BOT_PROFILES, RuleBot, type BotLevel } from '../src/players/ruleBot.ts';
+import { BOT_PROFILES, RuleBot, SIMPLE_PROFILE, parseBotSpec, type BotLevel } from '../src/players/ruleBot.ts';
 import type { Player } from '../src/players/types.ts';
 
 /** 4자리 모두 같은 결정을 두 봇에 물어보고 비교하는 관찰자 */
@@ -21,9 +21,9 @@ function twin(a: Player, b: Player, onDiff: (x: Action, y: Action) => void): Pla
   };
 }
 
-test('RuleBot hard = SimpleBot: 같은 판에서 같은 결정', async () => {
+test('RuleBot (M9 기능을 끈 SIMPLE_PROFILE) = SimpleBot: 같은 판에서 같은 결정', async () => {
   let diffs = 0;
-  const p = twin(new SimpleBot('s'), new RuleBot('h', 'hard', 'seed'), () => diffs++);
+  const p = twin(new SimpleBot('s'), new RuleBot('h', SIMPLE_PROFILE, 'seed'), () => diffs++);
   for (let i = 0; i < 40; i++) await playRound({ seed: `eq${i}` }, [p, p, p, p]);
   assert.equal(diffs, 0);
 });
@@ -69,6 +69,28 @@ test('RuleBot 프로필: riichiRate 0 이면 리치 안 함, easy 는 베타오�
   const spyE: Player = { name: 'e', decide: (v, l) => { const a = easy.decide(v, l); reasons.add(easy.lastReason); return a; } };
   for (let i = 0; i < 30; i++) await playRound({ seed: `easy${i}` }, [spyE, new SimpleBot('a'), new SimpleBot('b'), new SimpleBot('c')]);
   assert.ok(!reasons.has('베타오리 (현물)'));
+});
+
+test('parseBotSpec: 기능 끄기 조합', () => {
+  assert.deepEqual(parseBotSpec('hard'), BOT_PROFILES.hard);
+  assert.equal(parseBotSpec('hard-calls-kan')?.callAggression, 0);
+  assert.equal(parseBotSpec('hard-calls-kan')?.kan, false);
+  assert.equal(parseBotSpec('hard-danger')?.defense, 'genbutsu');
+  assert.equal(parseBotSpec('hard-nope'), null);
+  assert.equal(parseBotSpec('simple'), null);
+});
+
+test('hard: 울기도 하고, 운 손은 역 있는 화료만 (엔진이 막지만 봇이 역 없는 텐파이에 갇히지 않는지)', async () => {
+  let calls = 0;
+  let openWins = 0;
+  for (let i = 0; i < 30; i++) {
+    const bots = [0, 1, 2, 3].map((s) => new RuleBot(`h${s}`, 'hard', `c${i}:${s}`));
+    const rec = await playRound({ seed: `call${i}` }, bots);
+    calls += rec.final.hands.filter((h) => h.melds.some((m) => m.type !== 'ankan')).length;
+    if (rec.result.type === 'win') openWins += rec.result.wins.filter((w) => rec.final.hands[w.winner].melds.some((m) => m.type !== 'ankan')).length;
+  }
+  assert.ok(calls >= 15, `운 손 ${calls}개 (30국 × 4명)`);
+  assert.ok(openWins > 0, '운 손으로도 화료한다');
 });
 
 test('강도 회귀: 동풍전 64판(자리 순환)에서 평균 순위 hard < normal < easy', async () => {
