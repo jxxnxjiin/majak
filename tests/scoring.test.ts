@@ -1,7 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { execSync } from 'node:child_process';
 import { parseTiles } from '../src/core/tiles.ts';
 import { scoreHand, type ScoreInput, type ScoreResult } from '../src/core/scoring/score.ts';
 import { DEFAULT_RULES } from '../src/core/rules.ts';
@@ -146,14 +144,6 @@ test('정산: 텐파이료 3000, 유국만관, 공탁은 이월', () => {
   assert.deepEqual(ex([0, 1, 2, 3]).deltas, [-1000, 0, 0, 0]);
   assert.equal(ex([0]).riichiSticks, 3);
   assert.deepEqual(ex([0], [2]).deltas, [-1000 - 4000, -2000, 8000, -2000], '유국만관이면 텐파이료 없음');
-});
-
-// ---------- Python mahjong 라이브러리와 교차검증 ----------
-
-const py = '.venv/bin/python';
-test('교차검증: Python mahjong 과 랜덤 화료 3000개 판/부/점수 일치', { skip: !existsSync(py) && '.venv 없음 (README 참고)' }, () => {
-  const out = execSync(`node scripts/oracle/gen.ts 3000 test-oracle | ${py} scripts/oracle/check.py`, { encoding: 'utf8' });
-  assert.match(out, / 0 mismatches/);
 });
 
 test('책임지불 대상: 대삼원의 세 번째 삼원패를 울게 해 준 사람', async () => {

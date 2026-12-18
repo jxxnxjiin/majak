@@ -1,57 +1,57 @@
-# mahjong
+# mahjong (경량판 · `pi-lite`)
 
-일본 리치마작(4인) 게임. 지금은 백엔드 엔진 + 브라우저 디버그 화면. 나중에 3D 클라이언트와 Claude API 봇을 붙일 예정.
+일본 리치마작(4인) 라즈베리파이용 경량판. 브라우저, 서버, 그래픽 없이 **터미널에서 봇 3명과 친다**.
+SSH 로 접속해서 치거나, 파이에 키보드나 키패드를 꽂고 바로 칠 수 있다.
 
-Node 26 + TypeScript (빌드 없이 Node가 `.ts`를 바로 실행. 그래서 `enum` 같은 문법은 쓰지 않음).
+> 이 브랜치는 `develop` 을 따라가지 않는 독립 브랜치다. 엔진(`src/core`)이나 봇(`src/players`) 수정 중
+> 필요한 것만 골라서 `git cherry-pick` 으로 가져온다. 브라우저 디버그 화면, WebSocket 서버, 리플레이 화면,
+> 점수 교차검증(Python)은 이 브랜치에 없다.
+
+## 라즈베리파이에서 실행
+
+Node 22.18 이상만 있으면 된다. `.ts` 를 빌드 없이 바로 실행하고, **런타임 의존성이 없어서 `npm install` 도 필요 없다.**
+64비트 Raspberry Pi OS 를 권장한다.
 
 ```bash
-npm install
-npm test          # node:test
-npm run typecheck # tsc
-npm run sim -- --seed 7          # 봇 4명의 한 국을 텍스트로 관전
-npm run sim -- --match 1         # 반장전 한 판 (국별 결과/점수)
-npm run sim -- --matches 300     # 반장전 통계 (--east 동풍전, --bots hard,normal,easy,simple,random,... 좌석별 봇, 판마다 자리 순환)
-npm run serve                    # http://localhost:8787 에서 봇 3명이랑 직접 치기
+# Node 설치 (한 번만): https://nodejs.org 의 arm64 빌드나 nvm, NodeSource 등
+git clone -b pi-lite <repo> majak && cd majak
+npm run play                     # 진행 중이던 대국이 있으면 이어서, 없으면 새 반장전
+npm run play -- --new --east     # 새 동풍전
+npm run play -- --bots easy,normal,hard --delay 500 --seed abc
+npm run sim -- --matches 100     # 화면 없이 봇 4명 대국 통계
 ```
 
-`serve` 옵션: `PORT=9000`, `HOST=0.0.0.0` (다른 기기에서 접속), `BOT_DELAY=300` (봇 생각 시간 ms, 기본 1000. 화면 오른쪽 패널에서도 바꿀 수 있음), `SESSION_DIR=...` (세션/패보 저장 위치, 기본 `logs/sessions`).
+| 키 | 동작 |
+|---|---|
+| ← → (a d / h l) | 버릴 패 고르기 |
+| ↑ ↓ (w s / k j) | 행동 고르기 (버리기 / 리치 / 쯔모 / 론 / 퐁 / 치 / 깡 / 패스 …) |
+| Enter / Space | 실행, 국 결과 화면에서 다음 국 |
+| + / - | 봇 생각 시간 조절 |
+| q / Ctrl-C | 저장하고 나가기 |
 
-대국은 한 수마다 `logs/sessions/<세션 id>.json` 에 패보로 저장된다. 서버를 다시 켜면 24시간 안에 진행 중이던 대국이 이어지고, 화면의 "패보 보기"에서 지난 대국을 한 수씩 돌려 볼 수 있다. 이상한 장면은 "JSON 저장"으로 받아 `tests/` 에서 `loadKifu` / `kifuAt` 으로 재현하면 된다.
-디버그 화면에서 패에 마우스를 올리면 버린 뒤 샹텐/유효패가 옆에 나온다.
+방향키와 Enter 만으로 전부 칠 수 있다. 그래서 버튼 5개짜리 입력 기기도 키 입력(방향키/WASD + Enter)으로 보내면 그대로 쓸 수 있다.
+대국은 한 수마다 `logs/sessions/<id>.json` 에 저장된다(`SESSION_DIR` 로 바꿀 수 있음). 그래서 SSH 연결이 끊겨도 다시 `npm run play` 하면 이어서 친다.
 
-### 점수 계산 교차검증 (선택)
+화면에 한글과 `東南西北白發中` 이 나온다. 따라서 SSH 로 접속한 PC 터미널이나 파이 데스크톱 터미널에서는 그대로 보인다.
+데스크톱 없이 파이 콘솔(tty)에 직접 띄우면 기본 콘솔은 한글을 못 그린다. 이때는 `fbterm` 이나 `kmscon` 같은 한글 되는 콘솔을 써야 한다.
 
-점수 계산은 직접 구현했고, Python [`mahjong`](https://github.com/MahjongRepository/mahjong) 라이브러리를 정답지로 삼아 대량 비교한다.
-`.venv` 가 있으면 `npm test` 에 3000개 비교가 포함되고, 없으면 그 테스트만 건너뛴다.
+개발할 때만(파이에선 필요 없음):
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install mahjong
-npm run oracle    # 랜덤 화료 2만 개 + 실제 봇 대국 화료 비교
+npm install       # typescript, @types/node (개발용)
+npm test          # node:test
+npm run typecheck # tsc
 ```
 
 ## 구조
 
 ```
-src/core/       순수 로직 (네트워크, 화면, AI를 모름)
-  tiles.ts      패 표현: Kind 0..33, TileId 0..136 (kind*4+copy, 적5 = copy 0), "123m406p1z" 표기
-  rng.ts        시드 고정 난수 (같은 시드 → 같은 판)
-  wall.ts       패산/왕패/도라/영상패 (순수 함수)
-  hand.ts       손패 + 부로 자료형
-  shanten.ts    샹텐(일반/치또이/국사), 유효패, 타패 후보 분석
-  calls.ts      치/퐁 후보 (적도라 조합별), 쿠이카에 금지패
-  scoring/      화료형 분해(decompose.ts), 역·부수·도라·점수(score.ts)
-  match.ts      반장전/동풍전 진행: 점수, 연짱, 본장, 공탁, 종료 판정
-  round.ts      한 국 상태 머신: startRound / legalActions / applyAction / viewFor
-  rules.ts      룰 옵션 (적도라, 쿠이탄, 더블론 ...)
-  scenario.ts   테스트용: 배패/쯔모 순서를 지정한 패산
-src/players/    Player 인터페이스, RuleBot(강도 프로필 easy/normal/hard: 울기, 리치/다마, 위험도, 밀기/접기, 깡), botEval(위험도·위협·역 경로·점수 추정), SimpleBot(M8까지의 봇), 테스트용 Random/Tsumogiri 봇
-src/game/       playRound / playMatch 드라이버 (+ 이어서 두기), kifu.ts (패보: 기록/재생/자르기), 텍스트 로그
-src/server/     protocol.ts (클라이언트↔서버 JSON 메시지), session.ts (사람 1 + 봇 3 대국, 재접속),
-                store.ts (세션 = 패보 파일 저장/복원), replay.ts (패보 리플레이),
-                server.ts (정적 파일 + WebSocket /ws)
-public/         디버그 클라이언트 (빌드 없는 HTML/JS). 3D 클라이언트도 같은 프로토콜을 쓰면 됨
+src/core/       순수 로직 (네트워크, 화면, AI를 모름): 패, 패산, 샹텐, 울기, 점수, 반장전, 한 국 상태 머신
+src/players/    RuleBot(easy/normal/hard), botEval, SimpleBot, 테스트용 봇
+src/game/       playRound / playMatch 드라이버, kifu.ts (패보), 텍스트 로그
+src/server/     session.ts (사람 1 + 봇 3 대국 진행), store.ts (패보 파일 저장/복원), protocol.ts (세션 메시지 타입)
+src/tui/play.ts 터미널 클라이언트: 세션을 같은 프로세스에서 돌리고 ANSI 로 그림
 scripts/sim.ts  봇 시뮬레이션 CLI
-scripts/oracle/ 점수 계산 교차검증 (랜덤 화료 생성기 + Python 비교)
 ```
 
 ## 설계 원칙
