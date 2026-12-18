@@ -19,7 +19,7 @@
 import { randomUUID } from 'node:crypto';
 import { GameSession, MAX_BOT_DELAY_MS } from '../server/session.ts';
 import { FileSessionStore, type SavedSession } from '../server/store.ts';
-import type { DiscardHint, RoundEndInfo, ServerMsg } from '../server/protocol.ts';
+import type { RoundEndInfo, ServerMsg } from '../server/protocol.ts';
 import type { Action, PlayerView } from '../core/round.ts';
 import type { Hand, Meld } from '../core/hand.ts';
 import { isRed, kindOf, type Kind, type TileId } from '../core/tiles.ts';
@@ -117,7 +117,6 @@ const st = {
   botDelayMs: 1000,
   view: null as PlayerView | null,
   legal: [] as Action[],
-  hints: [] as DiscardHint[],
   menu: [] as MenuItem[],
   menuIdx: 0,
   cursor: null as TileId | null,
@@ -218,15 +217,6 @@ function riverLine(v: PlayerView, seat: number): string {
   return `   ${tiles.join(' ') || sgr('2', '(강 비어 있음)')}`;
 }
 
-function hintLine(): string {
-  if (st.cursor === null || !selectable().has(st.cursor)) return '';
-  const h = st.hints.find((x) => x.kind === kindOf(st.cursor!));
-  if (!h) return '';
-  const sh = h.shanten === 0 ? sgr('1;92', '텐파이') : h.shanten < 0 ? sgr('1;92', '화료형') : `${h.shanten}샹텐`;
-  const uk = h.ukeire.filter((u) => u.remaining > 0).map((u) => `${kindText(u.kind)}${sgr('2', `×${u.remaining}`)}`).join(' ');
-  return `   ${tileText(st.cursor)} 버리면 ${sh} · ${h.shanten === 0 ? '대기' : '유효패'} ${h.ukeireCount}장  ${uk}`;
-}
-
 function roundEndLines(info: RoundEndInfo): string[] {
   const lines = ['', sgr('1;7', ` ${info.title} 결과 `)];
   for (const w of info.wins) {
@@ -283,7 +273,6 @@ function render(): void {
       })
       .join('');
     lines.push(` ${hand}  ${v.hand.melds.map(meldText).join(' ')}`);
-    lines.push(hintLine());
 
     // 행동
     if (st.roundEnd) {
@@ -323,7 +312,6 @@ function onMsg(msg: ServerMsg): void {
       break;
     case 'ask':
       st.legal = msg.legal;
-      st.hints = msg.hints;
       st.menu = buildMenu(msg.legal);
       st.menuIdx = 0;
       st.cursor = null;
@@ -353,7 +341,7 @@ function onMsg(msg: ServerMsg): void {
 
 function startSession(s: GameSession): void {
   session?.close();
-  Object.assign(st, { view: null, legal: [], hints: [], menu: [], log: [], roundEnd: null, matchEnd: null, message: '' });
+  Object.assign(st, { view: null, legal: [], menu: [], log: [], roundEnd: null, matchEnd: null, message: '' });
   session = s;
   s.attach(onMsg);
 }
@@ -384,7 +372,6 @@ function resumeSession(rec: SavedSession, o: Options): GameSession {
 function act(action: Action): void {
   st.legal = [];
   st.menu = [];
-  st.hints = [];
   session?.handle({ type: 'action', action });
 }
 
