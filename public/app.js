@@ -899,6 +899,16 @@ function act(action) {
   render();
 }
 
+// 리치 뒤에 쯔모패를 버리는 것밖에 할 게 없으면 (쯔모/깡이 없으면) 알아서 버린다.
+// 뽑은 패를 잠깐 보여 주고 버린다. 그 사이 다른 ask 가 오면 취소.
+const AUTO_TSUMOGIRI_MS = 600;
+function autoTsumogiri() {
+  const ask = state.ask;
+  const legal = ask?.legal ?? [];
+  if (!state.view?.riichi[state.seat] || legal.length !== 1 || legal[0].type !== 'discard') return;
+  setTimeout(() => { if (state.ask === ask) act(legal[0]); }, AUTO_TSUMOGIRI_MS);
+}
+
 function send(msg) {
   if (state.ws?.readyState === WebSocket.OPEN) state.ws.send(JSON.stringify(msg));
 }
@@ -977,6 +987,7 @@ function onMessage(msg) {
       // 타패 차례면 최선 후보를 먼저 보여준다
       if (msg.hints.length) showHint(msg.hints[0].kind);
       render();
+      autoTsumogiri();
       break;
     case 'log':
       addLog(msg.text);
