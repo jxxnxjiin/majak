@@ -818,6 +818,8 @@ export interface PlayerView {
   riichi: boolean[];
   doraIndicators: TileId[];
   tilesLeft: number;
+  /** 룰 (공개 정보. 봇의 점수 추정용) */
+  rules: RuleConfig;
   phase:
     | { kind: 'turn'; seat: Seat; afterCall: boolean }
     | { kind: 'response'; reason: ResponseReason; from: Seat; tile: TileId }
@@ -845,6 +847,7 @@ export function viewFor(s: RoundState, seat: Seat): PlayerView {
     riichi: s.seats.map((st) => st.riichi !== null),
     doraIndicators: doraIndicators(s.wall),
     tilesLeft: tilesLeft(s.wall),
+    rules: s.config.rules,
     phase:
       ph.kind === 'turn'
         ? { kind: 'turn', seat: ph.seat, afterCall: ph.afterCall }
@@ -852,6 +855,19 @@ export function viewFor(s: RoundState, seat: Seat): PlayerView {
           ? { kind: 'response', reason: ph.reason, from: ph.from, tile: ph.tile }
           : ph,
   };
+}
+
+/**
+ * 클라이언트에 보내도 되는 이벤트. 남의 쯔모패만 가린다 (tile: null).
+ * seat = null 이면 관전자 시점: 모든 쯔모패를 가린다.
+ */
+export type PublicEvent =
+  | Exclude<GameEvent, { type: 'draw' }>
+  | { type: 'draw'; seat: Seat; tile: TileId | null; rinshan: boolean };
+
+export function eventFor(e: GameEvent, seat: Seat | null): PublicEvent {
+  if (e.type === 'draw' && e.seat !== seat) return { ...e, tile: null };
+  return e;
 }
 
 /** 내 손 밖에서 보이는 패 개수 (강 + 모든 부로 + 도라표시패). 유효패 남은 장수 계산용. */

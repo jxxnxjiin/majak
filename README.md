@@ -10,11 +10,13 @@ npm test          # node:test
 npm run typecheck # tsc
 npm run sim -- --seed 7          # 봇 4명의 한 국을 텍스트로 관전
 npm run sim -- --match 1         # 반장전 한 판 (국별 결과/점수)
-npm run sim -- --matches 300     # 반장전 통계 (--east 동풍전, --bots simple,random,... 좌석별 봇)
+npm run sim -- --matches 300     # 반장전 통계 (--east 동풍전, --bots hard,normal,easy,simple,random,... 좌석별 봇, 판마다 자리 순환)
 npm run serve                    # http://localhost:8787 에서 봇 3명이랑 직접 치기
 ```
 
-`serve` 옵션: `PORT=9000`, `HOST=0.0.0.0` (다른 기기에서 접속), `BOT_DELAY=300` (봇 생각 시간 ms, 기본 1000. 화면 오른쪽 패널에서도 바꿀 수 있음).
+`serve` 옵션: `PORT=9000`, `HOST=0.0.0.0` (다른 기기에서 접속), `BOT_DELAY=300` (봇 생각 시간 ms, 기본 1000. 화면 오른쪽 패널에서도 바꿀 수 있음), `SESSION_DIR=...` (세션/패보 저장 위치, 기본 `logs/sessions`).
+
+대국은 한 수마다 `logs/sessions/<세션 id>.json` 에 패보로 저장된다. 서버를 다시 켜면 24시간 안에 진행 중이던 대국이 이어지고, 화면의 "패보 보기"에서 지난 대국을 한 수씩 돌려 볼 수 있다. 이상한 장면은 "JSON 저장"으로 받아 `tests/` 에서 `loadKifu` / `kifuAt` 으로 재현하면 된다.
 디버그 화면에서 패에 마우스를 올리면 버린 뒤 샹텐/유효패가 옆에 나온다.
 
 ### 점수 계산 교차검증 (선택)
@@ -42,9 +44,10 @@ src/core/       순수 로직 (네트워크, 화면, AI를 모름)
   round.ts      한 국 상태 머신: startRound / legalActions / applyAction / viewFor
   rules.ts      룰 옵션 (적도라, 쿠이탄, 더블론 ...)
   scenario.ts   테스트용: 배패/쯔모 순서를 지정한 패산
-src/players/    Player 인터페이스, SimpleBot(유효패 최대), 테스트용 Random/Tsumogiri 봇
-src/game/       playRound / playMatch 드라이버 (+ 리플레이), 텍스트 로그
+src/players/    Player 인터페이스, RuleBot(강도 프로필 easy/normal/hard: 울기, 리치/다마, 위험도, 밀기/접기, 깡), botEval(위험도·위협·역 경로·점수 추정), SimpleBot(M8까지의 봇), 테스트용 Random/Tsumogiri 봇
+src/game/       playRound / playMatch 드라이버 (+ 이어서 두기), kifu.ts (패보: 기록/재생/자르기), 텍스트 로그
 src/server/     protocol.ts (클라이언트↔서버 JSON 메시지), session.ts (사람 1 + 봇 3 대국, 재접속),
+                store.ts (세션 = 패보 파일 저장/복원), replay.ts (패보 리플레이),
                 server.ts (정적 파일 + WebSocket /ws)
 public/         디버그 클라이언트 (빌드 없는 HTML/JS). 3D 클라이언트도 같은 프로토콜을 쓰면 됨
 scripts/sim.ts  봇 시뮬레이션 CLI
@@ -82,10 +85,10 @@ scripts/oracle/ 점수 계산 교차검증 (랜덤 화료 생성기 + Python 비
 - [x] **M3** 치·퐁·깡, 리치, 후리텐, 울기 우선순위, 도중유국
 - [x] **M4** 점수 계산 (직접 구현 + Python `mahjong` 교차검증 10만+ 건 0 불일치), 반장전 진행
 - [x] **M5** WebSocket 서버 + 디버그 화면으로 사람이 플레이
-- [ ] **M6** 패보 · 리플레이 · 세션 영속화
-- [ ] **M7** 프로토콜 정리 (이벤트 스트림, 룰 옵션, 메시지 검증)
-- [ ] **M8** 봇 강도 · 성격 프레임워크 (시드 RNG, 프로필, sim 지표)
-- [ ] **M9** 룰베이스 봇 판단 강화 (울기, 리치/다마, 위험도, 밀기/접기)
+- [x] **M6** 패보 · 리플레이 · 세션 영속화
+- [x] **M7** 프로토콜 정리 (이벤트 스트림, 룰 옵션, 메시지 검증)
+- [x] **M8** 봇 강도 · 성격 프레임워크 (시드 RNG, 프로필, sim 지표)
+- [x] **M9** 룰베이스 봇 판단 강화 (울기, 리치/다마, 위험도, 밀기/접기)
 - [ ] **M10** 게임 편의 (제한시간, 자동 옵션, 디버그 모드)
 - [ ] 장기: 3D 클라이언트, 멀티플레이, 전적, 배포, ClaudeBot
 
