@@ -359,3 +359,183 @@ test('서버: 봇 강도를 골라 새 대국 → 세션/패보에 기록, 판�
     await srv.close();
   }
 });
+
+// ---------- 사람 여러 명 (멀티플레이 LAN) ----------
+
+/** 대국이 끝날 때까지 자기 자리를 자동으로 친다. 받은 view 는 전부 자기 시점이어야 함 */
+async function autoPlay(c: Client, seat: number): Promise<Extract<ServerMsg, { type: 'matchEnd' }>> {
+  for (;;) {
+    const m = await c.next('ask', 'roundEnd', 'matchEnd', 'error', 'view');
+    if (m.type === 'error') assert.fail(`자리 ${seat}: ${m.message}`);
+    if (m.type === 'view') assert.equal(m.view.seat, seat);
+    if (m.type === 'ask') c.send({ type: 'action', action: choose(m.legal, m.hints) });
+    if (m.type === 'roundEnd') c.send({ type: 'next' });
+    if (m.type === 'matchEnd') return m;
+  }
+}
+
+test('서버: 사람 2 + 봇 2 · 대기실 → join → 각자 자기 시점으로 동풍전 끝까지', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const host = new Client(srv.port);
+    await host.opened;
+    host.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'multi', length: 'east', humans: 2, bots: ['easy', 'hard'], name: '지인' });
+    const hs = await host.next('session');
+    assert.equal(hs.seat, 0);
+    assert.equal(hs.hostSeat, 0);
+    assert.deepEqual(hs.humanSeats, [0, 1]);
+    assert.deepEqual(hs.levels, [null, null, 'easy', 'hard']);
+    assert.equal(hs.names[0], '지인');
+    const lobby0 = await host.next('lobby');
+    assert.equal(lobby0.started, false);
+    assert.deepEqual(lobby0.seats.map((s) => s.joined), [true, false, true, true]);
+    // 다 안 찼으면 판을 시작하지 않는다
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(!host.inbox.some((m) => m.type === 'view'), '대기실에선 view 가 안 옴');
+
+    const guest = new Client(srv.port);
+    await guest.opened;
+    guest.send({ type: 'join', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id, name: '  친구  ' });
+    const gs = await guest.next('session');
+    assert.equal(gs.seat, 1);
+    assert.notEqual(gs.token, hs.token);
+    assert.equal(gs.names[1], '친구');
+
+    // 자리가 다 찼으니 세 번째는 못 들어옴
+    const third = new Client(srv.port);
+    await third.opened;
+    third.send({ type: 'join', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id });
+    assert.match((await third.next('error')).message, /join-failed: 빈 자리가 없음/);
+    third.close();
+
+    // 손님은 설정을 못 바꾸고, 사람이 둘이면 봇 판단 이유도 못 켬
+    guest.send({ type: 'config', botDelayMs: 3000 });
+    assert.match((await guest.next('error')).message, /방장만/);
+    host.send({ type: 'config', showBotReasons: true });
+    assert.match((await host.next('error')).message, /봇 판단 이유/);
+
+    const [a, b] = await Promise.all([autoPlay(host, 0), autoPlay(guest, 1)]);
+    assert.deepEqual(a.ranking, b.ranking);
+    assert.equal(a.ranking.reduce((x, r) => x + r.score, 0), 100000);
+    // 남의 손패가 새지 않음
+    assert.ok(![...host.inbox, ...guest.inbox].some((m) => JSON.stringify(m).includes('"hands"')));
+    host.close();
+    guest.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: 사람 2명 · 다음 국은 둘 다 눌러야 넘어가고, 토큰으로 자기 자리에 다시 붙는다', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sessions-'));
+  try {
+    const store = new FileSessionStore(dir);
+    let srv = await startServer({ port: 0, botDelayMs: 0, store });
+    const host = new Client(srv.port);
+    await host.opened;
+    host.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'multi-next', length: 'east', humans: 2, bots: ['normal', 'normal'] });
+    const hs = await host.next('session');
+    let guest = new Client(srv.port);
+    await guest.opened;
+    guest.send({ type: 'join', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id });
+    const gs = await guest.next('session');
+    assert.equal(gs.names[1], '손님1');
+
+    // 토큰 없이 hello 하면 (사람 2명 세션) 거절, 남의 토큰은 그 사람 자리
+    const stranger = new Client(srv.port);
+    await stranger.opened;
+    stranger.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id });
+    assert.equal((await stranger.next('error')).message, 'no-session');
+    stranger.close();
+
+    // 첫 국이 끝날 때까지 둘 다 침
+    const playUntilRoundEnd = async (c: Client) => {
+      for (;;) {
+        const m = await c.next('ask', 'roundEnd', 'error');
+        if (m.type === 'error') assert.fail(m.message);
+        if (m.type === 'ask') c.send({ type: 'action', action: choose(m.legal, m.hints) });
+        else return m;
+      }
+    };
+    await Promise.all([playUntilRoundEnd(host), playUntilRoundEnd(guest)]);
+    host.send({ type: 'next' });
+    let lobby;
+    do lobby = await host.next('lobby');
+    while (lobby.waitingNext.length !== 1);
+    assert.deepEqual(lobby.waitingNext, [1]);
+
+    // 손님이 나갔다가 토큰으로 다시 붙으면 자기 자리 + 국 결과 화면
+    guest.close();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(srv.sessions.get(hs.id)!.lobby().seats[1].connected, false);
+    guest = new Client(srv.port);
+    await guest.opened;
+    guest.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id, token: gs.token });
+    assert.equal((await guest.next('session')).seat, 1);
+    await guest.next('roundEnd');
+    // 서버를 재시작해도 자리 토큰은 남는다
+    await srv.close();
+    host.close();
+    guest.close();
+    const saved = (await store.loadAll()).find((r) => r.id === hs.id)!;
+    assert.deepEqual(saved.humans.map((h) => [h.seat, h.token, h.joined]), [[0, hs.token, true], [1, gs.token, true]]);
+
+    srv = await startServer({ port: 0, botDelayMs: 0, store: new FileSessionStore(dir) });
+    guest = new Client(srv.port);
+    await guest.opened;
+    guest.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id, token: gs.token });
+    assert.equal((await guest.next('session')).seat, 1);
+    await guest.next('roundEnd');
+    const host2 = new Client(srv.port);
+    await host2.opened;
+    host2.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id, token: hs.token });
+    assert.equal((await host2.next('session')).seat, 0);
+    await host2.next('roundEnd');
+    // 둘 다 다음을 누르면 2국 시작
+    guest.send({ type: 'next' });
+    host2.send({ type: 'next' });
+    const v = await guest.next('view');
+    assert.equal(v.view.seat, 1);
+    guest.close();
+    host2.close();
+    await srv.close();
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test('저장소: 옛 형식(v1, humanSeat) 파일도 읽어서 토큰 없이 이어 친다', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sessions-'));
+  try {
+    // 지금 형식으로 하나 만든 뒤 v1 모양으로 바꿔 씀
+    const store = new FileSessionStore(dir);
+    let srv = await startServer({ port: 0, botDelayMs: 0, store });
+    const c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'v1', length: 'east' });
+    const sess = await c.next('session');
+    await c.next('ask');
+    c.close();
+    await srv.close();
+    const { writeFile } = await import('node:fs/promises');
+    const rec = (await store.load(sess.id))!;
+    const { humans: _, ...rest } = rec;
+    await writeFile(join(dir, `${sess.id}.json`), JSON.stringify({ ...rest, version: 1, humanSeat: 0 }));
+
+    const loaded = (await new FileSessionStore(dir).load(sess.id))!;
+    assert.equal(loaded.version, 2);
+    assert.deepEqual(loaded.humans, []);
+    srv = await startServer({ port: 0, botDelayMs: 0, store: new FileSessionStore(dir) });
+    const c2 = new Client(srv.port);
+    await c2.opened;
+    c2.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: sess.id });
+    const s2 = await c2.next('session');
+    assert.equal(s2.seat, 0);
+    assert.deepEqual(s2.humanSeats, [0]);
+    await c2.next('ask');
+    c2.close();
+    await srv.close();
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});

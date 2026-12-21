@@ -1,12 +1,16 @@
 /**
- * 대국 세션: 사람 1명 + 봇 3명이 반장전(또는 동풍전) 하나를 친다.
+ * 대국 세션: 사람 1~4명 + 나머지 봇이 반장전(또는 동풍전) 하나를 친다.
  *
- * 통신 방식(WebSocket 등)은 모른다. 메시지를 내보낼 send 함수만 붙였다 뗐다 한다.
+ * 통신 방식(WebSocket 등)은 모른다. 사람 자리마다 메시지를 내보낼 send 함수만 붙였다 뗐다 한다.
  * 그래서 브라우저 새로고침으로 연결이 끊겨도 판은 그대로 기다리고, 다시 붙으면 이어서 친다.
+ *
+ * 사람 자리 하나하나에 토큰이 있다. 방장 자리는 만들 때부터 주인이 있고, 나머지 자리는 join 으로
+ * 잡는다. 사람 자리가 다 찰 때까지 첫 국을 시작하지 않는다 (대기실). 다시 접속할 땐 토큰으로 자기 자리에 붙는다.
  *
  * 둔 행동은 전부 패보(kifu)에 쌓고, 바뀔 때마다 onSave 로 넘긴다. 서버가 재시작되면
  * 저장된 패보를 opts.kifu 로 넘겨 같은 자리부터 이어서 친다.
  */
+import { randomUUID } from 'node:crypto';
 import { applyRoundResult, nextRoundConfig, ranking, startMatch, type MatchLength, type MatchState } from '../core/match.ts';
 import { DEFAULT_RULES, type RuleConfig } from '../core/rules.ts';
 import { eventFor, sameAction, viewFor, visibleCounts, type Action, type GameEvent, type PlayerView, type RoundState } from '../core/round.ts';
@@ -20,8 +24,8 @@ import { matchConfigOf, newKifu, replayKifu, type Kifu } from '../game/kifu.ts';
 import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
 import { RuleBot, type BotLevel } from '../players/ruleBot.ts';
 import type { Player } from '../players/types.ts';
-import type { ClientMsg, DiscardHint, RoundEndInfo, ServerMsg } from './protocol.ts';
-import { SAVED_SESSION_VERSION, type SavedSession } from './store.ts';
+import type { ClientMsg, DiscardHint, LobbySeat, RoundEndInfo, ServerMsg } from './protocol.ts';
+import { SAVED_SESSION_VERSION, type SavedHuman, type SavedSession } from './store.ts';
 
 export type Send = (msg: ServerMsg) => void;
 
@@ -29,7 +33,11 @@ export class SessionClosedError extends Error {}
 
 /** 프론트에서 정할 수 있는 봇 생각 시간 상한 */
 export const MAX_BOT_DELAY_MS = 5000;
+/** 사람 이름 최대 길이 */
+export const MAX_NAME_LENGTH = 12;
 
+const SEATS: readonly Seat[] = [0, 1, 2, 3];
+const BOT_NAMES = ['냥봇', '멍봇', '삐봇', '꿀봇'];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const WIND = ['東', '南', '西', '北'];
 const SUIT_KO = ['만', '통', '삭'];
@@ -39,14 +47,16 @@ const tileKo = (tile: number) => {
   return k >= 27 ? t(tile) : `${(k % 9) + 1}${SUIT_KO[Math.floor(k / 9)]}`;
 };
 
-/** 사람 쪽 Player: decide 가 불리면 클라이언트에 묻고, 답이 올 때까지 기다린다 */
+/** 사람 쪽 Player: decide 가 불리면 그 자리 클라이언트에 묻고, 답이 올 때까지 기다린다 */
 class RemotePlayer implements Player {
-  readonly name: string;
+  name: string;
   private session: GameSession;
+  private seat: Seat;
   pending: { legal: Action[]; hints: DiscardHint[]; resolve: (a: Action) => void; reject: (e: Error) => void } | null = null;
 
-  constructor(name: string, session: GameSession) {
+  constructor(name: string, seat: Seat, session: GameSession) {
     this.name = name;
+    this.seat = seat;
     this.session = session;
   }
 
@@ -55,7 +65,7 @@ class RemotePlayer implements Player {
     if (legal.length === 1 && legal[0].type === 'pass') return Promise.resolve(legal[0]);
     return new Promise((resolve, reject) => {
       this.pending = { legal, hints: hintsFor(view, legal), resolve, reject };
-      this.session.sendAsk();
+      this.session.sendAsk(this.seat);
     });
   }
 
@@ -69,6 +79,19 @@ class RemotePlayer implements Player {
     p.resolve(chosen);
     return null;
   }
+}
+
+/** 사람 자리 하나: 주인(토큰), 접속, 그 자리 시점의 마지막 화면 */
+interface HumanSeat {
+  seat: Seat;
+  player: RemotePlayer;
+  token: string;
+  /** 누가 이 자리를 잡았나 (방장 자리는 처음부터) */
+  joined: boolean;
+  send: Send | null;
+  lastView: PlayerView | null;
+  /** 국 결과 화면에서 다음 국을 눌렀나 */
+  readyNext: boolean;
 }
 
 /** 봇이 너무 빨리 두면 화면에서 안 보이니까 타패 전에 잠깐 쉰다 (시간은 세션 설정을 매번 읽음) */
@@ -97,40 +120,53 @@ function hintsFor(view: PlayerView, legal: Action[]): DiscardHint[] {
   return opts.map((o) => ({ kind: o.kind, shanten: o.shanten, ukeire: o.ukeire, ukeireCount: o.ukeireCount }));
 }
 
+/** 사람 이름 다듬기: 앞뒤 공백 제거, 길이 제한. 비면 null */
+export function cleanName(name: unknown): string | null {
+  if (typeof name !== 'string') return null;
+  const s = name.trim().slice(0, MAX_NAME_LENGTH);
+  return s || null;
+}
+
 export interface SessionOptions {
   seed: string;
   length?: MatchLength;
   /** 룰 (기본 DEFAULT_RULES). 패보에서 이어서 칠 땐 패보 것을 씀 */
   rules?: RuleConfig;
-  /** 사람이 앉는 자리 (기본 0 = 동가) */
-  humanSeat?: Seat;
+  /** 사람이 앉는 자리들 (기본 [0]). 첫 자리가 방장 */
+  humanSeats?: Seat[];
+  /** 방장 이름 */
   humanName?: string;
   /** 봇 타패 간격 (ms, 기본 1000). 테스트에선 0 */
   botDelayMs?: number;
-  /** 봇 자리(좌석 순, 사람 자리 빼고)의 강도. 기본 전원 hard */
+  /** 봇 자리(좌석 순, 사람 자리 빼고)의 강도. 개수는 4 - 사람 수. 기본 전원 hard */
   bots?: BotLevel[];
-  /** 봇 판단 이유를 로그에 (디버그용 치트, 기본 꺼짐) */
+  /** 봇 판단 이유를 로그에 (디버그용 치트, 기본 꺼짐. 사람이 둘 이상이면 못 켬) */
   showBotReasons?: boolean;
-  /** 저장해 둔 패보에서 이어서 칠 때. seed / length / 이름은 패보 것을 쓴다 */
+  /** 저장해 둔 패보에서 이어서 칠 때. seed / length / 이름 / 사람 자리는 패보 것을 쓴다 */
   kifu?: Kifu;
+  /** 패보와 같이 저장해 둔 사람 자리 (토큰, 참가 여부). 없으면 패보의 사람 자리에 새 토큰 */
+  humans?: SavedHuman[];
   /** 패보나 설정이 바뀔 때마다 호출 (저장소에 쓰기) */
   onSave?: (rec: SavedSession) => void;
 }
 
 export class GameSession {
   readonly id: string;
-  readonly seat: Seat;
+  /** 사람 자리들 (좌석 순) */
+  readonly humanSeats: Seat[];
+  /** 방장 자리: 봇 생각 시간 같은 설정은 방장만 바꾼다 */
+  readonly hostSeat: Seat;
   readonly names: string[];
   private players: Player[];
-  private human: RemotePlayer;
-  private send: Send | null = null;
+  private humans = new Map<Seat, HumanSeat>();
   private closed = false;
-  private lastView: PlayerView | null = null;
+  private started = false;
   private lastRoundEnd: RoundEndInfo | null = null;
   private waitNext: (() => void) | null = null;
+  private waitJoin: (() => void) | null = null;
   private finalRanking: Extract<ServerMsg, { type: 'matchEnd' }>['ranking'] | null = null;
   private logTail: string[] = [];
-  readonly opts: Required<Omit<SessionOptions, 'kifu' | 'onSave' | 'rules' | 'bots'>>;
+  readonly opts: { seed: string; length: MatchLength; botDelayMs: number; showBotReasons: boolean };
   /** 좌석별 봇 강도 (사람 자리는 null) */
   readonly levels: Array<BotLevel | null>;
   private readonly kifu: Kifu;
@@ -142,30 +178,48 @@ export class GameSession {
 
   constructor(id: string, opts: SessionOptions) {
     this.id = id;
-    // opts 에 undefined 로 들어온 값이 기본값을 덮어쓰지 않게 ?? 로 채운다
     const k = opts.kifu;
-    const humanSeat = opts.humanSeat ?? 0;
+    // 사람 자리: 패보가 있으면 패보에서, 없으면 옵션에서
+    const humanSeats: Seat[] = k
+      ? SEATS.filter((s) => k.players[s].kind === 'human')
+      : [...new Set<Seat>(opts.humanSeats ?? [0])].sort((a, b) => a - b);
+    if (humanSeats.length < 1 || !humanSeats.every((s) => (SEATS as readonly number[]).includes(s))) {
+      throw new Error(`사람 자리가 이상함: ${JSON.stringify(opts.humanSeats)}`);
+    }
+    const botSeats = SEATS.filter((s) => !humanSeats.includes(s));
+    if (!k && opts.bots && opts.bots.length !== botSeats.length) {
+      throw new Error(`봇 강도는 ${botSeats.length}개여야 함 (받은 것 ${opts.bots.length}개)`);
+    }
+    this.humanSeats = humanSeats;
+    // 방장 = 저장된 자리 목록이나 옵션의 첫 자리
+    const host = opts.humans?.[0]?.seat ?? opts.humanSeats?.[0];
+    this.hostSeat = host !== undefined && humanSeats.includes(host) ? host : humanSeats[0];
+    // opts 에 undefined 로 들어온 값이 기본값을 덮어쓰지 않게 ?? 로 채운다
     this.opts = {
       seed: String(k?.seed ?? opts.seed),
       length: k?.length ?? opts.length ?? 'south',
-      humanSeat,
-      humanName: k?.players[humanSeat].name ?? opts.humanName ?? '나',
       botDelayMs: opts.botDelayMs ?? 1000,
-      showBotReasons: opts.showBotReasons ?? false,
+      showBotReasons: (opts.showBotReasons ?? false) && humanSeats.length === 1,
     };
-    this.seat = this.opts.humanSeat;
-    this.human = new RemotePlayer(this.opts.humanName, this);
-    // 봇 자리마다 이름과 강도. 패보에서 이어 치면 패보 것 (강도가 없던 옛 패보는 hard = SimpleBot)
-    const seats = [0, 1, 2, 3] as Seat[];
-    const botSeats = seats.filter((s) => s !== this.seat);
-    const defaultNames = ['냥봇', '멍봇', '삐봇'];
-    this.levels = seats.map((s) => {
-      if (s === this.seat) return null;
+    // 봇 자리마다 강도. 패보에서 이어 치면 패보 것 (강도가 없던 옛 패보는 hard = SimpleBot)
+    this.levels = SEATS.map((s) => {
+      if (humanSeats.includes(s)) return null;
       return k ? (k.players[s].level ?? 'hard') : (opts.bots?.[botSeats.indexOf(s)] ?? 'hard');
     });
-    this.players = seats.map((s) => {
-      if (s === this.seat) return this.human;
-      const name = k ? k.players[s].name : defaultNames[botSeats.indexOf(s)];
+    const saved = new Map((opts.humans ?? []).map((h) => [h.seat, h]));
+    let guest = 1;
+    this.players = SEATS.map((s) => {
+      if (humanSeats.includes(s)) {
+        const isHost = s === this.hostSeat;
+        const name = k ? k.players[s].name : isHost ? (cleanName(opts.humanName) ?? '나') : `손님${guest++}`;
+        const player = new RemotePlayer(name, s, this);
+        const h = saved.get(s);
+        // 패보에서 이어 치는데 저장된 자리 정보가 없으면 (옛 저장 파일) 이미 다 앉아 있던 것으로 본다
+        const joined = h ? h.joined : isHost || (k !== undefined && k.rounds.length > 0);
+        this.humans.set(s, { seat: s, player, token: h?.token ?? randomUUID(), joined, send: null, lastView: null, readyNext: false });
+        return player;
+      }
+      const name = k ? k.players[s].name : BOT_NAMES[botSeats.indexOf(s)];
       return new Paced(new RuleBot(name, this.levels[s]!, `${this.opts.seed}:bot:${s}`), this);
     });
     this.names = this.players.map((p) => p.name);
@@ -173,43 +227,90 @@ export class GameSession {
       k ??
       newKifu(
         { seed: this.opts.seed, length: this.opts.length, rules: opts.rules ?? DEFAULT_RULES },
-        this.players.map((p, s) => (p === this.human ? { name: p.name, kind: 'human' } : { name: p.name, kind: 'bot', level: this.levels[s]! })),
+        this.players.map((p, s) => (this.levels[s] === null ? { name: p.name, kind: 'human' } : { name: p.name, kind: 'bot', level: this.levels[s]! })),
       );
     this.onSave = opts.onSave;
     this.done = this.run().catch((e) => {
       if (!(e instanceof SessionClosedError)) {
         console.error(`[session ${id}]`, e);
-        this.emit({ type: 'error', message: `서버 오류: ${(e as Error).message}` });
+        this.broadcast({ type: 'error', message: `서버 오류: ${(e as Error).message}` });
       }
     });
   }
 
-  // ---------- 연결 ----------
+  // ---------- 자리와 연결 ----------
 
-  /** 클라이언트 연결. 지금 상태를 처음부터 다시 보내준다 */
-  attach(send: Send): void {
-    this.send = send;
-    send({
-      type: 'session', id: this.id, seat: this.seat, names: this.names, levels: this.levels,
-      botDelayMs: this.opts.botDelayMs, showBotReasons: this.opts.showBotReasons,
-    });
-    for (const text of this.logTail) send({ type: 'log', text });
-    if (this.lastView) send({ type: 'view', view: this.lastView });
-    if (this.finalRanking) send({ type: 'matchEnd', ranking: this.finalRanking });
-    else if (this.waitNext && this.lastRoundEnd) send({ type: 'roundEnd', info: this.lastRoundEnd });
-    else this.sendAsk();
+  /** 토큰으로 자리 찾기. 토큰이 없으면 사람이 한 명뿐인 세션에서만 그 자리 (예전 클라이언트 호환) */
+  seatForToken(token: string | undefined): Seat | null {
+    if (token === undefined) return this.humanSeats.length === 1 ? this.hostSeat : null;
+    for (const h of this.humans.values()) if (h.joined && h.token === token) return h.seat;
+    return null;
   }
 
-  detach(send: Send): void {
-    if (this.send === send) this.send = null;
+  /** 빈 사람 자리 하나 잡기. 대국이 시작됐거나 자리가 없으면 에러 문자열 */
+  claimSeat(name: unknown): Seat | string {
+    if (this.closed) return '끝난 방';
+    const free = [...this.humans.values()].find((h) => !h.joined);
+    if (!free) return '빈 자리가 없음';
+    free.joined = true;
+    const clean = cleanName(name);
+    if (clean) {
+      free.player.name = clean;
+      this.names[free.seat] = clean;
+      this.kifu.players[free.seat].name = clean;
+    }
+    this.save();
+    this.log(`${this.names[free.seat]} 님이 들어왔어요`);
+    this.sendLobby();
+    if ([...this.humans.values()].every((h) => h.joined)) {
+      const w = this.waitJoin;
+      this.waitJoin = null;
+      w?.();
+    }
+    return free.seat;
+  }
+
+  /** 이 자리에 붙어 있는 클라이언트 수 (0 이면 서버가 세션을 언젠가 내린다) */
+  get connectedCount(): number {
+    let n = 0;
+    for (const h of this.humans.values()) if (h.send) n++;
+    return n;
+  }
+
+  /** 클라이언트를 자리에 연결. 지금 상태를 처음부터 다시 보내준다. 같은 자리에 붙어 있던 연결은 밀려난다 */
+  attach(seat: Seat, send: Send): void {
+    const h = this.humanAt(seat);
+    const old = h.send;
+    h.send = send;
+    if (old && old !== send) old({ type: 'error', message: 'replaced: 다른 화면에서 이 자리에 접속했어요' });
+    send({
+      type: 'session', id: this.id, seat, token: h.token, hostSeat: this.hostSeat, humanSeats: this.humanSeats,
+      names: this.names, levels: this.levels, botDelayMs: this.opts.botDelayMs, showBotReasons: this.opts.showBotReasons,
+    });
+    for (const text of this.logTail) send({ type: 'log', text });
+    if (h.lastView) send({ type: 'view', view: h.lastView });
+    this.sendLobby();
+    if (this.finalRanking) send({ type: 'matchEnd', ranking: this.finalRanking });
+    else if (this.waitNext && this.lastRoundEnd) send({ type: 'roundEnd', info: this.lastRoundEnd });
+    else this.sendAsk(seat);
+  }
+
+  detach(seat: Seat, send: Send): void {
+    const h = this.humans.get(seat);
+    if (h && h.send === send) {
+      h.send = null;
+      this.sendLobby();
+    }
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.send = null;
-    this.human.pending?.reject(new SessionClosedError());
-    this.human.pending = null;
+    for (const h of this.humans.values()) {
+      h.send = null;
+      h.player.pending?.reject(new SessionClosedError());
+      h.player.pending = null;
+    }
   }
 
   throwIfClosed(): void {
@@ -220,25 +321,41 @@ export class GameSession {
     return this.finalRanking !== null || this.closed;
   }
 
-  handle(msg: ClientMsg): void {
+  /** seat 자리 클라이언트가 보낸 메시지 */
+  handle(seat: Seat, msg: ClientMsg): void {
+    const h = this.humanAt(seat);
+    const reply = (message: string) => h.send?.({ type: 'error', message });
     if (msg.type === 'action') {
-      const err = this.human.answer(msg.action);
-      if (err) this.emit({ type: 'error', message: err });
+      const err = h.player.answer(msg.action);
+      if (err) reply(err);
     } else if (msg.type === 'next') {
-      const w = this.waitNext;
-      this.waitNext = null;
-      w?.();
+      if (!this.waitNext) return;
+      h.readyNext = true;
+      if ([...this.humans.values()].every((x) => x.readyNext)) {
+        const w = this.waitNext;
+        this.waitNext = null;
+        w();
+      } else {
+        this.sendLobby();
+      }
     } else if (msg.type === 'config') {
+      if (seat !== this.hostSeat) {
+        reply('설정은 방장만 바꿀 수 있어요');
+        return;
+      }
       if (msg.botDelayMs !== undefined) {
         const ms = Number(msg.botDelayMs);
         if (!Number.isFinite(ms)) {
-          this.emit({ type: 'error', message: `봇 생각 시간이 숫자가 아님: ${msg.botDelayMs}` });
+          reply(`봇 생각 시간이 숫자가 아님: ${msg.botDelayMs}`);
           return;
         }
         this.opts.botDelayMs = Math.round(Math.min(MAX_BOT_DELAY_MS, Math.max(0, ms)));
         this.save();
       }
-      if (typeof msg.showBotReasons === 'boolean') this.opts.showBotReasons = msg.showBotReasons;
+      if (typeof msg.showBotReasons === 'boolean') {
+        if (msg.showBotReasons && this.humanSeats.length > 1) reply('사람이 둘 이상이면 봇 판단 이유는 못 켜요');
+        else this.opts.showBotReasons = msg.showBotReasons;
+      }
     }
   }
 
@@ -247,9 +364,22 @@ export class GameSession {
     if (this.opts.showBotReasons) this.log(`🤖 ${name} · ${reason}`);
   }
 
-  sendAsk(): void {
-    const p = this.human.pending;
-    if (p) this.emit({ type: 'ask', legal: p.legal, hints: p.hints });
+  sendAsk(seat: Seat): void {
+    const h = this.humanAt(seat);
+    const p = h.player.pending;
+    if (p) h.send?.({ type: 'ask', legal: p.legal, hints: p.hints });
+  }
+
+  /** 자리 현황 (대기실, 접속 상태, 다음 국 대기) */
+  lobby(): Extract<ServerMsg, { type: 'lobby' }> {
+    const seats: LobbySeat[] = SEATS.map((s) => {
+      const h = this.humans.get(s);
+      return h
+        ? { seat: s, name: this.names[s], kind: 'human', level: null, joined: h.joined, connected: h.send !== null }
+        : { seat: s, name: this.names[s], kind: 'bot', level: this.levels[s], joined: true, connected: true };
+    });
+    const waitingNext = this.waitNext ? [...this.humans.values()].filter((h) => !h.readyNext).map((h) => h.seat) : [];
+    return { type: 'lobby', seats, started: this.started, waitingNext };
   }
 
   /** 저장용 스냅숏 (패보는 복사본) */
@@ -257,12 +387,21 @@ export class GameSession {
     return {
       version: SAVED_SESSION_VERSION,
       id: this.id,
-      humanSeat: this.seat,
+      // 방장 자리를 맨 앞에
+      humans: [...this.humans.values()]
+        .sort((a, b) => Number(b.seat === this.hostSeat) - Number(a.seat === this.hostSeat))
+        .map((h) => ({ seat: h.seat, token: h.token, joined: h.joined })),
       botDelayMs: this.opts.botDelayMs,
       ended: this.finalRanking !== null,
       updatedAt: this.updatedAt,
       kifu: { ...this.kifu, players: this.kifu.players.map((p) => ({ ...p })), rounds: this.kifu.rounds.map((r) => [...r]) },
     };
+  }
+
+  private humanAt(seat: Seat): HumanSeat {
+    const h = this.humans.get(seat);
+    if (!h) throw new Error(`사람 자리가 아님: ${seat}`);
+    return h;
   }
 
   private save(): void {
@@ -271,19 +410,38 @@ export class GameSession {
     this.onSave(this.snapshot());
   }
 
-  private emit(msg: ServerMsg): void {
-    this.send?.(msg);
+  private broadcast(msg: ServerMsg): void {
+    for (const h of this.humans.values()) h.send?.(msg);
+  }
+
+  private sendLobby(): void {
+    if (!this.closed) this.broadcast(this.lobby());
   }
 
   private log(text: string): void {
     this.logTail.push(text);
     if (this.logTail.length > 200) this.logTail.shift();
-    this.emit({ type: 'log', text });
+    this.broadcast({ type: 'log', text });
+  }
+
+  private setViews(s: RoundState): void {
+    for (const h of this.humans.values()) {
+      h.lastView = viewFor(s, h.seat);
+      h.send?.({ type: 'view', view: h.lastView });
+    }
   }
 
   // ---------- 진행 ----------
 
   private async run(): Promise<void> {
+    // 사람 자리가 다 찰 때까지 대기실
+    if (![...this.humans.values()].every((h) => h.joined)) {
+      await new Promise<void>((resolve) => (this.waitJoin = resolve));
+      this.throwIfClosed();
+    }
+    this.started = true;
+    this.sendLobby();
+
     // 저장된 패보가 있으면 그 자리까지 재생
     const restored = this.kifu.rounds.length > 0 ? replayKifu(this.kifu) : null;
     let match = restored?.match ?? startMatch(matchConfigOf(this.kifu));
@@ -291,7 +449,7 @@ export class GameSession {
     if (restored?.round) {
       if (restored.round.phase.kind === 'ended') {
         // 국은 끝났고 다음 국 버튼을 기다리던 중
-        this.lastView = viewFor(restored.round, this.seat);
+        for (const h of this.humans.values()) h.lastView = viewFor(restored.round, h.seat);
         await this.roundEnded(restored.matchBefore, match, restored.round);
       } else {
         resume = this.kifu.rounds.at(-1)!;
@@ -314,11 +472,10 @@ export class GameSession {
         },
         onState: (s) => {
           this.throwIfClosed();
-          this.lastView = viewFor(s, this.seat);
-          this.emit({ type: 'view', view: this.lastView });
+          this.setViews(s);
         },
         onEvent: (e) => {
-          this.emit({ type: 'event', event: eventFor(e, this.seat) });
+          for (const h of this.humans.values()) h.send?.({ type: 'event', event: eventFor(e, h.seat) });
           const line = describeEvent(e, this.names);
           if (line) this.log(line);
         },
@@ -331,19 +488,21 @@ export class GameSession {
     this.finalRanking = ranking(match.scores).map((seat) => ({ seat, name: this.names[seat], score: match.scores[seat] }));
     this.save();
     this.log(`종국! ${this.finalRanking.map((r, i) => `${i + 1}위 ${r.name} ${r.score}`).join(' · ')}`);
-    this.emit({ type: 'matchEnd', ranking: this.finalRanking });
+    this.broadcast({ type: 'matchEnd', ranking: this.finalRanking });
   }
 
-  /** 국 결과를 보여주고 다음 국 버튼을 누를 때까지 기다림 */
+  /** 국 결과를 보여주고 사람 전원이 다음 국 버튼을 누를 때까지 기다림 */
   private async roundEnded(before: MatchState, after: MatchState, final: RoundState): Promise<void> {
     this.lastRoundEnd = roundEndInfo(before, after, final, this.names);
+    for (const h of this.humans.values()) h.readyNext = false;
     await new Promise<void>((resolve) => {
       this.waitNext = resolve;
-      this.emit({ type: 'roundEnd', info: this.lastRoundEnd! });
+      this.broadcast({ type: 'roundEnd', info: this.lastRoundEnd! });
+      this.sendLobby();
     });
     this.throwIfClosed();
+    this.sendLobby();
   }
-
 }
 
 /** 사람 눈에 보이는 이벤트만 로그로 (남의 쯔모패는 비밀) */

@@ -4,8 +4,11 @@
  *   npm run serve            → http://localhost:8787
  *   PORT=9000 npm run serve
  *
- * 브라우저 한 탭 = 세션 하나 (사람 1 + 봇 3). 세션 id 는 브라우저 localStorage 에 저장돼서
- * 새로고침해도 이어서 친다.
+ * 브라우저 한 탭 = 사람 자리 하나. 새 대국은 사람 1~4명 + 나머지 봇이고, 만든 사람이 방장이다.
+ * 다른 사람은 세션 id 로 join 해서 빈 사람 자리에 앉는다 (같은 와이파이에서 같이 치기).
+ * 세션 id 와 자리 토큰은 브라우저 localStorage 에 저장돼서 새로고침해도 이어서 친다.
+ *
+ * 같은 네트워크의 다른 기기에서 들어오려면 HOST=0.0.0.0 으로 띄운다.
  *
  * 세션은 SESSION_DIR(기본 logs/sessions)에 패보로 저장되고, 서버를 다시 켜면 최근(24시간)
  * 진행 중이던 대국을 복원한다. 끝난 대국 파일은 패보 보관함으로 남는다.
@@ -105,27 +108,31 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   };
 
   wss.on('connection', (ws: WebSocket) => {
-    let session: GameSession | null = null;
+    /** 이 연결이 앉아 있는 세션과 자리 */
+    let bound: { session: GameSession; seat: Seat } | null = null;
     const send: Send = (msg) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
     };
-    const bind = (s: GameSession) => {
-      if (session && session !== s) session.detach(send);
-      session = s;
+    const unbind = () => {
+      if (!bound) return;
+      const { session: s, seat } = bound;
+      bound = null;
+      s.detach(seat, send);
+      // 아무도 안 붙어 있는 세션은 한동안 기다렸다가 메모리에서 내림
+      if (s.connectedCount === 0 && sessions.has(s.id)) {
+        idleTimers.set(s.id, setTimeout(() => dropSession(s.id), IDLE_TTL_MS).unref());
+      }
+    };
+    const bind = (s: GameSession, seat: Seat) => {
+      unbind();
+      bound = { session: s, seat };
       clearTimeout(idleTimers.get(s.id));
       idleTimers.delete(s.id);
-      s.attach(send);
+      s.attach(seat, send);
     };
 
     send({ type: 'welcome', protocolVersion: PROTOCOL_VERSION, defaultRules: DEFAULT_RULES });
     let replay: Replay | null = null;
-    const unbind = () => {
-      if (!session) return;
-      const s = session;
-      s.detach(send);
-      session = null;
-      idleTimers.set(s.id, setTimeout(() => dropSession(s.id), IDLE_TTL_MS).unref());
-    };
 
     ws.on('message', async (data) => {
       let raw: unknown;
@@ -172,8 +179,22 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       } else if (msg.type === 'hello') {
         replay = null;
         const s = msg.sessionId ? sessions.get(msg.sessionId) : undefined;
-        if (s) bind(s);
+        const seat = s?.seatForToken(msg.token) ?? null;
+        if (s && seat !== null) bind(s, seat);
         else send({ type: 'error', message: 'no-session' });
+      } else if (msg.type === 'join') {
+        const s = sessions.get(msg.sessionId);
+        if (!s || s.ended) {
+          send({ type: 'error', message: 'join-failed: 방을 찾을 수 없어요' });
+          return;
+        }
+        const seat = s.claimSeat(msg.name);
+        if (typeof seat === 'string') {
+          send({ type: 'error', message: `join-failed: ${seat}` });
+          return;
+        }
+        replay = null;
+        bind(s, seat);
       } else if (msg.type === 'new') {
         const rules = mergeRules(msg.rules);
         if (typeof rules === 'string') {
@@ -181,31 +202,31 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           return;
         }
         replay = null;
-        if (session) dropSession(session.id);
+        // 혼자 치던 판은 버리고, 같이 치던 판은 자리에서만 일어난다 (남은 사람은 계속 기다림)
+        if (bound && bound.session.humanSeats.length === 1) dropSession(bound.session.id);
+        else unbind();
         const id = randomUUID();
+        const humans = msg.humans ?? 1;
         const s = new GameSession(id, {
           seed: msg.seed || id,
           length: msg.length === 'east' ? 'east' : 'south',
           rules,
+          humanSeats: ([0, 1, 2, 3] as Seat[]).slice(0, humans),
+          humanName: msg.name,
           bots: msg.bots,
           botDelayMs: opts.botDelayMs,
           onSave,
         });
         sessions.set(id, s);
-        bind(s);
-      } else if (session) {
-        session.handle(msg);
+        bind(s, s.hostSeat);
+      } else if (bound) {
+        bound.session.handle(bound.seat, msg);
       } else {
         send({ type: 'error', message: '세션 없음: 먼저 new 를 보내줘' });
       }
     });
 
-    ws.on('close', () => {
-      const s = session;
-      if (!s) return;
-      s.detach(send);
-      idleTimers.set(s.id, setTimeout(() => dropSession(s.id), IDLE_TTL_MS).unref());
-    });
+    ws.on('close', unbind);
   });
 
   // 저장된 진행 중 대국 복원. 접속이 없으면 보통 세션처럼 IDLE_TTL 뒤에 메모리에서 내림
@@ -213,7 +234,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     const now = Date.now();
     for (const rec of await store.loadAll()) {
       if (rec.ended || now - Date.parse(rec.updatedAt) > RESTORE_MAX_AGE_MS) continue;
-      sessions.set(rec.id, new GameSession(rec.id, { seed: String(rec.kifu.seed), humanSeat: rec.humanSeat, botDelayMs: rec.botDelayMs, kifu: rec.kifu, onSave }));
+      sessions.set(rec.id, new GameSession(rec.id, { seed: String(rec.kifu.seed), humans: rec.humans, botDelayMs: rec.botDelayMs, kifu: rec.kifu, onSave }));
       idleTimers.set(rec.id, setTimeout(() => dropSession(rec.id), IDLE_TTL_MS).unref());
     }
   }
