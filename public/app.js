@@ -33,6 +33,7 @@ const RULE_LABELS = {
 const HIDE_KEY = 'mahjong.hideDiscards';
 const NAME_KEY = 'mahjong.name';
 const TOKEN_KEY = 'mahjong.token';
+const HINTS_KEY = 'mahjong.showHints'; // 연습용. 기본은 꺼짐 (실전에선 안 보임)
 /** ?join=<세션 id> 로 들어오면 그 방에 참가 */
 const joinParam = new URLSearchParams(location.search).get('join');
 
@@ -373,14 +374,27 @@ function diffDiscards(prev, next) {
 }
 
 // ---------- 힌트 (샹텐/유효패) ----------
+// 자기 손패만 보고 계산한 거라 숨은 정보는 아니지만, 실전에선 보이면 안 되니 기본은 꺼 둔다.
+
+const hintsOn = () => localStorage.getItem(HINTS_KEY) === '1';
+$('#showHints').checked = hintsOn();
+$('#showHints').addEventListener('change', (e) => {
+  localStorage.setItem(HINTS_KEY, e.target.checked ? '1' : '0');
+  showHint(state.ask?.hints?.[0]?.kind ?? null);
+});
 
 function showHint(kind) {
   const box = $('#hint');
   const hints = state.ask?.hints ?? [];
   const h = hints.find((x) => x.kind === kind);
   const compact = $('#handHint');
+  if (!hintsOn()) {
+    box.replaceChildren(el('span', 'muted', '꺼져 있음'));
+    compact.replaceChildren();
+    return;
+  }
   if (!h) {
-    box.replaceChildren(el('span', 'muted', '내 차례가 되면 표시'));
+    box.replaceChildren(el('span', 'muted', '내 차례가 되면 패를 가리키거나 탭'));
     compact.replaceChildren();
     return;
   }
