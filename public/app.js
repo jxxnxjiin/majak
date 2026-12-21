@@ -1,6 +1,8 @@
 // 마작 디버그 클라이언트 (빌드 없이 그냥 브라우저 JS).
 // 서버가 보내준 내 시점(view)과 할 수 있는 행동(legal)만으로 화면을 그린다.
 
+import { faceUrl } from './tiles.js';
+
 const $ = (sel) => document.querySelector(sel);
 const WIND = ['東', '南', '西', '北'];
 const HONOR = ['東', '南', '西', '北', '白', '發', '中'];
@@ -8,7 +10,7 @@ const SUIT_CHAR = { m: '만', p: '통', s: '삭' };
 const MELD_NAME = { chi: '치', pon: '퐁', minkan: '명깡', ankan: '안깡', kakan: '가깡' };
 const DELAY_KEY = 'mahjong.botDelay';
 /** 서버 protocol.ts 의 PROTOCOL_VERSION 과 같아야 한다 */
-const PROTOCOL_VERSION = 2;
+const PROTOCOL_VERSION = 3;
 const SHOUT_MS = 1500;
 const BOT_NAMES = ['냥봇', '멍봇', '삐봇'];
 const LEVEL_NAMES = { easy: '쉬움', normal: '보통', hard: '어려움' };
@@ -29,11 +31,25 @@ const RULE_LABELS = {
   westExtension: '서입',
 };
 const HIDE_KEY = 'mahjong.hideDiscards';
+const NAME_KEY = 'mahjong.name';
+const TOKEN_KEY = 'mahjong.token';
+/** ?join=<세션 id> 로 들어오면 그 방에 참가 */
+const joinParam = new URLSearchParams(location.search).get('join');
 
 const state = {
   ws: null,
   sessionId: localStorage.getItem('mahjong.session'),
+  /** 내 자리 토큰 (다시 접속할 때 hello 에 실음) */
+  token: localStorage.getItem(TOKEN_KEY),
+  /** 들어가려는 방 (참가 화면을 띄운 뒤 session 을 받으면 지움) */
+  joinId: joinParam && joinParam !== localStorage.getItem('mahjong.session') ? joinParam : null,
   seat: 0,
+  hostSeat: 0,
+  humanSeats: [0],
+  /** 터치 화면에서 고른 패 (한 번 더 탭하면 버림) */
+  selected: null,
+  /** 국 결과 창이 떠 있나 (다른 사람이 다음을 누를 때까지 열어 둠) */
+  roundEndOpen: false,
   names: ['나', '냥봇', '멍봇', '삐봇'],
   /** 좌석별 봇 강도 (사람 자리 null) */
   levels: [null, null, null, null],
@@ -68,31 +84,27 @@ function kindLabel(k) {
   return k >= 27 ? HONOR[k - 27] : `${(k % 9) + 1}${SUIT_CHAR[suitOf(k)]}`;
 }
 
+/** 터치 화면이면 패를 한 번 탭해서 고르고, 한 번 더 탭해서 버린다 */
+const TOUCH = matchMedia('(hover: none)').matches;
+const narrow = () => matchMedia('(max-width: 760px)').matches;
+
 /** 패 하나. opts: { small, back, side, cls, title } */
 function tileEl(t, opts = {}) {
-  const el = document.createElement('div');
-  el.className = 'tile';
-  if (opts.small) el.classList.add('small');
-  if (opts.side) el.classList.add('side');
-  if (opts.cls) el.classList.add(...opts.cls.split(' ').filter(Boolean));
+  const e = document.createElement('div');
+  e.className = 'tile';
+  if (opts.small) e.classList.add('small');
+  if (opts.side) e.classList.add('side');
+  if (opts.cls) e.classList.add(...opts.cls.split(' ').filter(Boolean));
   if (opts.back || t === null || t === undefined) {
-    el.classList.add('back');
-    return el;
+    e.classList.add('back');
+    return e;
   }
   const k = kindOf(t);
-  const suit = suitOf(k);
-  el.classList.add(suit);
-  el.title = (opts.title ? `${opts.title} ` : '') + kindLabel(k) + (isRed(t) ? ' (적도라)' : '');
-  if (suit === 'z') {
-    if (k === 31) el.classList.add('dragon-w');
-    if (k === 32) el.classList.add('dragon-g');
-    if (k === 33) el.classList.add('dragon-r');
-    el.innerHTML = `<span class="n">${k === 31 ? '' : HONOR[k - 27]}</span>`;
-  } else {
-    if (isRed(t)) el.classList.add('red');
-    el.innerHTML = `<span class="n">${(k % 9) + 1}</span><span class="s">${SUIT_CHAR[suit]}</span>`;
-  }
-  return el;
+  e.classList.add(`suit-${suitOf(k)}`);
+  if (isRed(t)) e.classList.add('red');
+  e.style.setProperty('--face', faceUrl(t));
+  e.title = (opts.title ? `${opts.title} ` : '') + kindLabel(k) + (isRed(t) ? ' (적도라)' : '');
+  return e;
 }
 
 const kindChip = (k) => tileEl(k * 4 + 1, { small: true });
@@ -102,7 +114,7 @@ function meldEl(m, owner) {
   box.className = 'meld';
   box.title = MELD_NAME[m.type];
   if (m.type === 'ankan') {
-    m.tiles.forEach((t, i) => box.append(tileEl(t, { small: true, back: i === 0 || i === 3 })));
+    m.tiles.forEach((t, i) => box.append(tileEl(t, { back: i === 0 || i === 3 })));
     return box;
   }
   // 울어온 패는 옆으로 눕힘 (상가 = 왼쪽, 대면 = 가운데, 하가 = 오른쪽)
@@ -111,42 +123,65 @@ function meldEl(m, owner) {
   const pos = rel === 3 ? 0 : rel === 2 ? 1 : others.length;
   const order = [...others];
   order.splice(pos, 0, m.called);
-  for (const t of order) box.append(tileEl(t, { small: true, side: t === m.called }));
+  for (const t of order) box.append(tileEl(t, { side: t === m.called }));
   return box;
 }
 
 const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text !== undefined ? { textContent: text } : {});
 const seatColor = (seat) => `var(--seat${seat})`;
+/** 내 자리 기준 상대 위치 (0 나, 1 하가(오른쪽), 2 대면, 3 상가(왼쪽)) */
+const relOf = (seat) => (seat - state.seat + 4) % 4;
 
 // ---------- 그리기 ----------
 
 function render() {
   const v = state.view;
   if (!v) return;
-  for (const sec of document.querySelectorAll('.seat')) {
-    const seat = (state.seat + Number(sec.dataset.rel)) % 4;
-    renderSeat(sec, v, seat);
+  const ph = v.phase;
+  for (let rel = 0; rel < 4; rel++) {
+    const seat = (state.seat + rel) % 4;
+    const cell = $(`#pond${rel}`);
+    cell.replaceChildren(pondEl(v, seat));
+    cell.classList.toggle('active', ph.kind === 'turn' && ph.seat === seat);
+    renderPlate($(`#plate${rel}`), v, seat);
   }
   renderCenter(v);
+  renderMe(v);
 }
 
-function seatHead(v, seat, active) {
-  const head = el('div', 'head');
-  head.append(el('span', 'seat-id', `S${seat}`), el('span', 'name', state.names[seat]));
+/** 귀퉁이 이름표: 바람, 이름, 점수, 리치/외침, (남이면) 손패 수와 울기 */
+function renderPlate(box, v, seat) {
+  box.replaceChildren();
+  const ph = v.phase;
+  const active = ph.kind === 'turn' && ph.seat === seat;
+  box.classList.toggle('active', active);
+  box.classList.toggle('mine', seat === state.seat);
+  box.classList.toggle('riichi', !!v.riichi[seat]);
+  box.style.setProperty('--c', seatColor(seat));
+
+  const top = el('div', 'plate-top');
+  const windIdx = (seat - v.dealer + 4) % 4;
+  top.append(el('span', seat === v.dealer ? 'wind dealer' : 'wind', HONOR[windIdx]), el('span', 'name', state.names[seat]));
+  const score = el('div', 'score mono', v.scores[seat].toLocaleString());
+  const badges = el('div', 'badges');
   const lv = state.replay ? null : state.levels[seat];
-  if (lv) head.append(el('span', `badge level ${lv}`, LEVEL_NAMES[lv]));
-  const windK = 27 + ((seat - v.dealer + 4) % 4);
-  head.append(el('span', seat === v.dealer ? 'badge dealer' : 'badge', `${HONOR[windK - 27]}${seat === v.dealer ? ' 친' : ''}`));
-  if (v.riichi[seat]) head.append(el('span', 'badge riichi', '리치'));
-  if (seat === state.seat && v.furiten) head.append(el('span', 'badge furiten', '후리텐'));
-  if (active) head.append(el('span', 'badge turn', seat === state.seat ? '내 차례' : '생각 중'));
+  if (lv) badges.append(el('span', `badge level ${lv}`, LEVEL_NAMES[lv]));
+  if (seat === state.seat && v.furiten) badges.append(el('span', 'badge furiten', '후리텐'));
+  if (seat !== state.seat) badges.append(el('span', 'badge count mono', `손 ${v.handSizes[seat]}`));
+  box.append(top, score, badges);
+  if (v.riichi[seat]) box.append(el('div', 'stick'));
+
+  if (seat !== state.seat && v.melds[seat].length) {
+    const melds = el('div', 'plate-melds');
+    for (const m of v.melds[seat]) melds.append(meldEl(m, seat));
+    box.append(melds);
+  }
   const shout = state.shouts[seat];
-  if (shout && Date.now() - shout.at < SHOUT_MS) head.append(el('span', 'badge shout', shout.text));
-  head.append(
-    el('span', 'meta mono', `손 ${v.handSizes[seat]} · 버림 ${v.discards[seat].length} · 울기 ${v.melds[seat].length}`),
-    el('span', 'score', v.scores[seat].toLocaleString()),
-  );
-  return head;
+  if (shout && Date.now() - shout.at < SHOUT_MS) box.append(el('div', 'shout', shout.text));
+  if (active && seat !== state.seat) {
+    const bar = thinkBar(seat);
+    if (bar) box.append(bar);
+  }
 }
 
 function pondEl(v, seat) {
@@ -159,7 +194,7 @@ function pondEl(v, seat) {
       if (Date.now() - ld.at < 300) cls.push('fresh');
     }
     const notes = [`#${i + 1}`, d.tsumogiri ? '쯔모기리' : '', d.riichi ? '리치 선언' : '', d.calledBy !== undefined ? `${state.names[d.calledBy]}가 울어감` : ''];
-    pond.append(tileEl(d.tile, { small: true, side: !!d.riichi, cls: cls.join(' '), title: notes.filter(Boolean).join(' · ') }));
+    pond.append(tileEl(d.tile, { side: !!d.riichi, cls: cls.join(' '), title: notes.filter(Boolean).join(' · ') }));
   });
   return pond;
 }
@@ -174,62 +209,49 @@ function thinkBar(seat) {
   return bar;
 }
 
-function renderSeat(sec, v, seat) {
-  sec.replaceChildren();
-  const ph = v.phase;
-  const active = ph.kind === 'turn' && ph.seat === seat;
-  sec.dataset.seat = String(seat);
-  sec.classList.toggle('active', active);
-  sec.classList.toggle('mine', seat === state.seat);
-  sec.append(seatHead(v, seat, active));
-
-  if (seat !== state.seat) {
-    if (active) {
-      const bar = thinkBar(seat);
-      if (bar) sec.append(bar);
-    }
-    const line = el('div', 'hand-line');
-    const hidden = el('div', 'row');
-    // 쯔모한 직후(손패 3n+2장)면 마지막 한 장을 살짝 떼서 방금 뽑은 패처럼 보여준다
-    const justDrew = active && v.handSizes[seat] % 3 === 2;
-    for (let i = 0; i < v.handSizes[seat]; i++) {
-      const drawn = justDrew && i === v.handSizes[seat] - 1;
-      hidden.append(tileEl(null, { small: true, back: true, cls: drawn ? 'drawn' : '' }));
-    }
-    const melds = el('div', 'melds');
-    for (const m of v.melds[seat]) melds.append(meldEl(m, seat));
-    line.append(hidden, melds);
-    sec.append(line, pondEl(v, seat));
-    return;
-  }
-
-  // ----- 내 자리 -----
-  sec.append(pondEl(v, seat));
-  const line = el('div', 'hand-line');
-  const hand = el('div', 'row my-hand');
+/** 내 손패와 행동 버튼 */
+function renderMe(v) {
+  const seat = state.seat;
   const legal = state.ask?.legal ?? [];
+  $('#actions').replaceWith(actionsEl(v, legal));
+
+  const line = $('#hand');
+  line.replaceChildren();
+  const hand = el('div', 'my-hand');
   const discards = legal.filter((a) => a.type === 'discard');
   const riichiTiles = new Set(discards.filter((a) => a.riichi).map((a) => a.tile));
   const normalTiles = new Set(discards.filter((a) => !a.riichi).map((a) => a.tile));
+  const ok = state.riichiMode ? riichiTiles : normalTiles;
+  if (!ok.has(state.selected)) state.selected = null;
 
   const tiles = [...v.hand.concealed].sort((a, b) => a - b);
   const drawn = v.drawnTile;
   const ordered = drawn !== null ? [...tiles.filter((t) => t !== drawn), drawn] : tiles;
   for (const t of ordered) {
-    const canClick = state.riichiMode ? riichiTiles.has(t) : normalTiles.has(t);
+    const canClick = ok.has(t);
     const cls = [t === drawn ? 'drawn' : '', canClick ? 'clickable' : discards.length ? 'dim' : ''];
     if (state.riichiMode && riichiTiles.has(t)) cls.push('riichi-ok');
+    if (t === state.selected) cls.push('selected');
     const tile = tileEl(t, { cls: cls.join(' '), title: t === drawn ? '쯔모' : '' });
     if (canClick) {
-      tile.addEventListener('click', () => act({ type: 'discard', tile: t, ...(state.riichiMode ? { riichi: true } : {}) }));
-      tile.addEventListener('mouseenter', () => showHint(kindOf(t)));
+      tile.addEventListener('click', () => {
+        // 터치: 첫 탭은 고르기(힌트), 같은 패를 한 번 더 탭하면 버리기
+        if (TOUCH && state.selected !== t) {
+          state.selected = t;
+          showHint(kindOf(t));
+          render();
+          return;
+        }
+        act({ type: 'discard', tile: t, ...(state.riichiMode ? { riichi: true } : {}) });
+      });
+      if (!TOUCH) tile.addEventListener('mouseenter', () => showHint(kindOf(t)));
     }
     hand.append(tile);
   }
   const melds = el('div', 'melds');
   for (const m of v.hand.melds) melds.append(meldEl(m, seat));
   line.append(hand, melds);
-  sec.append(line, actionsEl(v, legal));
+  $('#me').classList.toggle('my-turn', discards.length > 0);
 }
 
 function actionsEl(v, legal) {
@@ -248,7 +270,7 @@ function actionsEl(v, legal) {
   if (ph.kind === 'response') {
     const what = ph.reason === 'discard' ? '타패' : ph.reason === 'kakan' ? '가깡' : '안깡';
     const p = el('span', 'prompt');
-    p.append(`${state.names[ph.from]}의 ${what}`, tileEl(ph.tile, { small: true }), '→');
+    p.append(`${state.names[ph.from]}의 ${what}`, tileEl(ph.tile, { small: true }));
     bar.append(p);
   }
   for (const a of legal) {
@@ -261,14 +283,15 @@ function actionsEl(v, legal) {
       case 'minkan': btn('깡', 'call', a); break;
       case 'ankan': btn(['안깡', kindChip(a.kind)], 'call', a); break;
       case 'kakan': btn(['가깡', tileEl(a.tile, { small: true })], 'call', a); break;
-      case 'kyuushu': btn('구종구패 (유국)', 'call', a); break;
-      case 'pass': btn('넘기기', '', a); break;
+      case 'kyuushu': btn('구종구패', 'call', a); break;
+      case 'pass': btn('넘기기', 'pass', a); break;
     }
   }
   if (legal.some((a) => a.type === 'discard' && a.riichi)) {
     const b = el('button', 'riichi' + (state.riichiMode ? ' on' : ''), state.riichiMode ? '리치 취소' : '리치');
     b.addEventListener('click', () => {
       state.riichiMode = !state.riichiMode;
+      state.selected = null;
       render();
     });
     bar.append(b);
@@ -276,38 +299,27 @@ function actionsEl(v, legal) {
   return bar;
 }
 
+/** 판 가운데: 국, 본장/공탁, 도라, 남은 패. 지금 차례인 쪽 변이 빛난다 */
 function renderCenter(v) {
   const c = $('#center');
   c.replaceChildren();
-  const h = el('h2', '', `${WIND[v.roundWind - 27]}${v.roundNumber}국`);
-  h.append(el('span', 'muted mono', `${v.honba}본장`));
-
-  const kv = el('dl', 'kv');
-  const row = (k, ...vals) => {
-    const dd = el('dd');
-    dd.append(...vals);
-    kv.append(el('dt', '', k), dd);
-  };
-  const dora = el('div', 'dora');
-  for (let i = 0; i < 5; i++) dora.append(tileEl(v.doraIndicators[i] ?? null, { small: true, back: i >= v.doraIndicators.length }));
-
   const ph = v.phase;
-  const phase = el('span', 'phase');
-  if (ph.kind === 'turn') {
-    phase.style.setProperty('--c', seatColor(ph.seat));
-    phase.append('TURN ', el('b', '', `S${ph.seat} ${state.names[ph.seat]}`));
-  } else if (ph.kind === 'response') {
-    phase.append(`RESPONSE ← S${ph.from} (${ph.reason})`);
-  } else {
-    phase.append(ph.kind.toUpperCase());
+  if (ph.kind === 'turn') c.dataset.turn = String(relOf(ph.seat));
+  else delete c.dataset.turn;
+
+  const round = el('div', 'round', `${WIND[v.roundWind - 27]}${v.roundNumber}국`);
+  const sub = el('div', 'sub mono');
+  sub.append(el('span', '', `${v.honba}본장`), el('span', 'sticks', `공탁 ${v.riichiSticks}`));
+  const dora = el('div', 'dora');
+  for (let i = 0; i < 5; i++) dora.append(tileEl(v.doraIndicators[i] ?? null, { back: i >= v.doraIndicators.length }));
+  const left = el('div', 'left mono');
+  left.append(el('span', 'muted', '남은 패 '), el('b', '', String(v.tilesLeft)));
+  c.append(round, sub, dora, left);
+  // 판 변마다 그 자리의 바람
+  for (let rel = 0; rel < 4; rel++) {
+    const seat = (state.seat + rel) % 4;
+    c.append(el('span', `edge-wind e${rel}${seat === v.dealer ? ' dealer' : ''}`, HONOR[(seat - v.dealer + 4) % 4]));
   }
-  const turns = v.discards.reduce((n, p) => n + p.length, 0);
-  row('단계', phase);
-  row('남은 패', String(v.tilesLeft));
-  row('타패 수', String(turns));
-  row('공탁', String(v.riichiSticks));
-  row('도라 표시', dora);
-  c.append(h, kv);
 }
 
 /** 차례가 언제 시작됐는지 기록 (생각 막대용) */
@@ -366,8 +378,10 @@ function showHint(kind) {
   const box = $('#hint');
   const hints = state.ask?.hints ?? [];
   const h = hints.find((x) => x.kind === kind);
+  const compact = $('#handHint');
   if (!h) {
     box.replaceChildren(el('span', 'muted', '내 차례가 되면 표시'));
+    compact.replaceChildren();
     return;
   }
   const best = hints[0];
@@ -386,6 +400,8 @@ function showHint(kind) {
     row.append(chip);
   }
   box.replaceChildren(line, row);
+  // 손패 위 한 줄 요약 (폰에서 옆 패널을 안 열어도 보이게)
+  compact.replaceChildren(tileEl(kind * 4 + 1, { small: true }), el('span', '', `→ ${sh} · 유효패 ${h.ukeireCount}장${isBest ? ' · 최선' : ''}`));
 }
 
 // ---------- 로그 ----------
@@ -456,6 +472,15 @@ function showStart() {
   const frag = $('#startTpl').content.cloneNode(true);
   const saved = JSON.parse(localStorage.getItem(LEVELS_KEY) ?? '[]');
   const lvBox = frag.querySelector('.bot-levels');
+  const nameInput = frag.querySelector('input[name=name]');
+  nameInput.value = localStorage.getItem(NAME_KEY) ?? '';
+  const humansSel = frag.querySelector('select[name=humans]');
+  // 사람이 늘면 봇 자리가 줄어든다 (앞에서부터 남김)
+  const syncBots = () => {
+    const n = 4 - Number(humansSel.value);
+    lvBox.querySelectorAll('label').forEach((l, i) => (l.hidden = i >= n));
+  };
+  humansSel.addEventListener('change', syncBots);
   BOT_NAMES.forEach((name, i) => {
     const l = el('label', '', name);
     const sel = el('select');
@@ -465,6 +490,7 @@ function showStart() {
     l.append(sel);
     lvBox.append(l);
   });
+  syncBots();
   const box = frag.querySelector('.rules');
   const r = state.defaultRules;
   if (r) {
@@ -497,12 +523,114 @@ function showStart() {
       const v = box.type === 'checkbox' ? box.checked : Number(box.value);
       if (state.defaultRules && v !== state.defaultRules[k]) rules[k] = v;
     }
-    const bots = [...document.querySelectorAll('#modal select[data-bot]')].map((s) => s.value);
-    localStorage.setItem(LEVELS_KEY, JSON.stringify(bots));
-    send({ type: 'new', protocolVersion: PROTOCOL_VERSION, length, bots, ...(seed ? { seed } : {}), ...(Object.keys(rules).length ? { rules } : {}) });
+    const allBots = [...document.querySelectorAll('#modal select[data-bot]')].map((s) => s.value);
+    localStorage.setItem(LEVELS_KEY, JSON.stringify(allBots));
+    const humans = Number($('#modal select[name=humans]').value);
+    const bots = allBots.slice(0, 4 - humans);
+    const name = $('#modal input[name=name]').value.trim();
+    localStorage.setItem(NAME_KEY, name);
+    send({
+      type: 'new', protocolVersion: PROTOCOL_VERSION, length, humans, bots,
+      ...(name ? { name } : {}), ...(seed ? { seed } : {}), ...(Object.keys(rules).length ? { rules } : {}),
+    });
     closeModal();
   });
 }
+
+/** ?join= 주소로 들어왔을 때: 이름을 받고 방에 참가 */
+function showJoin() {
+  const frag = $('#joinTpl').content.cloneNode(true);
+  frag.querySelector('input[name=name]').value = localStorage.getItem(NAME_KEY) ?? '';
+  openModal([...frag.childNodes]);
+  $('#modal input[name=name]').focus();
+  $('#modal [data-act=join]').addEventListener('click', () => {
+    const name = $('#modal input[name=name]').value.trim();
+    localStorage.setItem(NAME_KEY, name);
+    send({ type: 'join', protocolVersion: PROTOCOL_VERSION, sessionId: state.joinId, ...(name ? { name } : {}) });
+    closeModal();
+  });
+  $('#modal [data-act=cancel]').addEventListener('click', () => {
+    clearJoin();
+    if (state.sessionId) send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: state.sessionId, ...(state.token ? { token: state.token } : {}) });
+    else showStart();
+  });
+}
+
+function clearJoin() {
+  state.joinId = null;
+  if (location.search) history.replaceState(null, '', location.pathname);
+}
+
+// ---------- 자리 (같이 치기) ----------
+
+const isHost = () => state.seat === state.hostSeat;
+
+function renderLobby(msg) {
+  // 손님이 들어오면 이름이 바뀐다
+  state.names = msg.seats.map((s) => s.name);
+  if (state.view) render();
+  const multi = state.humanSeats.length > 1;
+  $('#lobbyPanel').hidden = !multi;
+  if (!multi) return;
+  const list = $('#lobbySeats');
+  list.replaceChildren();
+  for (const s of msg.seats) {
+    const li = el('li', s.kind === 'human' && !s.joined ? 'empty' : s.kind === 'human' && !s.connected ? 'away' : '');
+    li.append(el('span', 'muted mono', `S${s.seat} `));
+    if (s.kind === 'human' && !s.joined) li.append('빈 자리');
+    else li.append(seatName(s.seat));
+    if (s.seat === state.seat) li.append(el('span', 'badge', '나'));
+    if (s.seat === state.hostSeat) li.append(el('span', 'badge', '방장'));
+    if (s.kind === 'bot') li.append(el('span', `badge level ${s.level}`, LEVEL_NAMES[s.level]));
+    if (s.kind === 'human' && s.joined && !s.connected) li.append(el('span', 'badge', '연결 끊김'));
+    if (msg.waitingNext.includes(s.seat)) li.append(el('span', 'badge', '결과 보는 중'));
+    list.append(li);
+  }
+  const empty = msg.seats.filter((s) => !s.joined).length;
+  $('#lobbyState').textContent = !msg.started ? `· ${empty}자리 기다리는 중` : '';
+  $('#invite').hidden = msg.started;
+  // 대기실: 판 가운데에 안내, 폰이면 초대 주소가 보이게 서랍을 연다. 시작하면 닫는다
+  if (!msg.started) {
+    const c = $('#center');
+    c.replaceChildren(el('div', 'round', '대기실'), el('div', 'sub', `${empty}자리 기다리는 중`), el('div', 'muted small', narrow() ? '☰ 메뉴의 초대 주소를 보내 주세요' : '오른쪽 초대 주소를 보내 주세요'));
+    if (narrow() && !state.lobbyShown) setDrawer(true);
+    state.lobbyShown = true;
+  } else if (state.lobbyShown) {
+    state.lobbyShown = false;
+    setDrawer(false);
+  }
+  $('#inviteUrl').value = `${location.origin}${location.pathname}?join=${state.sessionId}`;
+  $('#inviteWarn').hidden = !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  // 다른 사람이 다 누르면 국 결과 창을 닫는다
+  if (state.roundEndOpen && msg.waitingNext.length === 0) {
+    state.roundEndOpen = false;
+    closeModal();
+  }
+  const wait = $('#modal .wait-next');
+  if (wait) {
+    const names = msg.waitingNext.filter((s) => s !== state.seat).map((s) => state.names[s]);
+    wait.textContent = names.length ? `${names.join(', ')} 기다리는 중…` : '';
+  }
+}
+
+// 좁은 화면: 옆 패널은 서랍
+const setDrawer = (open) => document.body.classList.toggle('drawer-open', open);
+$('#menuBtn').addEventListener('click', () => setDrawer(!document.body.classList.contains('drawer-open')));
+$('#closeSide').addEventListener('click', () => setDrawer(false));
+$('#shade').addEventListener('click', () => setDrawer(false));
+
+$('#copyInvite').addEventListener('click', async () => {
+  const input = $('#inviteUrl');
+  try {
+    await navigator.clipboard.writeText(input.value);
+  } catch {
+    // http(LAN) 에선 clipboard API 가 막힐 수 있어서 선택만 해 둔다
+    input.select();
+    document.execCommand?.('copy');
+  }
+  $('#copyInvite').textContent = '복사됨';
+  setTimeout(() => ($('#copyInvite').textContent = '복사'), 1500);
+});
 
 function seatName(seat) {
   const s = el('span', 'who', state.names[seat]);
@@ -560,11 +688,19 @@ function showRoundEnd(info) {
   }
   nodes.push(table);
   const next = el('button', 'btn primary', info.matchEnded ? '최종 결과 보기' : '다음 국');
+  const wait = el('p', 'muted wait-next');
   next.addEventListener('click', () => {
     send({ type: 'next' });
-    closeModal();
+    if (state.humanSeats.length === 1) {
+      closeModal();
+      return;
+    }
+    // 같이 칠 땐 모두 누를 때까지 창을 열어 둔다 (lobby 가 닫아 줌)
+    next.disabled = true;
+    state.roundEndOpen = true;
+    if (!wait.textContent) wait.textContent = '다른 사람 기다리는 중…';
   });
-  nodes.push(next);
+  nodes.push(next, wait);
   openModal(nodes);
 }
 
@@ -743,6 +879,7 @@ function act(action) {
   if (!state.ask) return;
   state.ask = null;
   state.riichiMode = false;
+  state.selected = null;
   showHint(null);
   send({ type: 'action', action });
   render();
@@ -761,6 +898,8 @@ function onMessage(msg) {
       if (msg.protocolVersion !== PROTOCOL_VERSION) {
         $('#status').textContent = `서버 프로토콜 v${msg.protocolVersion} ≠ 화면 v${PROTOCOL_VERSION} · 새로고침 필요`;
         $('#status').className = 'status bad';
+      } else if (state.joinId && !state.replay) {
+        showJoin();
       } else if (!state.sessionId && !state.replay) {
         showStart();
       }
@@ -783,18 +922,31 @@ function onMessage(msg) {
       document.body.classList.remove('replaying');
       state.sessionId = msg.id;
       state.seat = msg.seat;
+      state.token = msg.token;
+      state.hostSeat = msg.hostSeat;
+      state.humanSeats = msg.humanSeats;
+      state.roundEndOpen = false;
+      localStorage.setItem(TOKEN_KEY, msg.token);
+      clearJoin();
       state.names = msg.names;
       state.levels = msg.levels;
       state.ask = null;
       $('#showReasons').checked = msg.showBotReasons;
       localStorage.setItem('mahjong.session', msg.id);
       $('#log').replaceChildren();
-      // 저장해 둔 생각 시간이 있으면 서버에 맞춰 달라고 하고, 없으면 서버 값을 따른다
+      // 설정은 방장만. 저장해 둔 생각 시간이 있으면 서버에 맞춰 달라고 하고, 없으면 서버 값을 따른다
       const saved = localStorage.getItem(DELAY_KEY);
-      if (saved !== null && Number(saved) !== msg.botDelayMs) setDelay(Number(saved));
+      if (isHost() && saved !== null && Number(saved) !== msg.botDelayMs) setDelay(Number(saved));
       else showDelay(msg.botDelayMs);
+      for (const c of document.querySelectorAll('#configPanel input, #configPanel button')) c.disabled = !isHost();
+      $('#showReasons').disabled = !isHost() || msg.humanSeats.length > 1;
+      $('#configNote').textContent = isHost() ? '' : '· 방장만 바꿀 수 있음';
+      $('#lobbyPanel').hidden = msg.humanSeats.length === 1;
       break;
     }
+    case 'lobby':
+      renderLobby(msg);
+      break;
     case 'view':
       trackTurn(msg.view);
       if (state.pendingDiscard !== null) {
@@ -826,7 +978,21 @@ function onMessage(msg) {
     case 'error':
       if (msg.message === 'no-session') {
         localStorage.removeItem('mahjong.session');
+        localStorage.removeItem(TOKEN_KEY);
+        state.sessionId = null;
+        state.token = null;
         showStart();
+      } else if (msg.message.startsWith('join-failed')) {
+        clearJoin();
+        alert(`방에 못 들어갔어요: ${msg.message.slice('join-failed: '.length)}`);
+        if (state.sessionId) send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: state.sessionId, ...(state.token ? { token: state.token } : {}) });
+        else showStart();
+      } else if (msg.message.startsWith('replaced')) {
+        // 같은 자리에 다른 화면이 붙음: 이 화면은 더 이상 안 쓰임. 재연결로 자리를 뺏어오지 않게 끊는다
+        $('#status').textContent = '다른 화면에서 이 자리에 접속함';
+        $('#status').className = 'status bad';
+        state.replaced = true;
+        state.ws?.close();
       } else {
         addLog(`⚠ ${msg.message}`);
       }
@@ -844,11 +1010,14 @@ function connect() {
       // 서버는 리플레이 상태를 연결마다 들고 있으니 다시 연다
       state.replayResume = { round: state.replay.round, step: state.replay.step, seat: state.replay.seat };
       send({ type: 'replay', kifu: state.replay.kifu });
-    } else if (state.sessionId) send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: state.sessionId });
-    // 세션이 없으면 welcome(기본 룰)을 받은 뒤 새 대국 화면을 연다
+    } else if (state.sessionId && !state.joinId) {
+      send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: state.sessionId, ...(state.token ? { token: state.token } : {}) });
+    }
+    // 세션이 없으면 welcome(기본 룰)을 받은 뒤 새 대국 화면(또는 참가 화면)을 연다
   });
   ws.addEventListener('message', (ev) => onMessage(JSON.parse(ev.data)));
   ws.addEventListener('close', () => {
+    if (state.replaced) return;
     $('#status').textContent = '연결 끊김 · 재연결 중';
     $('#status').className = 'status bad';
     setTimeout(connect, 1000);
