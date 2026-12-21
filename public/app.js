@@ -87,7 +87,39 @@ function kindLabel(k) {
 
 /** 터치 화면이면 패를 한 번 탭해서 고르고, 한 번 더 탭해서 버린다 */
 const TOUCH = matchMedia('(hover: none)').matches;
-const narrow = () => matchMedia('(max-width: 760px)').matches;
+
+// ---------- 화면 모양 ----------
+// 폰은 항상 가로로 그린다. 세로로 들고 있으면 body 를 90도 돌려서 (아이폰은 방향 잠금을 못 하니까).
+// 클래스: phone (폰) · rot (폰을 세로로 듦) · narrow (좁은 브라우저 창) · drawer (옆 패널이 서랍)
+const PHONE = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 540;
+function fitScreen() {
+  const r = document.documentElement;
+  const w = innerWidth;
+  const h = innerHeight;
+  const rot = PHONE && h > w;
+  r.classList.toggle('phone', PHONE);
+  r.classList.toggle('rot', rot);
+  r.classList.toggle('narrow', !PHONE && w <= 760);
+  r.classList.toggle('drawer', PHONE || w <= 760);
+  r.classList.toggle('can-full', PHONE && !!r.requestFullscreen && !document.fullscreenElement);
+  if (PHONE) {
+    r.style.setProperty('--W', `${rot ? h : w}px`);
+    r.style.setProperty('--H', `${rot ? w : h}px`);
+  }
+}
+fitScreen();
+addEventListener('resize', fitScreen);
+document.addEventListener('fullscreenchange', fitScreen);
+// 안드로이드 크롬: 전체 화면에서만 가로 잠금이 된다
+$('#fullBtn').addEventListener('click', async () => {
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    await screen.orientation?.lock?.('landscape');
+  } catch {
+    // 잠금이 안 되는 브라우저: 돌려 그리기로 충분
+  }
+});
+const narrow = () => document.documentElement.classList.contains('drawer');
 
 /** 패 하나. opts: { small, back, side, cls, title } */
 function tileEl(t, opts = {}) {
