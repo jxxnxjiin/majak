@@ -29,6 +29,8 @@ const MIME: Record<string, string> = {
 const IDLE_TTL_MS = 30 * 60 * 1000;
 /** 클라이언트 메시지는 전부 짧다. 이보다 크면 ws 가 연결을 끊는다 */
 const MAX_MESSAGE_BYTES = 16 * 1024;
+/** 받지 않고 쌓이기만 하는 연결은 이만큼 밀리면 끊는다 */
+const MAX_BUFFERED_BYTES = 1024 * 1024;
 
 export interface ServerOptions {
   port?: number;
@@ -86,7 +88,8 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   wss.on('connection', (ws: WebSocket) => {
     let session: GameSession | null = null;
     const send: Send = (msg) => {
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+      if (ws.bufferedAmount > MAX_BUFFERED_BYTES) ws.terminate();
+      else if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
     };
     const bind = (s: GameSession) => {
       if (session && session !== s) release(session, send);
@@ -97,6 +100,8 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     };
 
     const receive = (msg: ClientMsg) => {
+      // 다른 탭이 이어받은 판은 더 이상 이 연결의 것이 아니다
+      if (session && !session.heldBy(send)) session = null;
       if (msg.type === 'hello') {
         const s = msg.sessionId ? sessions.get(msg.sessionId) : undefined;
         if (s) bind(s);
@@ -108,6 +113,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
           // id 는 클라이언트에 보내므로 시드로 쓰면 패산이 새어 나간다
           seed: typeof msg.seed === 'string' && msg.seed ? msg.seed : randomUUID(),
           length: msg.length === 'east' ? 'east' : 'south',
+          skill: msg.skill === 'swap' ? 'swap' : 'peek',
           botDelayMs: opts.botDelayMs,
         });
         sessions.set(id, s);

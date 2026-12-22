@@ -6,7 +6,7 @@
  */
 import { isClosed, waits, type Hand } from './hand.ts';
 import { kindOf, isRed, type Kind, type TileId } from './tiles.ts';
-import { visibleCounts, type PlayerView, type WinFlags } from './round.ts';
+import type { PlayerView, WinFlags } from './round.ts';
 import { scoreHand, YAKU_NAMES, type LimitName, type ScoreResult } from './scoring/score.ts';
 import type { RuleConfig } from './rules.ts';
 
@@ -50,9 +50,18 @@ export const totalPoints = (s: ScoreResult, tsumo: boolean, isDealer: boolean): 
 export function analyzeTenpai(v: PlayerView, hand: Hand, rules: RuleConfig, discarding?: Kind): TenpaiInfo | null {
   const kinds = waits(hand);
   if (kinds.length === 0) return null;
-  const visible = visibleCounts(v);
+  // 방금 쯔모했거나 버리려는 패까지 포함해 내 눈에 보이는 모든 패
+  const seen = new Set([
+    ...v.hand.concealed, ...v.doraIndicators,
+    ...v.discards.flat().map((d) => d.tile), ...v.melds.flat().flatMap((m) => m.tiles),
+  ]);
+  const own = new Set([...hand.concealed, ...hand.melds.flatMap((m) => m.tiles)]);
   const isDealer = v.seat === v.dealer;
   const riichi = v.riichi[v.seat];
+  // 첫 순이고 아무도 안 울었으면 지금 거는 리치는 더블리치
+  const firstTurn = v.discards[v.seat].length === 0 && v.melds.every((m) => m.length === 0);
+  const riichiFlags = (double: boolean): Partial<WinFlags> => ({ riichi: !double, doubleRiichi: double });
+  const now = riichi ? riichiFlags(v.doubleRiichi) : {};
 
   const value = (tile: TileId, flags: Partial<WinFlags>): WinValue | null => {
     const s = scoreHand({
@@ -66,22 +75,20 @@ export function analyzeTenpai(v: PlayerView, hand: Hand, rules: RuleConfig, disc
   };
 
   const infos = kinds.map((kind): WaitInfo => {
-    const held = hand.concealed.filter((t) => kindOf(t) === kind);
-    // 화료패는 내 손에 없는 것 중 적도라가 아닌 걸로 가정
-    const free = [0, 1, 2, 3].map((c) => kind * 4 + c).filter((t) => !held.includes(t));
-    const tile = free.find((t) => !isRed(t)) ?? free[0];
-    // 방금 버리려는 패도 내 눈에 보이는 패
-    const seen = visible[kind] + held.length + (kind === discarding ? 1 : 0);
+    const copies = [0, 1, 2, 3].map((c) => kind * 4 + c);
+    const unseen = copies.filter((t) => !seen.has(t));
+    // 화료패는 아직 안 보인 것 중 적도라가 아닌 걸로 가정. 다 보였으면 내 것만 아니면 됨
+    const tile = unseen.find((t) => !isRed(t)) ?? unseen[0] ?? copies.find((t) => !own.has(t))!;
     return {
       kind,
-      remaining: Math.max(0, 4 - seen),
-      ron: value(tile, { riichi }),
-      tsumo: value(tile, { riichi, tsumo: true }),
-      riichiRon: !riichi && isClosed(hand) ? value(tile, { riichi: true }) : null,
+      remaining: unseen.length,
+      ron: value(tile, now),
+      tsumo: value(tile, { ...now, tsumo: true }),
+      riichiRon: !riichi && isClosed(hand) ? value(tile, riichiFlags(firstTurn)) : null,
     };
   });
   const passed = new Set(v.discards[v.seat].map((d) => kindOf(d.tile)));
-  // 버리는 순간 동순 후리텐은 풀리므로, 타패 후보를 볼 때는 내 강만 확인
-  const furiten = (discarding === undefined && v.furiten) || kinds.some((k) => k === discarding || passed.has(k));
+  // 버리는 순간 동순 후리텐은 풀리므로 타패 후보를 볼 때는 내 강만 확인. 리치 후리텐은 안 풀림
+  const furiten = ((discarding === undefined || riichi) && v.furiten) || kinds.some((k) => k === discarding || passed.has(k));
   return { waits: infos, furiten };
 }

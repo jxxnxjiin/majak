@@ -93,7 +93,7 @@ export function doraKind(indicator) {
   if (k < 27) return k - (k % 9) + ((k % 9) + 1) % 9;
   return k <= 30 ? 27 + ((k - 26) % 4) : 31 + ((k - 30) % 3);
 }
-const isRed = (id) => id === 16 || id === 52 || id === 88;
+export const isRed = (id) => id === 16 || id === 52 || id === 88;
 
 /** 패 테두리 색: 울거나 론할 수 있는 패 > 마우스로 고른 패와 같은 종류 > 방금 버린 패 > 도라 */
 function markOf(p, v, opts, dora) {

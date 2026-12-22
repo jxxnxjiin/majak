@@ -5,21 +5,22 @@
  * 그래서 브라우저 새로고침으로 연결이 끊겨도 판은 그대로 기다리고, 다시 붙으면 이어서 친다.
  */
 import { applyRoundResult, nextRoundConfig, ranking, startMatch, type MatchLength, type MatchState } from '../core/match.ts';
-import { sameAction, viewFor, visibleCounts, type Action, type GameEvent, type PlayerView, type RoundState } from '../core/round.ts';
-import { uraDoraIndicators } from '../core/wall.ts';
+import { actingSeats, isSkillTime, sameAction, viewFor, visibleCounts, type Action, type GameEvent, type PlayerView, type RoundState } from '../core/round.ts';
+import { tilesLeft, uraDoraIndicators } from '../core/wall.ts';
 import { discardOptions } from '../core/shanten.ts';
-import { countsFromTiles, kindOf } from '../core/tiles.ts';
+import { countsFromTiles, isRed, kindOf, type TileId } from '../core/tiles.ts';
 import { analyzeTenpai, totalPoints } from '../core/waitAnalysis.ts';
 import { createRng, type Rng } from '../core/rng.ts';
 import { DEFAULT_RULES } from '../core/rules.ts';
 import { YAKU_NAMES } from '../core/scoring/score.ts';
 import { handShanten, removeTile, type Seat } from '../core/hand.ts';
 import { playRound } from '../game/playRound.ts';
+import { beginPeek, calm, forgetGone, penaltyDeltas, startPeek, stopPeek, tickPeek, type PeekState } from '../game/peek.ts';
 import { nextTells, TELL_PROFILES } from '../game/tells.ts';
 import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
 import { SimpleBot } from '../players/simpleBot.ts';
 import type { Player } from '../players/types.ts';
-import type { ClientMsg, DiscardHint, RoundEndInfo, ServerMsg } from './protocol.ts';
+import type { ClientMsg, DiscardHint, RoundEndInfo, ServerMsg, Skill } from './protocol.ts';
 
 export type Send = (msg: ServerMsg) => void;
 
@@ -27,6 +28,9 @@ export class SessionClosedError extends Error {}
 
 /** 프론트에서 정할 수 있는 봇 생각 시간 상한 */
 export const MAX_BOT_DELAY_MS = 5000;
+
+/** 봇 시선과 훔쳐보기 시간이 흐르는 간격 */
+const PEEK_TICK_MS = 100;
 
 /** 룰 옵션을 고를 수 있게 되면(M7) 세션 설정으로 옮긴다 */
 const RULES = DEFAULT_RULES;
@@ -90,13 +94,18 @@ class Paced implements Player {
   }
 }
 
-function hintsFor(view: PlayerView, legal: Action[]): DiscardHint[] {
+export function hintsFor(view: PlayerView, legal: Action[]): DiscardHint[] {
   if (!legal.some((a) => a.type === 'discard')) return [];
   const opts = discardOptions(countsFromTiles(view.hand.concealed), view.hand.melds.length, visibleCounts(view));
   return opts.map((o) => {
-    const tile = view.hand.concealed.find((x) => kindOf(x) === o.kind)!;
-    const tenpai = o.shanten === 0 ? analyzeTenpai(view, removeTile(view.hand, tile), RULES, o.kind) : null;
-    return { kind: o.kind, shanten: o.shanten, ukeire: o.ukeire, ukeireCount: o.ukeireCount, tenpai };
+    const same = view.hand.concealed.filter((x) => kindOf(x) === o.kind);
+    const after = (tile?: TileId) =>
+      o.shanten === 0 && tile !== undefined ? analyzeTenpai(view, removeTile(view.hand, tile), RULES, o.kind) : null;
+    const red = same.find(isRed), plain = same.find((x) => !isRed(x));
+    return {
+      kind: o.kind, shanten: o.shanten, ukeire: o.ukeire, ukeireCount: o.ukeireCount,
+      tenpai: after(plain ?? red), tenpaiRed: after(red),
+    };
   });
 }
 
@@ -109,6 +118,8 @@ function currentTenpai(view: PlayerView) {
 export interface SessionOptions {
   seed: string;
   length?: MatchLength;
+  /** 사람 캐릭터의 필살기 (기본 훔쳐보기) */
+  skill?: Skill;
   /** 사람이 앉는 자리 (기본 0 = 동가) */
   humanSeat?: Seat;
   humanName?: string;
@@ -127,6 +138,11 @@ export class GameSession {
   private lastView: Extract<ServerMsg, { type: 'view' }> | null = null;
   private tells: Seat[] = [];
   private tellRng: Rng;
+  private peekRng: Rng;
+  private peek: PeekState;
+  /** 훔쳐보기가 가능한 동안의 좌석별 손패. 다른 필살기거나, 후반이거나, 국 사이면 null 이라 시선도 멈춘다 */
+  private liveHands: TileId[][] | null = null;
+  private peekTimer: NodeJS.Timeout;
   private lastRoundEnd: RoundEndInfo | null = null;
   private waitNext: (() => void) | null = null;
   private finalRanking: Extract<ServerMsg, { type: 'matchEnd' }>['ranking'] | null = null;
@@ -141,12 +157,18 @@ export class GameSession {
     this.opts = {
       seed: opts.seed,
       length: opts.length ?? 'south',
+      skill: opts.skill ?? 'peek',
       humanSeat: opts.humanSeat ?? 0,
       humanName: opts.humanName ?? '나',
       botDelayMs: opts.botDelayMs ?? 1000,
     };
     this.seat = this.opts.humanSeat;
     this.tellRng = createRng(`${opts.seed}:tells`);
+    this.peekRng = createRng(`${opts.seed}:peek`);
+    this.peek = startPeek(this.seat, this.peekRng);
+    this.peekTimer = setInterval(() => {
+      if (this.connected && this.liveHands) this.setPeek(tickPeek(this.peek, PEEK_TICK_MS, this.liveHands, this.peekRng));
+    }, PEEK_TICK_MS).unref();
     this.human = new RemotePlayer(this.opts.humanName, this);
     const botNames = ['냥봇', '멍봇', '삐봇'];
     let b = 0;
@@ -164,19 +186,29 @@ export class GameSession {
 
   // ---------- 연결 ----------
 
-  /** 클라이언트 연결. 지금 상태를 처음부터 다시 보내준다 */
+  /** 클라이언트 연결. 지금 상태를 처음부터 다시 보내준다. 한 번에 한 탭만: 먼저 붙어 있던 탭은 조작권을 잃는다 */
   attach(send: Send): void {
+    if (this.send !== send) this.send?.({ type: 'error', message: 'taken-over' });
+    this.peek = stopPeek(this.peek);
     this.send = send;
-    send({ type: 'session', id: this.id, seat: this.seat, names: this.names, botDelayMs: this.opts.botDelayMs });
+    send({ type: 'session', id: this.id, seat: this.seat, names: this.names, botDelayMs: this.opts.botDelayMs, skill: this.opts.skill });
     for (const text of this.logTail) send({ type: 'log', text });
     if (this.lastView) send(this.lastView);
+    this.sendGaze();
+    this.sendPeek();
     if (this.finalRanking) send({ type: 'matchEnd', ranking: this.finalRanking });
     else if (this.waitNext && this.lastRoundEnd) send({ type: 'roundEnd', info: this.lastRoundEnd });
     else this.sendAsk();
   }
 
   detach(send: Send): void {
-    if (this.send === send) this.send = null;
+    if (this.send !== send) return;
+    this.send = null;
+    this.peek = stopPeek(this.peek);
+  }
+
+  heldBy(send: Send): boolean {
+    return this.send === send;
   }
 
   get connected(): boolean {
@@ -186,9 +218,12 @@ export class GameSession {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    clearInterval(this.peekTimer);
     this.send = null;
     this.human.pending?.reject(new SessionClosedError());
     this.human.pending = null;
+    this.waitNext?.(); // 결과 화면에서 멈춰 있던 run() 도 끝나게
+    this.waitNext = null;
   }
 
   throwIfClosed(): void {
@@ -207,6 +242,10 @@ export class GameSession {
       const w = this.waitNext;
       this.waitNext = null;
       w?.();
+    } else if (msg.type === 'peek') {
+      if (this.liveHands) this.setPeek(beginPeek(this.peek, msg.seat));
+    } else if (msg.type === 'peekStop') {
+      this.setPeek(stopPeek(this.peek));
     } else if (msg.type === 'config') {
       const ms = Number(msg.botDelayMs);
       if (!Number.isFinite(ms)) {
@@ -222,6 +261,23 @@ export class GameSession {
   sendAsk(): void {
     const p = this.human.pending;
     if (p) this.emit({ type: 'ask', legal: p.legal, hints: p.hints });
+  }
+
+  /** 상태를 바꾸고, 화면에 보이는 부분이 달라졌을 때만 알린다 */
+  private setPeek(next: PeekState): void {
+    const prev = this.peek;
+    this.peek = next;
+    if (next.watchers.some((w, i) => w.gaze !== prev.watchers[i].gaze)) this.sendGaze();
+    if ((['target', 'peeksLeft', 'caughtBy', 'seen'] as const).some((k) => next[k] !== prev[k])) this.sendPeek();
+  }
+
+  private sendGaze(): void {
+    this.emit({ type: 'gaze', gaze: this.peek.watchers.map(({ seat, gaze }) => ({ seat, gaze })) });
+  }
+
+  private sendPeek(): void {
+    const { target, peeksLeft, caughtBy, seen } = this.peek;
+    this.emit({ type: 'peek', target, peeksLeft, caughtBy, seen: [...seen] });
   }
 
   private emit(msg: ServerMsg): void {
@@ -241,12 +297,20 @@ export class GameSession {
     let guard = 0;
     while (!match.ended) {
       if (++guard > 200) throw new Error('국이 너무 많음');
-      const cfg = nextRoundConfig(match);
+      const cfg = { ...nextRoundConfig(match), swapSeats: this.opts.skill === 'swap' ? [this.seat] : [] };
+      this.setPeek(startPeek(this.seat, this.peekRng));
       const rec = await playRound(cfg, this.players, {
         onState: (s) => {
           this.throwIfClosed();
+          const hands = s.hands.map((h) => [...h.concealed]);
+          const skillOpen = isSkillTime(tilesLeft(s.wall));
+          this.liveHands = this.opts.skill === 'peek' && skillOpen && s.phase.kind !== 'ended' ? hands : null;
+          if (!this.liveHands) this.setPeek(calm(this.peek));
+          this.setPeek(forgetGone(this.peek, hands));
+          // 봇만 고민하는 순간을 보내면 "누군가 울 수 있는 패"라는 숨은 정보가 샌다
+          if (s.phase.kind === 'response' && !actingSeats(s).includes(this.seat)) return;
           const view = viewFor(s, this.seat);
-          this.lastView = { type: 'view', view, tenpai: currentTenpai(view), tells: this.tells };
+          this.lastView = { type: 'view', view, tenpai: currentTenpai(view), tells: this.tells, skillOpen, swapped: s.swapped.includes(this.seat) };
           this.emit(this.lastView);
         },
         onEvent: (e, s) => {
@@ -255,9 +319,12 @@ export class GameSession {
           if (line) this.log(line);
         },
       });
+      this.setPeek(stopPeek(this.peek));
       const before = match;
-      match = applyRoundResult(match, rec.final);
-      this.lastRoundEnd = roundEndInfo(before, match, rec.final, this.names);
+      // ponytail: 벌점은 국의 액션 로그 밖이다. 패보/리플레이(M6)를 만들 때 함께 기록해야 점수가 재현된다
+      const penalty = penaltyDeltas(this.peek, this.seat);
+      match = applyRoundResult({ ...match, scores: match.scores.map((x, i) => x + penalty[i]) }, rec.final);
+      this.lastRoundEnd = { ...roundEndInfo(before, match, rec.final, this.names), caughtBy: this.peek.caughtBy };
       // 다음 국 버튼을 누를 때까지 기다림
       await new Promise<void>((resolve) => {
         this.waitNext = resolve;
@@ -309,7 +376,7 @@ export class GameSession {
 
 function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, names: string[]): RoundEndInfo {
   if (s.phase.kind !== 'ended') throw new Error('끝나지 않은 국');
-  const { result, settlement } = s.phase;
+  const { result } = s.phase;
   const title = `${WIND[Math.floor(before.roundIndex / 4)]}${(before.roundIndex % 4) + 1}국 ${before.honba}본장`;
   const ura = uraDoraIndicators(s.wall);
   const info: RoundEndInfo = {
@@ -317,7 +384,9 @@ function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, name
     wins: [],
     draw: null,
     tenpaiHands: [],
-    deltas: [...settlement.deltas],
+    // 실제 점수 차이: 벌점과 종국 때 받는 남은 공탁까지 들어간다
+    deltas: after.scores.map((x, i) => x - before.scores[i]),
+    caughtBy: null,
     scoresAfter: [...after.scores],
     matchEnded: after.ended,
   };

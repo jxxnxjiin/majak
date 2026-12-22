@@ -6,10 +6,16 @@ import * as THREE from 'three';
 import { layoutTable, relOf } from './layout.js';
 import { createTableView } from './tableView.js';
 import { createRiichiSticks, createRoom } from './room.js';
-import { createCharacter } from './characters.js';
+import { createCharacter, EYE } from './characters.js';
 import { connect } from './connection.js';
 import { clack, unlockAudio } from './sound.js';
 import * as hud from './hud.js';
+
+// 패 그림을 그리기 전에 글꼴을 받아 둔다. 늦으면 있는 글꼴로 그린다
+await Promise.race([
+  document.fonts.load('900 40px "Noto Serif KR"', '一二三四五六七八九萬東南西北白發中').catch(() => {}),
+  new Promise((r) => setTimeout(r, 2500)),
+]);
 
 // ---------- 화면 ----------
 
@@ -23,10 +29,10 @@ canvas.setAttribute('aria-label', '3D 마작 탁자');
 document.body.prepend(canvas);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 60);
+const FOV = 60, PEEK_FOV = 30; // 훔쳐보는 동안은 시야가 좁아져 다른 봇이 안 보인다
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 60);
 camera.rotation.order = 'YXZ';
 const HOME = { yaw: 0, pitch: -0.47 };
-const EYE = new THREE.Vector3(0, 3.5, 6.1);
 const look = { ...HOME };      // 바라보려는 방향
 const lookNow = { ...HOME };   // 실제 방향 (부드럽게 따라감)
 
@@ -49,24 +55,31 @@ export const table = createTableView(scene, {
 
 // ---------- 상태 ----------
 
-const NO_ASK = { ask: null, riichiMode: false, selected: null };
-export let state = { ...NO_ASK, view: null, tenpai: null, last: null, names: [], revealed: {} };
+// swap: null 안 쓰는 중 / 'pick' 내줄 패를 고르는 중 / 패 번호 = 바꿀 상대를 고르는 중
+const NO_ASK = { ask: null, riichiMode: false, selected: null, swap: null };
+export let state = { ...NO_ASK, view: null, tenpai: null, last: null, names: [], revealed: {}, peek: null };
 const update = (patch, opts) => { state = { ...state, ...patch }; render(opts); };
 
-/** 지금 버릴 수 있는 행동들 (리치 모드면 리치 선언만) */
-const discards = () => (state.ask?.legal ?? []).filter((a) => a.type === 'discard' && !!a.riichi === state.riichiMode);
+/** 지금 패를 눌러서 할 수 있는 행동들: 타패 (리치 모드면 리치 선언만), 바꿔치기 중이면 내줄 패 */
+const tileActions = () => (state.ask?.legal ?? []).filter((a) =>
+  state.swap !== null ? state.swap === 'pick' && a.type === 'swap' : a.type === 'discard' && !!a.riichi === state.riichiMode);
 
 function render(opts) {
   const { view, ask, riichiMode, selected, names, revealed, tenpai, last } = state;
   if (!view) return;
-  const riichiTiles = new Set(riichiMode ? discards().map((a) => a.tile) : []);
-  const lift = (id) => (id !== null && id === selected ? 0.18 : riichiTiles.has(id) ? 0.09 : 0);
+  const riichiTiles = new Set(riichiMode || state.swap === 'pick' ? tileActions().map((a) => a.tile) : []);
+  const lift = (id) => (id !== null && (id === selected || id === state.swap) ? 0.18 : riichiTiles.has(id) ? 0.09 : 0);
   const callable = ask && view.phase.kind === 'response' ? view.phase.tile : null;
   const same = selected === null ? undefined : selected >> 2;
   table.sync(layoutTable(view, { revealed, lift, callable, last, same }), opts);
   setRiichiSticks([0, 1, 2, 3].map((rel) => view.riichi[(view.seat + rel) % 4]));
-  hud.showInfo(view, names, tenpai);
-  hud.showActions(ask, view, names, { act, riichiMode, toggleRiichi: () => update({ riichiMode: !riichiMode, selected: null }) });
+  hud.showInfo(view, names, tenpai, state.peek);
+  hud.showActions(ask, view, names, {
+    act, riichiMode, swap: state.swap,
+    toggleRiichi: () => update({ riichiMode: !riichiMode, swap: null, selected: null }),
+    toggleSwap: () => update({ swap: state.swap === null ? 'pick' : null, riichiMode: false, selected: null }),
+  });
+  hud.showSkill({ skill: state.skill, open: state.skillOpen, peek: state.peek, swapped: state.swapped });
   hud.showHelper({ ask, selected, tenpai, riichiMode });
 }
 
@@ -79,8 +92,9 @@ function act(action) {
 
 const select = (id) => { if (id !== state.selected) update({ selected: id }); };
 function discardSelected() {
-  const a = discards().find((x) => x.tile === state.selected);
-  if (a) act(a);
+  const a = tileActions().find((x) => x.tile === state.selected);
+  if (a?.type === 'swap') update({ swap: a.tile, selected: null });
+  else if (a) act(a);
 }
 
 // ---------- 서버 메시지 ----------
@@ -107,13 +121,30 @@ function lastDiscard(prev, next) {
   return seat === undefined ? state.last : next.discards[seat].at(-1).tile;
 }
 
-function onView({ view, tenpai, tells }) {
+/** 바꿔치기로 새로 들어온 패 */
+function swappedIn(prev, next) {
+  return next.hand.concealed.find((t) => !prev.hand.concealed.includes(t)) ?? null;
+}
+
+function onView({ view, tenpai, tells, skillOpen, swapped }) {
   bots.forEach((b) => { b.tell = tells.some((s) => relOf(s, view.seat) === b.seat); });
   const continues = sameRound(state.view, view);
-  const text = continues ? announce(state.view, view) : null;
+  const got = continues && swapped && !state.swapped ? swappedIn(state.view, view) : null;
+  const text = !continues ? null : got !== null ? `바꿔치기! ${hud.kindName(got >> 2)}` : announce(state.view, view);
   const last = continues ? lastDiscard(state.view, view) : null;
-  update({ view, tenpai, last, revealed: {}, ...NO_ASK }, { snap: !continues });
+  update({ view, tenpai, last, skillOpen, swapped, revealed: {}, ...NO_ASK }, { snap: !continues });
   if (text) hud.shout(text);
+}
+
+function onPeek(peek) {
+  const prev = state.peek;
+  update({ peek });
+  if (!prev) return;
+  if (peek.caughtBy !== null && prev.caughtBy === null) hud.shout(`${state.names[peek.caughtBy]}에게 들켰다! 벌점 1000`);
+  else if (peek.seen.length > prev.seen.length) {
+    const { seat, tile } = peek.seen.at(-1);
+    hud.shout(`${state.names[seat]}의 패: ${hud.kindName(tile >> 2)}`);
+  }
 }
 
 const checked = (id) => document.getElementById(id).checked;
@@ -132,18 +163,19 @@ function onAsk(ask) {
 
 let resultTimer;
 function onRoundEnd(info) {
+  cancelInput();
   const open = [...info.wins.map((w) => [w.winner, w.hand]), ...info.tenpaiHands.map((t) => [t.seat, t.hand])];
   update({ ...NO_ASK, tenpai: null, revealed: Object.fromEntries(open) });
   // 손패가 펼쳐지는 걸 잠깐 보여준 뒤 결과창
-  resultTimer = setTimeout(() => hud.showRoundEnd(info, state.names, state.view.doraIndicators, () => send({ type: 'next' })), 1600);
+  resultTimer = setTimeout(() => hud.showRoundEnd(info, state.names, state.view.doraIndicators, () => { clearTimeout(resultTimer); send({ type: 'next' }); }), 1600);
 }
 
-const newGame = (length) => {
+const newGame = (length, skill) => {
   clearTimeout(resultTimer);
   state = { ...state, ...NO_ASK, view: null, revealed: {} };
   // 주소 뒤에 ?seed=abc 를 붙이면 같은 패산으로 다시 칠 수 있다
   const seed = new URLSearchParams(location.search).get('seed');
-  send({ type: 'new', length, ...(seed ? { seed } : {}) });
+  send({ type: 'new', length, skill, ...(seed ? { seed } : {}) });
 };
 
 const send = connect({
@@ -153,17 +185,23 @@ const send = connect({
     switch (msg.type) {
       case 'session':
         clearTimeout(resultTimer);
-        state = { ...state, ...NO_ASK, view: null, names: msg.names };
+        cancelInput();
+        hud.closeDialog(); // 다시 접속했을 때 남아 있던 지난 국 결과창
+        state = { ...state, ...NO_ASK, view: null, peek: null, swapped: false, skill: msg.skill, seat: msg.seat, names: msg.names };
         break;
       case 'view': onView(msg); break;
+      case 'gaze': bots.forEach((b) => { b.gaze = msg.gaze.find((g) => relOf(g.seat, state.seat) === b.seat).gaze; }); break;
+      case 'peek': onPeek(msg); break;
       case 'ask': onAsk({ legal: msg.legal, hints: msg.hints }); break;
       case 'roundEnd': onRoundEnd(msg.info); break;
       case 'matchEnd': hud.showMatchEnd(msg.ranking, () => hud.showStart(newGame, false)); break;
-      case 'error': console.error(msg.message); hud.shout(msg.message); break;
+      case 'error':
+        if (msg.message === 'taken-over') { cancelInput(); hud.showTakenOver(() => location.reload()); break; }
+        console.error(msg.message); hud.shout(msg.message); break;
     }
   },
 });
-document.getElementById('newGame').addEventListener('click', () => hud.showStart(newGame, true));
+document.getElementById('newGame').addEventListener('click', () => { cancelInput(); hud.showStart(newGame, true); });
 
 // ---------- 입력 ----------
 
@@ -177,7 +215,7 @@ function hit(e, objects) {
 
 /** 마우스 아래의, 지금 버릴 수 있는 내 패 */
 function tileAt(e) {
-  const legal = new Set(discards().map((a) => a.tile));
+  const legal = new Set(tileActions().map((a) => a.tile));
   if (!legal.size) return null;
   const hand = table.myHand();
   const id = hand[hit(e, hand.map((t) => t.mesh))]?.spot.id;
@@ -199,17 +237,51 @@ function observe(bot) {
   hud.shout(`${state.names[seat]}: ${riichi ? '리치를 걸고 이쪽을 노려본다' : bot.tell ? bot.hint : '별다른 낌새가 없다'}`);
 }
 
-let drag = null;
+// 상대를 꾹 누르고 있으면(또는 숫자 키 1 2 3) 훔쳐본다. 성공/들킴 판정은 서버가 한다.
+// 입력은 한 번에 하나만: 누르고 있는 포인터(press)나 키(peekKey)가 있으면 다른 입력은 무시한다.
+let press = null, peekKey = null, lookBefore = null; // lookBefore: 훔쳐보기 전에 보던 방향 (null = 안 보는 중)
+
+function startPeek(bot) {
+  if (!state.view || !state.peek || state.skill !== 'peek') return;
+  if (!state.skillOpen) { hud.shout('후반에는 필살기를 쓸 수 없다'); return; }
+  if (state.peek.caughtBy !== null || !state.peek.peeksLeft) { hud.shout('이번 국에는 더 훔쳐볼 수 없다'); return; }
+  lookBefore = { ...look };
+  const d = bot.root.localToWorld(new THREE.Vector3(0, 0.7, 3.7)).sub(camera.position);
+  turnHead(Math.atan2(-d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)));
+  send({ type: 'peek', seat: (state.view.seat + bot.seat) % 4 });
+}
+function endPeek() {
+  if (!lookBefore) return;
+  send({ type: 'peekStop' });
+  turnHead(lookBefore.yaw, lookBefore.pitch);
+  lookBefore = null;
+}
+/** 누르고 있던 것을 모두 없던 일로 */
+function cancelInput() {
+  clearTimeout(press?.timer);
+  press = null;
+  peekKey = null;
+  endPeek();
+}
+const PEEK_KEYS = { Digit1: 3, Digit2: 2, Digit3: 1 }; // 왼쪽, 맞은편, 오른쪽
+addEventListener('keyup', (e) => { if (e.code === peekKey) cancelInput(); });
+addEventListener('blur', cancelInput);
+
 canvas.addEventListener('pointerdown', (e) => {
   unlockAudio();
-  drag = { x: e.clientX, y: e.clientY, yaw: look.yaw, pitch: look.pitch, moved: false };
+  if (press || peekKey || e.button !== 0) return;
+  const tile = tileAt(e), bot = tile === null ? botAt(e) : undefined;
+  const mine = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: look.yaw, pitch: look.pitch, mode: 'press', ask: state.ask, tile, bot };
+  if (bot) mine.timer = setTimeout(() => { if (press === mine && mine.mode === 'press') { mine.mode = 'peek'; startPeek(bot); } }, 300);
+  press = mine;
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (drag) {
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (Math.hypot(dx, dy) > 6) drag.moved = true;
-    if (drag.moved) turnHead(drag.yaw + dx * 0.003, drag.pitch + dy * 0.003);
+  if (press) {
+    if (e.pointerId !== press.id || press.mode === 'peek') return; // 훔쳐보는 중엔 손이 조금 흔들려도 그대로
+    const dx = e.clientX - press.x, dy = e.clientY - press.y;
+    if (Math.hypot(dx, dy) > 6) press.mode = 'drag';
+    if (press.mode === 'drag') turnHead(press.yaw + dx * 0.003, press.pitch + dy * 0.003);
     return;
   }
   const id = tileAt(e);
@@ -217,29 +289,32 @@ canvas.addEventListener('pointermove', (e) => {
   canvas.style.cursor = id !== null || botAt(e) ? 'pointer' : 'grab';
 });
 canvas.addEventListener('pointerup', (e) => {
-  const click = drag && !drag.moved;
-  drag = null;
-  if (!click) return;
-  const id = tileAt(e);
-  if (id !== null) {
+  if (e.pointerId !== press?.id) return;
+  const { mode, tile, bot, ask } = press;
+  cancelInput();
+  if (mode !== 'press') return;
+  if (tile !== null) {
+    // 누르는 사이에 차례가 바뀌었거나 다른 패에서 뗐으면 무효
+    if (state.ask !== ask || tileAt(e) !== tile) return;
     // 터치는 미리 올려 볼 수 없으니 첫 탭은 고르기, 두 번째 탭이 버리기
-    const confirmed = e.pointerType !== 'touch' || state.selected === id;
-    select(id);
+    const confirmed = e.pointerType !== 'touch' || state.selected === tile;
+    select(tile);
     if (confirmed) discardSelected();
-    return;
-  }
-  const bot = botAt(e);
-  if (bot) observe(bot);
+  } else if (bot) observe(bot);
 });
-canvas.addEventListener('pointercancel', () => { drag = null; });
+for (const type of ['pointercancel', 'lostpointercapture']) {
+  canvas.addEventListener(type, (e) => { if (e.pointerId === press?.id) cancelInput(); });
+}
+canvas.addEventListener('contextmenu', (e) => e.preventDefault()); // 터치로 꾹 누를 때 메뉴가 뜨지 않게
 
 addEventListener('keydown', (e) => {
   unlockAudio();
   if (e.target.closest?.('button, dialog, summary')) return; // 버튼에 포커스가 있으면 버튼이 처리
-  if (e.code === 'Space') { turnHead(HOME.yaw, HOME.pitch); e.preventDefault(); }
+  if (e.code === 'Space' && !lookBefore) { turnHead(HOME.yaw, HOME.pitch); e.preventDefault(); }
   if (e.code === 'Enter') discardSelected();
+  if (PEEK_KEYS[e.code] && !e.repeat && !peekKey && !press) { peekKey = e.code; startPeek(bots[PEEK_KEYS[e.code] - 1]); }
   if (e.code !== 'ArrowLeft' && e.code !== 'ArrowRight') return;
-  const legal = new Set(discards().map((a) => a.tile));
+  const legal = new Set(tileActions().map((a) => a.tile));
   const ids = table.myHand().sort((a, b) => a.spot.x - b.spot.x).map((t) => t.spot.id).filter((id) => legal.has(id));
   if (!ids.length) return;
   const i = ids.indexOf(state.selected), step = e.code === 'ArrowRight' ? 1 : -1;
@@ -247,6 +322,21 @@ addEventListener('keydown', (e) => {
 });
 
 // ---------- 매 프레임 ----------
+
+/** 상대 명패를 가슴 앞에 붙인다. 화면 밖으로는 나가지 않게, 등 뒤에 있으면 숨김 */
+const platePoint = new THREE.Vector3();
+function placePlates() {
+  for (const b of bots) {
+    const plate = hud.plates[b.seat];
+    platePoint.copy(b.headPosition());
+    platePoint.y -= 1.25;
+    platePoint.project(camera);
+    const w = plate.offsetWidth / 2 + 8;
+    const x = THREE.MathUtils.clamp((platePoint.x + 1) / 2 * innerWidth, w, innerWidth - w);
+    plate.style.transform = `translate(${x}px, ${(1 - platePoint.y) / 2 * innerHeight}px) translate(-50%, -50%)`;
+    plate.style.visibility = platePoint.z < 1 && Math.abs(platePoint.x) < 1.25 ? '' : 'hidden';
+  }
+}
 
 let last = performance.now();
 renderer.setAnimationLoop((now) => {
@@ -258,7 +348,13 @@ renderer.setAnimationLoop((now) => {
   const f = 1 - Math.exp(-dt * 11);
   lookNow.yaw += (look.yaw - lookNow.yaw) * f;
   lookNow.pitch += (look.pitch - lookNow.pitch) * f;
+  const fov = state.peek?.target != null ? PEEK_FOV : FOV;
+  if (Math.abs(camera.fov - fov) > 0.01) {
+    camera.fov += (fov - camera.fov) * f;
+    camera.updateProjectionMatrix();
+  }
   camera.rotation.set(lookNow.pitch, lookNow.yaw, 0);
   camera.position.set(EYE.x, EYE.y + Math.sin(t * 1.3) * 0.012, EYE.z);
   renderer.render(scene, camera);
+  placePlates();
 });

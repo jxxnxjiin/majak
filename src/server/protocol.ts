@@ -7,8 +7,12 @@
 import type { Action, PlayerView } from '../core/round.ts';
 import type { Hand, Seat } from '../core/hand.ts';
 import type { TenpaiInfo } from '../core/waitAnalysis.ts';
+import type { Gaze } from '../game/peek.ts';
 import type { Kind, TileId } from '../core/tiles.ts';
 import type { MatchLength } from '../core/match.ts';
+
+/** 고른 캐릭터의 필살기. peek: 훔쳐보기(눈치꾼), swap: 바꿔치기(타짜) */
+export type Skill = 'peek' | 'swap';
 
 // ---------- 클라이언트 → 서버 ----------
 
@@ -16,11 +20,14 @@ export type ClientMsg =
   /** 접속 직후. 예전 세션 id 가 있으면 이어서 */
   | { type: 'hello'; sessionId?: string }
   /** 새 대국 */
-  | { type: 'new'; seed?: string; length?: MatchLength }
+  | { type: 'new'; seed?: string; length?: MatchLength; skill?: Skill }
   /** ask 에 대한 답. legal 중 하나여야 함 */
   | { type: 'action'; action: Action }
   /** 국 결과 화면에서 다음 국으로 */
   | { type: 'next' }
+  /** 속임수: seat 의 손패를 훔쳐보기 시작 / 그만두기 (game/peek.ts) */
+  | { type: 'peek'; seat: Seat }
+  | { type: 'peekStop' }
   /** 디버그 설정. botDelayMs = 봇 생각 시간 (0~5000ms) */
   | { type: 'config'; botDelayMs: number };
 
@@ -35,6 +42,8 @@ export interface DiscardHint {
   ukeireCount: number;
   /** 버린 뒤 텐파이면 대기패별 역과 점수 */
   tenpai: TenpaiInfo | null;
+  /** 적5를 버릴 때 (도라가 줄어 점수가 다름). 적5가 없으면 null */
+  tenpaiRed: TenpaiInfo | null;
 }
 
 export interface WinSummary {
@@ -63,23 +72,32 @@ export interface RoundEndInfo {
   draw: string | null;
   /** 유국 때 공개되는 텐파이 손 */
   tenpaiHands: Array<{ seat: Seat; hand: Hand }>;
+  /** 벌점까지 더한 점수 변화 */
   deltas: number[];
+  /** 훔쳐보다 들켰으면 벌점을 받아 간 좌석 */
+  caughtBy: Seat | null;
   scoresAfter: number[];
   matchEnded: boolean;
 }
 
 export type ServerMsg =
-  | { type: 'session'; id: string; seat: Seat; names: string[]; botDelayMs: number }
+  | { type: 'session'; id: string; seat: Seat; names: string[]; botDelayMs: number; skill: Skill }
   /**
    * 판 상태가 바뀔 때마다.
    * tenpai: 내 손이 텐파이면 대기 분석 (쯔모한 패는 빼고 봄)
+   * skillOpen: 필살기를 쓸 수 있는 초중반인가, swapped: 이번 국에 바꿔치기를 썼나
    * tells: 버릇이 나오고 있는 봇 좌석. 숨은 손패에서 확률로 뽑은 힌트라 일부러 보내는 것 (game/tells.ts)
    */
-  | { type: 'view'; view: PlayerView; tenpai: TenpaiInfo | null; tells: Seat[] }
+  | { type: 'view'; view: PlayerView; tenpai: TenpaiInfo | null; tells: Seat[]; skillOpen: boolean; swapped: boolean }
+  /** 봇이 어디를 보고 있나 (바뀔 때마다). 나를 쳐다보는 봇이 있을 때 훔쳐보면 들킨다 */
+  | { type: 'gaze'; gaze: Array<{ seat: Seat; gaze: Gaze }> }
+  /** 훔쳐보기 상태 (바뀔 때마다). seen 은 알아낸 패 중 아직 그 손에 있는 것: 속임수의 보상이라 일부러 보내는 것 */
+  | { type: 'peek'; target: Seat | null; peeksLeft: number; caughtBy: Seat | null; seen: Array<{ seat: Seat; tile: TileId }> }
   /** 내가 결정할 차례. hints 는 타패 후보 분석 (디버그용 도움말) */
   | { type: 'ask'; legal: Action[]; hints: DiscardHint[] }
   /** 사람이 읽을 로그 한 줄 */
   | { type: 'log'; text: string }
   | { type: 'roundEnd'; info: RoundEndInfo }
   | { type: 'matchEnd'; ranking: Array<{ seat: Seat; name: string; score: number }> }
+  /** message 가 'no-session' 이면 이어 할 세션이 없음, 'taken-over' 면 다른 탭이 조작권을 가져감 */
   | { type: 'error'; message: string };

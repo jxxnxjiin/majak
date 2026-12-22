@@ -9,7 +9,9 @@ import type { ServerMsg } from '../src/server/protocol.ts';
 import type { Action } from '../src/core/round.ts';
 import { kindOf } from '../src/core/tiles.ts';
 import { nextRoundConfig, startMatch } from '../src/core/match.ts';
-import { startRound } from '../src/core/round.ts';
+import { legalActions, startRound, viewFor } from '../src/core/round.ts';
+import { wallFromScenario } from '../src/core/scenario.ts';
+import { hintsFor } from '../src/server/session.ts';
 
 /** 메시지를 큐에 쌓고 조건에 맞는 걸 기다리는 작은 클라이언트 */
 class Client {
@@ -256,4 +258,106 @@ test('서버: 같은 세션을 연 탭 중 하나를 닫아도 남은 탭의 판
   } finally {
     await srv.close();
   }
+});
+
+test('서버: 훔쳐보기는 결과만 알려주고, 들키면 국이 끝날 때 벌점이 반영된다', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'new', seed: 'peek' });
+    assert.deepEqual((await c.next('gaze')).gaze.map((g) => g.seat), [1, 2, 3]);
+    let ask = await c.next('ask');
+    c.inbox = [];
+
+    // 새 국 직후엔 봇이 모두 딴 데를 보고 있어서 첫 번째는 반드시 성공
+    c.send({ type: 'peek', seat: 2 });
+    assert.equal((await c.next('peek')).target, 2);
+    const ok = await c.next('peek');
+    assert.deepEqual([ok.target, ok.peeksLeft, ok.seen.length, ok.seen[0].seat], [null, 2, 1, 2]);
+
+    // 누가 쳐다볼 때 시작하면 들킨다
+    let watcher;
+    while (!watcher) watcher = (await c.next('gaze')).gaze.find((g) => g.gaze === 'watching');
+    c.send({ type: 'peek', seat: 1 });
+    assert.equal((await c.next('peek')).caughtBy, watcher.seat);
+
+    for (;;) {
+      c.send({ type: 'action', action: choose(ask.legal, ask.hints) });
+      const m = await c.next('ask', 'roundEnd');
+      if (m.type === 'ask') { ask = m; continue; }
+      assert.equal(m.info.caughtBy, watcher.seat);
+      assert.deepEqual(m.info.scoresAfter, m.info.deltas.map((d) => 25000 + d));
+      break;
+    }
+    c.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: 나중에 연 탭이 조작권을 갖고, 밀려난 탭은 판을 건드리지 못한다', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const a = new Client(srv.port);
+    await a.opened;
+    a.send({ type: 'new', seed: 'tabs' });
+    const { id } = await a.next('session');
+    const ask = await a.next('ask');
+    a.send({ type: 'peek', seat: 1 });
+    assert.equal((await a.next('peek')).target, null); // 접속 때 받은 상태
+    assert.equal((await a.next('peek')).target, 1);
+
+    const b = new Client(srv.port);
+    await b.opened;
+    b.send({ type: 'hello', sessionId: id });
+    assert.equal((await b.next('peek')).target, null, '이전 탭의 훔쳐보기는 이어받지 않음');
+    assert.equal((await a.next('error')).message, 'taken-over');
+
+    a.send({ type: 'action', action: ask.legal[0] });
+    assert.match((await a.next('error')).message, /세션 없음/);
+    a.send({ type: 'new' });
+    assert.notEqual((await a.next('session')).id, id);
+    assert.ok(srv.sessions.has(id));
+    b.send({ type: 'action', action: ask.legal[0] });
+    await b.next('view');
+    a.close();
+    b.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: 봇만 응답을 고민하는 상태는 보내지 않는다. 결과 화면에서 닫아도 세션이 끝난다', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'new', seed: 'test2', length: 'east' });
+    const [session] = await c.next('session').then(() => [...srv.sessions.values()]);
+    for (;;) {
+      const m = await c.next('ask', 'view', 'roundEnd');
+      if (m.type === 'view' && m.view.phase.kind === 'response') {
+        // 내가 고를 게 있을 때만 응답 상태가 온다
+        await c.next('ask').then((ask) => {
+          assert.ok(ask.legal.some((a) => a.type === 'pass'));
+          c.send({ type: 'action', action: choose(ask.legal, ask.hints) });
+        });
+      } else if (m.type === 'ask') c.send({ type: 'action', action: choose(m.legal, m.hints) });
+      else if (m.type === 'roundEnd') break;
+    }
+    c.send({ type: 'new' });
+    await session.done;
+    c.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('도움말: 적5를 버릴 때와 일반 5를 버릴 때의 점수가 다르다', async () => {
+  const wall = wallFromScenario({ hands: ['234m304p456s67s88m', '147m147p147s2345z', '258m258p258s2345z', '369m369p36s23456z'], draws: '5p', dead: '11z77z9s' });
+  const s = startRound({ seed: 1, wall }).state;
+  const h = hintsFor(viewFor(s, 0), legalActions(s, 0)).find((x) => x.kind === 13)!;
+  const points = (t: typeof h.tenpai) => t!.waits[1].ron!.points;
+  assert.deepEqual([points(h.tenpai), points(h.tenpaiRed)], [5800, 2900]);
 });

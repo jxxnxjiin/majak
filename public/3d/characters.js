@@ -1,14 +1,18 @@
 /**
  * 임시 인형 캐릭터.
- * 직접 만든 캐릭터(GLB)로 바꿀 때 main.js 가 쓰는 건 아래 네 가지뿐이다:
+ * 직접 만든 캐릭터(GLB)로 바꿀 때 main.js 가 쓰는 건 아래 다섯 가지뿐이다:
  *   root               클릭 판정용 3D 객체
  *   tell               버릇이 나오는 중인가 (true/false, 서버가 정함)
+ *   gaze               'away' 딴 데 봄 / 'turning' 고개를 돌리는 중 / 'watching' 나를 쳐다봄 (서버가 정함)
  *   reach(점, 초)      손을 그 위치(월드 좌표)로 뻗었다가 되돌림
  *   update(t, dt)      매 프레임 호출
  */
 import * as THREE from 'three';
 
 const UP = new THREE.Vector3(0, 1, 0);
+/** 플레이어 눈 위치 (월드 좌표) */
+export const EYE = new THREE.Vector3(0, 3.5, 6.1);
+const EYE_COLOR = { away: 0xffe9b8, turning: 0xffa51f, watching: 0xff2a14 };
 const LOOKS = [
   { coat: 0x2b3040, skin: 0xa9825f, hat: 0x14161c, tell: 'tap', hint: '손가락으로 탁자를 두드리고 있다…' },
   { coat: 0x4a1f22, skin: 0xb98f70, hat: 0x2a0f10, tell: 'glance', hint: '자기 패를 자꾸 내려다본다…' },
@@ -55,6 +59,13 @@ export function createCharacter(seat) {
     hand: add(root, new THREE.SphereGeometry(0.19, 8, 6), skin, 0, 0, 0),
   }));
 
+  // 나를 쳐다볼 때의 고개 각도
+  root.updateMatrixWorld();
+  const toPlayer = root.worldToLocal(EYE.clone()).sub(root.worldToLocal(head.getWorldPosition(new THREE.Vector3())));
+  const facing = { x: Math.atan2(toPlayer.y, Math.hypot(toPlayer.x, toPlayer.z)), y: Math.atan2(-toPlayer.x, -toPlayer.z) };
+  // 맞은편은 가만히 있어도 나를 향하므로, 딴 데 볼 때 고개를 옆으로 돌려 둔다
+  const idleY = seat === 2 ? 0.55 : 0;
+
   let reaching = null;
   const dir = new THREE.Vector3();
 
@@ -63,6 +74,7 @@ export function createCharacter(seat) {
     seat,
     hint: look.hint,
     tell: false,
+    gaze: 'away',
     headPosition: () => head.getWorldPosition(new THREE.Vector3()),
     reach(world, seconds) {
       reaching = { to: root.worldToLocal(world.clone()).add(new THREE.Vector3(0, 0.3, 0.12)), seconds, time: 0 };
@@ -73,8 +85,11 @@ export function createCharacter(seat) {
       body.position.y = Math.sin(p * 1.5) * 0.02;
       body.position.x = on('shake') ? Math.sin(t * 43) * 0.03 : 0;
       const glance = on('glance') && Math.sin(p * 2.4) > 0.1;
-      const targetX = glance ? -0.55 : -0.12 + Math.sin(p * 0.6) * 0.04;
-      const targetY = glance ? 0 : Math.sin(p * 0.37) * 0.35;
+      const idle = glance ? { x: -0.55, y: 0 } : { x: -0.12 + Math.sin(p * 0.6) * 0.04, y: idleY + Math.sin(p * 0.37) * 0.3 };
+      const toward = { away: 0, turning: 0.5, watching: 1 }[this.gaze];
+      const targetX = idle.x + (facing.x - idle.x) * toward;
+      const targetY = idle.y + (facing.y - idle.y) * toward;
+      eyeMat.color.setHex(EYE_COLOR[this.gaze]);
       head.rotation.x += (targetX - head.rotation.x) * Math.min(1, dt * 7);
       head.rotation.y += (targetY - head.rotation.y) * Math.min(1, dt * 7);
 

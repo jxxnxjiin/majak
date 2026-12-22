@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>뒷골목 마작 </title>
+  <title>뒷골목 마작</title>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;900&display=swap" />
   <link rel="stylesheet" href="3d/style.css" />
   <!-- ponytail: CDN 에서 바로 로드. 배포할 때 번들러(Vite 등)로 묶으면서 npm 의존성으로 옮기기 -->
   <script type="importmap">
@@ -15,18 +17,28 @@
 </head>
 <body>
   <div id="vignette"></div>
-  <section id="info" aria-label="대국 정보"></section>
+  <section id="board" aria-label="국과 도라"></section>
+  <div id="plates" aria-label="점수"></div>
   <div id="menu">
-    <label><input type="checkbox" id="autoWin"> 자동 화료</label>
-    <label><input type="checkbox" id="noCalls"> 울기 안 함</label>
-    <button id="newGame">새 대국</button>
+    <label class="tag"><input type="checkbox" id="autoWin"><i class="lamp"></i>자동 화료</label>
+    <label class="tag"><input type="checkbox" id="noCalls"><i class="lamp"></i>울기 안 함</label>
+    <div id="skill" aria-label="필살기"></div>
     <details>
-      <summary>조작법</summary>
-      패 클릭: 버리기<br>드래그: 둘러보기 (Space: 정면)<br>상대 클릭: 바라보고 버릇 살피기<br>←→ 와 Enter: 키보드로 버리기<br><span class="key" style="--c:#ffa51f"></span>도라 <span class="key" style="--c:#fff"></span>방금 버린 패<br><span class="key" style="--c:#ff4a26"></span>울거나 론할 수 있는 패
+      <summary class="tag">조작법</summary>
+      <dl class="paper">
+        <dt>패 클릭</dt><dd>버리기</dd>
+        <dt>드래그</dt><dd>둘러보기 (Space: 정면)</dd>
+        <dt>상대 클릭</dt><dd>바라보고 버릇 살피기</dd>
+        <dt>필살기 (12순까지)</dt><dd>눈치꾼: 상대를 꾹 누르기 / 1 2 3 키. 눈이 빨간 상대가 있으면 들킴<br>타짜: 내 차례에 바꿔치기 버튼</dd>
+        <dt>← → Enter</dt><dd>키보드로 버리기</dd>
+        <dt>패 테두리</dt><dd><span class="key" style="--c:#e08a00"></span>도라 <span class="key" style="--c:#fff"></span>방금 버림 <span class="key" style="--c:#ff4a26"></span>울기·론 가능</dd>
+      </dl>
     </details>
+    <button id="newGame" class="tag">새 대국</button>
   </div>
+  <div id="peekBar"></div>
   <div id="shout" role="status"></div>
-  <aside id="helper" aria-label="손 도움말"></aside>
+  <aside id="helper" class="paper" aria-label="손 도움말"></aside>
   <div id="actions"></div>
   <dialog id="dialog"></dialog>
   <script type="module" src="3d/main.js"></script>
