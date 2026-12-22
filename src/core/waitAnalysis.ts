@@ -30,6 +30,8 @@ export interface WaitInfo {
   tsumo: WinValue | null;
   /** 이제 리치를 건다면 론 점수. 이미 리치했거나 울었으면 null */
   riichiRon: WinValue | null;
+  /** 이제 리치를 건다면 쯔모 점수 */
+  riichiTsumo: WinValue | null;
 }
 
 export interface TenpaiInfo {
@@ -74,6 +76,10 @@ export function analyzeTenpai(v: PlayerView, hand: Hand, rules: RuleConfig, disc
     };
   };
 
+  // 지금 론할지 고르는 중이면 그 패
+  const offered = v.phase.kind === 'response' ? v.phase.tile : null;
+  const canRiichi = !riichi && isClosed(hand);
+
   const infos = kinds.map((kind): WaitInfo => {
     const copies = [0, 1, 2, 3].map((c) => kind * 4 + c);
     const unseen = copies.filter((t) => !seen.has(t));
@@ -82,9 +88,10 @@ export function analyzeTenpai(v: PlayerView, hand: Hand, rules: RuleConfig, disc
     return {
       kind,
       remaining: unseen.length,
-      ron: value(tile, now),
+      ron: value(offered !== null && kindOf(offered) === kind ? offered : tile, now),
       tsumo: value(tile, { ...now, tsumo: true }),
-      riichiRon: !riichi && isClosed(hand) ? value(tile, riichiFlags(firstTurn)) : null,
+      riichiRon: canRiichi ? value(tile, riichiFlags(firstTurn)) : null,
+      riichiTsumo: canRiichi ? value(tile, { ...riichiFlags(firstTurn), tsumo: true }) : null,
     };
   });
   const passed = new Set(v.discards[v.seat].map((d) => kindOf(d.tile)));

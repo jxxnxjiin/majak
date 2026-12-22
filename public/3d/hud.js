@@ -86,6 +86,7 @@ export function showActions(ask, v, names, { act, riichiMode, toggleRiichi, swap
       $('#actions').replaceChildren(...out);
       return;
     }
+    if (ph.kind === 'turn' && !riichiMode) out.push(el('span', 'prompt', '내 차례 · 버릴 패를 고르세요'));
     if (ask.legal.some((a) => a.type === 'swap')) sign('swap', toggleSwap, '換', '바꿔치기');
     for (const a of ask.legal) {
       switch (a.type) {
@@ -114,7 +115,7 @@ const worth = (x) => `${x.limit ? LIMIT[x.limit] : `${x.han}판 ${x.fu}부`} ${x
 /** 대기패 한 줄: 패, 남은 장수, 붙는 역, 점수 */
 function waitRow(w, furiten, riichiMode) {
   const ron = furiten ? null : riichiMode ? w.riichiRon : w.ron;
-  const best = ron ?? w.tsumo;
+  const best = ron ?? (riichiMode ? w.riichiTsumo : w.tsumo);
   const yaku = best ? [...best.yaku, ...(best.dora ? [`도라 ${best.dora}`] : [])].join(' · ') : '역 없음';
   const row = el('div', w.remaining ? 'wait' : 'wait gone', kindImg(w.kind),
     el('span', 'left', `${w.remaining}장`),
@@ -138,8 +139,9 @@ export function showHelper({ ask, selected, tenpai, riichiMode }) {
   let nodes = [];
   const red = selected !== null && isRed(selected);
   if (h?.tenpai) nodes = tenpaiNodes(`${red ? '적' : ''}${kindName(h.kind)} 버리면 `, (red && h.tenpaiRed) || h.tenpai, riichiMode);
+  else if (h?.shanten === 0) nodes = [el('h2', '', `${kindName(h.kind)} 버리면 기다릴 패가 없음`), el('div', 'note', '기다리는 패 4장을 내가 다 써서 텐파이가 아닙니다')];
   else if (h) {
-    nodes = [el('h2', '', `${kindName(h.kind)} 버리면 ${h.shanten}샹텐`), el('div', 'note', `받으면 좋은 패 ${h.ukeire.length}종 ${h.ukeireCount}장`),
+    nodes = [el('h2', '', `${kindName(h.kind)} 버리면 ${h.shanten}샹텐`), el('div', 'note', `텐파이까지 ${h.shanten}장 더 필요 · 받으면 좋은 패 ${h.ukeire.length}종 ${h.ukeireCount}장`),
       el('span', 'tiles', ...h.ukeire.map((u) => kindImg(u.kind, u.remaining ? '' : 'gone')))];
   } else if (tenpai) nodes = tenpaiNodes('현재 ', tenpai, false);
   else if (ready.length) nodes = [el('h2', '', '버리면 텐파이'), el('span', 'tiles', ...ready.map((x) => kindImg(x.kind)))];
@@ -182,17 +184,17 @@ function open(closable, ...nodes) {
 export const closeDialog = () => dialog.close();
 
 const CHARACTERS = [
-  { skill: 'peek', name: '눈치꾼', hanja: '眼', title: '훔쳐보기', text: '1.5초 동안 상대를 노려보면 손패 한 장을 알아낸다. 한 국에 3번. 들키면 1000점.' },
+  { skill: 'peek', name: '눈치꾼', hanja: '眼', title: '훔쳐보기', text: '상대를 1.5초 꾹 누르고 있으면 손패 한 장을 알아낸다. 한 국에 3번. 눈이 빨간 상대에게 들키면 1000점.' },
   { skill: 'swap', name: '타짜', hanja: '換', title: '바꿔치기', text: '내 패 한 장을 골라 상대의 손패 한 장과 바꾼다. 무엇이 올지는 모른다. 한 국에 1번.' },
 ];
-let picked = 'peek';
+let picked = localStorage.getItem('majak3d.skill') === 'swap' ? 'swap' : 'peek';
 
 export function showStart(start, closable) {
   const pick = (length) => () => { closeDialog(); start(length, picked); };
   const cards = CHARACTERS.map((c) => {
     const input = el('input');
     Object.assign(input, { type: 'radio', name: 'character', checked: c.skill === picked });
-    input.addEventListener('change', () => { picked = c.skill; });
+    input.addEventListener('change', () => { picked = c.skill; localStorage.setItem('majak3d.skill', picked); });
     return el('label', 'card', input, el('span', 'face', c.hanja), el('b', '', c.name), el('span', 'title', c.title), el('small', '', c.text));
   });
   const row = el('div', 'row', button('', pick('east'), '동풍전 (짧게)'), button('primary', pick('south'), '반장전'));
@@ -237,10 +239,10 @@ function winBox(w, names, doraIndicators) {
   return box;
 }
 
-export function showRoundEnd(info, names, doraIndicators, next) {
+export function showRoundEnd(info, names, me, doraIndicators, next) {
   const table = el('table', '', ...names.map((name, s) => {
     const d = info.deltas[s];
-    return el('tr', '', el('td', '', name), el('td', d > 0 ? 'plus' : d < 0 ? 'minus' : '', d > 0 ? `+${d}` : `${d}`),
+    return el('tr', s === me ? 'me' : '', el('td', '', name), el('td', d > 0 ? 'plus' : d < 0 ? 'minus' : '', `${d > 0 ? '+' : ''}${d.toLocaleString()}`),
       el('td', '', info.scoresAfter[s].toLocaleString()));
   }));
   open(false, el('h2', '', info.title), ...info.wins.map((w) => winBox(w, names, doraIndicators)), ...(info.draw ? [el('p', '', info.draw)] : []),

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAction, isSkillTime, legalActions, startRound, viewFor, type Action, type RoundState } from '../src/core/round.ts';
 import { tilesLeft } from '../src/core/wall.ts';
+import { wallFromScenario } from '../src/core/scenario.ts';
 import { playRound, replayRound } from '../src/game/playRound.ts';
 import { RandomBot } from '../src/players/testBots.ts';
 import { act, checkInvariants, tsumogiri, turnSeat } from './helpers.ts';
@@ -53,4 +54,22 @@ test('바꿔치기를 쓴 판도 로그만으로 그대로 재현된다', async 
     assert.deepEqual(replayRound(rec.config, rec.log).hands, rec.final.hands);
   }
   assert.ok(used > 0);
+});
+
+test('바꿔치기한 차례에는 깡(영상 쯔모)과 구종구패도 못 한다', () => {
+  const kan = startRound({ seed: 18, swapSeats: [0], wall: wallFromScenario({
+    hands: ['111m234p456s678m1z', '147m147p147s2345z', '258m258p258s2345z', '369m369p36s23456z'], draws: '9m', dead: '1z',
+  }) }).state;
+  const nine = startRound({ seed: 18, swapSeats: [0], wall: wallFromScenario({
+    hands: ['19m19p19s1234m12z3p', '147m147p147s2345z', '258m258p258s2345z', '369m369p36s23456z'], draws: '4p',
+  }) }).state;
+  for (const s of [kan, nine]) {
+    let sawFourth = false;
+    for (const a of swaps(s)) {
+      const after = legalActions(act(s, 0, a), 0);
+      sawFourth = true;
+      assert.ok(!after.some((x) => x.type === 'ankan' || x.type === 'kyuushu' || x.type === 'tsumo'), JSON.stringify(a));
+    }
+    assert.ok(sawFourth);
+  }
 });

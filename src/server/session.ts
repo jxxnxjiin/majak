@@ -95,9 +95,10 @@ class Paced implements Player {
 }
 
 export function hintsFor(view: PlayerView, legal: Action[]): DiscardHint[] {
-  if (!legal.some((a) => a.type === 'discard')) return [];
+  const legalKinds = new Set(legal.flatMap((a) => (a.type === 'discard' ? [kindOf(a.tile)] : [])));
+  if (legalKinds.size === 0) return [];
   const opts = discardOptions(countsFromTiles(view.hand.concealed), view.hand.melds.length, visibleCounts(view));
-  return opts.map((o) => {
+  return opts.filter((o) => legalKinds.has(o.kind)).map((o) => {
     const same = view.hand.concealed.filter((x) => kindOf(x) === o.kind);
     const after = (tile?: TileId) =>
       o.shanten === 0 && tile !== undefined ? analyzeTenpai(view, removeTile(view.hand, tile), RULES, o.kind) : null;
@@ -308,7 +309,8 @@ export class GameSession {
           if (!this.liveHands) this.setPeek(calm(this.peek));
           this.setPeek(forgetGone(this.peek, hands));
           // 봇만 고민하는 순간을 보내면 "누군가 울 수 있는 패"라는 숨은 정보가 샌다
-          if (s.phase.kind === 'response' && !actingSeats(s).includes(this.seat)) return;
+          // 여럿이 고민할 때 한 명씩 답한 중간 상태도 마찬가지
+          if (s.phase.kind === 'response' && (s.phase.responses.length > 0 || !actingSeats(s).includes(this.seat))) return;
           const view = viewFor(s, this.seat);
           this.lastView = { type: 'view', view, tenpai: currentTenpai(view), tells: this.tells, skillOpen, swapped: s.swapped.includes(this.seat) };
           this.emit(this.lastView);
@@ -332,6 +334,7 @@ export class GameSession {
       });
       this.throwIfClosed();
     }
+    clearInterval(this.peekTimer);
     this.finalRanking = ranking(match.scores).map((seat) => ({ seat, name: this.names[seat], score: match.scores[seat] }));
     this.log(`종국! ${this.finalRanking.map((r, i) => `${i + 1}위 ${r.name} ${r.score}`).join(' · ')}`);
     this.emit({ type: 'matchEnd', ranking: this.finalRanking });

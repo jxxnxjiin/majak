@@ -16,17 +16,26 @@
   </script>
 </head>
 <body>
+  <p id="loading">자리를 준비하는 중…</p>
+  <script>
+    // 스크립트를 못 받거나 3D(WebGL)를 못 켜면 검은 화면만 남는다. 그럴 때 이유를 보여준다
+    addEventListener('error', () => {
+      const p = document.getElementById('loading');
+      if (p) p.textContent = '게임을 열지 못했습니다. 인터넷 연결과 브라우저의 하드웨어 가속(WebGL)을 확인한 뒤 새로고침해 주세요.';
+    }, true);
+  </script>
   <div id="vignette"></div>
   <section id="board" aria-label="국과 도라"></section>
   <div id="plates" aria-label="점수"></div>
   <div id="menu">
     <label class="tag"><input type="checkbox" id="autoWin"><i class="lamp"></i>자동 화료</label>
     <label class="tag"><input type="checkbox" id="noCalls"><i class="lamp"></i>울기 안 함</label>
+    <label class="tag"><input type="checkbox" id="sound" checked><i class="lamp"></i>소리</label>
     <div id="skill" aria-label="필살기"></div>
-    <details>
+    <details id="guide">
       <summary class="tag">조작법</summary>
       <dl class="paper">
-        <dt>패 클릭</dt><dd>버리기</dd>
+        <dt>패 클릭</dt><dd>버리기 (터치: 한 번 고르고, 한 번 더 누르면 버림)</dd>
         <dt>드래그</dt><dd>둘러보기 (Space: 정면)</dd>
         <dt>상대 클릭</dt><dd>바라보고 버릇 살피기</dd>
         <dt>필살기 (12순까지)</dt><dd>눈치꾼: 상대를 꾹 누르기 / 1 2 3 키. 눈이 빨간 상대가 있으면 들킴<br>타짜: 내 차례에 바꿔치기 버튼</dd>
@@ -37,6 +46,7 @@
     <button id="newGame" class="tag">새 대국</button>
   </div>
   <div id="peekBar"></div>
+  <div id="net" role="status" hidden>연결이 끊겼습니다. 다시 연결하는 중…</div>
   <div id="shout" role="status"></div>
   <aside id="helper" class="paper" aria-label="손 도움말"></aside>
   <div id="actions"></div>

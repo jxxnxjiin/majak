@@ -73,3 +73,25 @@ test('남은 장수: 방금 쯔모한 대기패도 보이는 패. 일반 5가 �
   const red = analyzeTenpai({ ...view, discards: [[], others, [], []] }, removeTile(view.hand, tileIn(state, 0, '8s')), DEFAULT_RULES)!;
   assert.deepEqual([red.waits[0].remaining, red.waits[0].ron?.dora], [1, 1]);
 });
+
+test('론을 고르는 순간에는 실제로 나온 패로 점수를 낸다 (적5 로 가정하지 않음)', () => {
+  const { state, view } = setup('234m345p456s67s88m', '9m');
+  const five = [88, 89, 90, 91].filter((t) => !view.hand.concealed.includes(t)); // 5s. 88 이 적5
+  assert.ok(five.includes(88));
+  const [offered, indicator] = five.filter((t) => t !== 88);
+  const v = {
+    ...later(view), doraIndicators: [indicator],
+    discards: [[{ tile: 124, tsumogiri: true }], [], [], [{ tile: offered, tsumogiri: true }]],
+    phase: { ...view.phase, kind: 'response', from: 3, tile: offered },
+  } as unknown as PlayerView;
+  const w = analyze(v, state, '9m')!.waits[0];
+  assert.equal(w.remaining, 1);
+  assert.equal(w.ron?.dora, 2); // 6s 두 장. 적5 로 가정하면 3
+});
+
+test('후리텐 리치 미리보기: 쯔모 점수에 리치가 들어간다', () => {
+  const { state, view } = setup('234m345p456s67s88m', '8s');
+  const t = analyze(view, state, '8s')!;
+  assert.ok(t.furiten);
+  assert.ok(t.waits[0].riichiTsumo!.yaku.includes('더블리치'));
+});

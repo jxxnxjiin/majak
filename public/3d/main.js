@@ -27,10 +27,13 @@ const canvas = renderer.domElement;
 canvas.tabIndex = 0;
 canvas.setAttribute('aria-label', '3D 마작 탁자');
 document.body.prepend(canvas);
+document.getElementById('loading').remove();
 
 const scene = new THREE.Scene();
-const FOV = 60, PEEK_FOV = 30; // 훔쳐보는 동안은 시야가 좁아져 다른 봇이 안 보인다
-const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 60);
+const PEEK_FOV = 30; // 훔쳐보는 동안은 시야가 좁아져 다른 봇이 안 보인다
+/** 세로 시야각. 폭이 좁은 화면에서는 넓혀서 내 손패 14장이 항상 다 보이게 한다 */
+const homeFov = () => 2 * THREE.MathUtils.radToDeg(Math.atan(Math.max(Math.tan(Math.PI / 6), 0.8 / (innerWidth / innerHeight))));
+const camera = new THREE.PerspectiveCamera(homeFov(), 1, 0.1, 60);
 camera.rotation.order = 'YXZ';
 const HOME = { yaw: 0, pitch: -0.47 };
 const look = { ...HOME };      // 바라보려는 방향
@@ -50,7 +53,7 @@ export const bots = [1, 2, 3].map(createCharacter); // bots[rel - 1]
 bots.forEach((b) => scene.add(b.root));
 export const table = createTableView(scene, {
   onDiscard: (rel, point) => bots[rel - 1]?.reach(point, 0.75),
-  onLand: clack,
+  onLand: () => { if (checked('sound')) clack(); },
 });
 
 // ---------- 상태 ----------
@@ -148,6 +151,16 @@ function onPeek(peek) {
 }
 
 const checked = (id) => document.getElementById(id).checked;
+// 설정은 다음에 와도 그대로
+for (const id of ['autoWin', 'noCalls', 'sound']) {
+  const box = document.getElementById(id), saved = localStorage.getItem(`majak3d.${id}`);
+  if (saved) box.checked = saved === '1';
+  box.addEventListener('change', () => localStorage.setItem(`majak3d.${id}`, box.checked ? '1' : '0'));
+}
+// 처음 온 사람에게는 조작법을 펼쳐 둔다. 한 번 접으면 다시 펼치지 않는다
+const guide = document.getElementById('guide');
+guide.open = !localStorage.getItem('majak3d.guided');
+guide.addEventListener('toggle', () => { if (!guide.open) localStorage.setItem('majak3d.guided', '1'); });
 
 function onAsk(ask) {
   const win = ask.legal.find((a) => a.type === 'tsumo' || a.type === 'ron');
@@ -167,7 +180,14 @@ function onRoundEnd(info) {
   const open = [...info.wins.map((w) => [w.winner, w.hand]), ...info.tenpaiHands.map((t) => [t.seat, t.hand])];
   update({ ...NO_ASK, tenpai: null, revealed: Object.fromEntries(open) });
   // 손패가 펼쳐지는 걸 잠깐 보여준 뒤 결과창
-  resultTimer = setTimeout(() => hud.showRoundEnd(info, state.names, state.view.doraIndicators, () => { clearTimeout(resultTimer); send({ type: 'next' }); }), 1600);
+  resultTimer = setTimeout(() => hud.showRoundEnd(info, state.names, state.seat, state.view.doraIndicators, () => { clearTimeout(resultTimer); send({ type: 'next' }); }), 1600);
+}
+
+/** 연결이 끊기거나 판을 넘겼다. 옛 선택이 새 연결로 나가지 않게 비운다. 다시 붙으면 서버가 상태를 새로 보낸다 */
+function pause() {
+  clearTimeout(resultTimer);
+  cancelInput();
+  update(NO_ASK);
 }
 
 const newGame = (length, skill) => {
@@ -179,7 +199,7 @@ const newGame = (length, skill) => {
 };
 
 const send = connect({
-  onStatus: (ok) => { if (!ok) hud.shout('연결이 끊겼습니다. 다시 연결하는 중…'); },
+  onStatus: (ok) => { document.getElementById('net').hidden = ok; if (!ok) pause(); },
   onNoSession: () => hud.showStart(newGame, false),
   onMessage(msg) {
     switch (msg.type) {
@@ -197,7 +217,7 @@ const send = connect({
       case 'matchEnd': hud.showMatchEnd(msg.ranking, () => hud.showStart(newGame, false)); break;
       case 'error':
         if (msg.message === 'server-full') { hud.showServerFull(() => hud.showStart(newGame, false)); break; }
-        if (msg.message === 'taken-over') { cancelInput(); hud.showTakenOver(() => location.reload()); break; }
+        if (msg.message === 'taken-over') { pause(); hud.showTakenOver(() => location.reload()); break; }
         console.error(msg.message); hud.shout(msg.message); break;
     }
   },
@@ -349,7 +369,7 @@ renderer.setAnimationLoop((now) => {
   const f = 1 - Math.exp(-dt * 11);
   lookNow.yaw += (look.yaw - lookNow.yaw) * f;
   lookNow.pitch += (look.pitch - lookNow.pitch) * f;
-  const fov = state.peek?.target != null ? PEEK_FOV : FOV;
+  const fov = state.peek?.target != null ? PEEK_FOV : homeFov();
   if (Math.abs(camera.fov - fov) > 0.01) {
     camera.fov += (fov - camera.fov) * f;
     camera.updateProjectionMatrix();

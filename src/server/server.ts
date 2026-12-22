@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GameSession, type Send } from './session.ts';
-import type { ClientMsg } from './protocol.ts';
+import type { ClientMsg, ServerMsg } from './protocol.ts';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
 const MIME: Record<string, string> = {
@@ -33,6 +33,8 @@ const MAX_MESSAGE_BYTES = 16 * 1024;
 const MAX_BUFFERED_BYTES = 1024 * 1024;
 /** 동시에 들고 있을 판 수. 판마다 메모리와 타이머를 쓴다 */
 const MAX_SESSIONS = 200;
+/** 판 없이 들어와만 있는 연결까지 합친 접속 수 */
+const MAX_CONNECTIONS = 1000;
 /** 이 간격으로 ping. 다음 ping 까지 답이 없으면 끊긴 연결로 본다 (중간 프록시가 조용한 연결을 끊는 것도 막음) */
 const PING_MS = 30 * 1000;
 
@@ -44,6 +46,8 @@ export interface ServerOptions {
   idleTtlMs?: number;
   /** 동시 판 수 제한 (기본 200) */
   maxSessions?: number;
+  /** 동시 접속 수 제한 (기본 1000) */
+  maxConnections?: number;
   /** ping 간격 (기본 30초). 테스트용 */
   pingMs?: number;
 }
@@ -91,18 +95,20 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
 
   /** 이 연결을 세션에서 뗀다. 다른 탭이 붙어 있으면 세션은 그대로 둔다 */
   const release = (s: GameSession, send: Send) => {
+    if (!s.heldBy(send)) return; // 이미 다른 탭에 넘긴 판
     s.detach(send);
     if (s.connected || !sessions.has(s.id)) return;
     clearTimeout(idleTimers.get(s.id));
     idleTimers.set(s.id, setTimeout(() => dropSession(s.id), opts.idleTtlMs ?? IDLE_TTL_MS).unref());
   };
 
-  /** 새 판 자리가 있나. 꽉 찼으면 연결이 끊긴 지 가장 오래된 판부터 치운다 */
+  /** 새 판 자리가 있나. 꽉 찼으면 연결이 끊긴 지 가장 오래된 판부터 치우고, 그다음은 끝난 판 */
   const makeRoom = (): boolean => {
     if (sessions.size < (opts.maxSessions ?? MAX_SESSIONS)) return true;
     const [oldestIdle] = idleTimers.keys();
-    if (oldestIdle === undefined) return false;
-    dropSession(oldestIdle);
+    const id = oldestIdle ?? [...sessions.values()].find((s) => s.ended)?.id;
+    if (id === undefined) return false;
+    dropSession(id);
     return true;
   };
 
@@ -115,6 +121,12 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   }, opts.pingMs ?? PING_MS).unref();
 
   wss.on('connection', (ws: WebSocket) => {
+    if (wss.clients.size > (opts.maxConnections ?? MAX_CONNECTIONS)) {
+      ws.on('error', () => ws.terminate());
+      ws.send(JSON.stringify({ type: 'error', message: 'server-full' } satisfies ServerMsg));
+      ws.close(1013);
+      return;
+    }
     answered.add(ws);
     ws.on('pong', () => answered.add(ws));
     let session: GameSession | null = null;

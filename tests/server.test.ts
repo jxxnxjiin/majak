@@ -12,7 +12,7 @@ import { kindOf } from '../src/core/tiles.ts';
 import { nextRoundConfig, startMatch } from '../src/core/match.ts';
 import { legalActions, startRound, viewFor } from '../src/core/round.ts';
 import { wallFromScenario } from '../src/core/scenario.ts';
-import { hintsFor } from '../src/server/session.ts';
+import { GameSession, hintsFor } from '../src/server/session.ts';
 
 /** 메시지를 큐에 쌓고 조건에 맞는 걸 기다리는 작은 클라이언트 */
 class Client {
@@ -404,6 +404,89 @@ test('서버: / 는 3D 게임, /healthz 는 상태 확인', async () => {
     const get = async (path: string) => (await fetch(`http://127.0.0.1:${srv.port}${path}`)).text();
     assert.equal(await get('/healthz'), 'ok');
     assert.equal(await get('/'), await get('/3d.html'));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('도움말: 쿠이카에로 못 버리는 패는 추천하지 않는다', () => {
+  const s = startRound({ seed: 1, wall: wallFromScenario({ hands: ['234m123p789s5551z', '147m147p147s2345z', '258m258p258s2346z', '369m369p36s23466z'] }) }).state;
+  const view = viewFor(s, 0);
+  const legal = legalActions(s, 0).filter((a) => a.type === 'discard' && kindOf(a.tile) !== 31);
+  assert.ok(view.hand.concealed.some((t) => kindOf(t) === 31));
+  assert.ok(!hintsFor(view, legal).some((h) => h.kind === 31));
+});
+
+test('서버: 다른 봇이 응답했다는 중간 상태를 보내지 않는다', async () => {
+  const sent: ServerMsg[] = [];
+  const session = new GameSession('t', { seed: 'm4', botDelayMs: 0 });
+  session.attach((m) => sent.push(m));
+  for (let i = 0; i < 400 && !session.ended; i++) {
+    const ask = sent.filter((m) => m.type === 'ask').at(-1);
+    const n = sent.length;
+    if (sent.at(-1)?.type === 'roundEnd') session.handle({ type: 'next' });
+    else if (ask?.type === 'ask') session.handle({ type: 'action', action: ask.legal.find((a) => a.type === 'pass') ?? ask.legal.find((a) => a.type === 'discard')! });
+    for (let j = 0; j < 20 && sent.length === n; j++) await new Promise((r) => setImmediate(r));
+  }
+  session.close();
+  const views = sent.filter((m) => m.type === 'view').map((m) => m.view.phase);
+  assert.ok(views.some((p) => p.kind === 'response'));
+  assert.ok(!views.some((p, i) => p.kind === 'response' && views[i + 1]?.kind === 'response' && JSON.stringify(p) === JSON.stringify(views[i + 1])));
+});
+
+test('서버: 끝난 판은 접속 중이어도 자리를 내준다', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0, maxSessions: 1 });
+  try {
+    const a = new Client(srv.port), b = new Client(srv.port);
+    await Promise.all([a.opened, b.opened]);
+    a.send({ type: 'new', seed: 'test', length: 'east' });
+    for (;;) {
+      const m = await a.next('ask', 'roundEnd', 'matchEnd');
+      if (m.type === 'matchEnd') break;
+      a.send(m.type === 'ask' ? { type: 'action', action: choose(m.legal, m.hints) } : { type: 'next' });
+    }
+    b.send({ type: 'new' });
+    assert.equal((await b.next('session', 'error')).type, 'session');
+    a.send({ type: 'new' });
+    assert.equal((await a.next('error')).message, 'server-full');
+    a.close();
+    b.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: 접속 수도 제한하고, 넘친 접속은 안내 후 끊는다', async () => {
+  const srv = await startServer({ port: 0, maxConnections: 1 });
+  try {
+    const a = new Client(srv.port);
+    await a.opened;
+    const b = new Client(srv.port);
+    const closed = new Promise((r) => b.ws.addEventListener('close', r));
+    const winner = await Promise.race([b.next('error'), new Promise<null>((r) => setTimeout(() => r(null), 500))]);
+    assert.equal(winner?.message, 'server-full');
+    await closed;
+    a.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: 밀려난 탭을 닫아도 빈 판의 만료 시간이 늘어나지 않는다', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0, idleTtlMs: 300 });
+  try {
+    const a = new Client(srv.port), b = new Client(srv.port);
+    await Promise.all([a.opened, b.opened]);
+    a.send({ type: 'new' });
+    const { id } = await a.next('session');
+    b.send({ type: 'hello', sessionId: id });
+    await b.next('session');
+    b.close();
+    while (srv.sessions.get(id)!.connected) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 200));
+    a.close();
+    await new Promise((r) => setTimeout(r, 200));
+    assert.ok(!srv.sessions.has(id));
   } finally {
     await srv.close();
   }

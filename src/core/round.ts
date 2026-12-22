@@ -319,7 +319,7 @@ function doSwap(s: RoundState, seat: Seat, target: Seat, give: TileId): Step {
     state: {
       ...s,
       hands: replaceAt(mine, target, addTile(removeTile(s.hands[target], take), give)),
-      drawnTile: null, // 바꿔 온 패로 바로 쯔모 화료는 못 한다
+      drawnTile: null, // 이 차례에는 쯔모 화료, 깡, 구종구패를 못 한다 (turnActions)
       swapped: [...s.swapped, seat],
     },
     events: [],
@@ -349,9 +349,10 @@ function turnActions(s: RoundState, seat: Seat, ph: Extract<Phase, { kind: 'turn
   }
 
   if (s.drawnTile !== null && isWinningHand(hand) && evaluateWin(s, seat, null, s.drawnTile, 'tsumo')) out.push({ type: 'tsumo' });
-  if (canKyuushu(s, seat)) out.push({ type: 'kyuushu' });
+  // 울기 직후가 아닌데 쯔모패가 없으면 방금 바꿔치기한 것: 타패(리치 포함)만 할 수 있다
+  if (s.drawnTile !== null && canKyuushu(s, seat)) out.push({ type: 'kyuushu' });
 
-  if (canKanNow(s)) {
+  if (s.drawnTile !== null && canKanNow(s)) {
     const kinds = new Set(hand.concealed.map(kindOf));
     for (const k of kinds) {
       if (countKind(hand.concealed, k) === 4 && (!st.riichi || riichiAnkanOk(s, seat, k))) {

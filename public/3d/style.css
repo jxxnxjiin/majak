@@ -120,6 +120,10 @@ input:checked + .lamp { background: #ffd873; box-shadow: 0 0 0 1px #ffe9b0, 0 0 
 body:has(#peekBar.on) :is(#actions, #helper, .plate) { visibility: hidden !important; }
 #peekBar.on::after { transform: scaleX(1); transition: transform 1.5s linear; }
 
+#loading { position: fixed; inset: 0; margin: auto; height: fit-content; padding: 0 10vw; text-align: center; font-size: 20px; }
+#net { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); padding: 10px 18px; font-weight: 900; background: #7c1a14; border: 1px solid #ff8a6a; border-radius: 4px; z-index: 3; }
+#net[hidden] { display: none; }
+
 /* 외침: 먹으로 그은 띠 위에 */
 #shout { position: fixed; left: 0; right: 0; top: 34%; text-align: center; pointer-events: none; opacity: 0; transition: opacity .3s; }
 #shout.show { opacity: 1; transition: none; }
@@ -160,7 +164,9 @@ dialog td + td { text-align: right; font-weight: 900; }
 dialog .plus { color: #8fe39a; }
 dialog .minus, dialog p.minus { color: #ff9c80; }
 dialog .row-left { display: flex; gap: 10px; align-items: center; margin: 6px 0; color: var(--brass); font-size: 14px; }
-dialog .row { display: flex; gap: 12px; justify-content: center; margin-top: 8px; }
+/* 내용이 길어도 다음으로 가는 버튼은 항상 보이게 */
+dialog .row { position: sticky; bottom: -30px; display: flex; gap: 12px; justify-content: center; margin: 8px -38px -30px; padding: 12px 38px 26px; background: linear-gradient(transparent, #170908 30%); }
+dialog tr.me td { background: rgb(217 164 65 / .13); }
 /* 놋쇠 버튼 */
 dialog button { min-width: 122px; padding: 12px 24px; font-weight: 900; color: #dcc7a4; background: var(--grain), var(--wood); border: 1px solid var(--brass-dark); border-radius: 4px; box-shadow: inset 0 1px 0 rgb(255 200 140 / .3), 0 4px 0 #160b05, 0 8px 14px rgb(0 0 0 / .5); transition: filter .12s; }
 dialog button.primary { color: #2a1705; background: linear-gradient(180deg, #ffe2a0, #d9a441 45%, #a8741f); border-color: #ffe9b8; box-shadow: inset 0 1px 0 #fff3cf, 0 4px 0 #5d3d10, 0 8px 18px rgb(0 0 0 / .6); }
@@ -183,5 +189,28 @@ dialog button:active { transform: translateY(3px); box-shadow: 0 1px 0 #160b05; 
   .plate.rel0 { left: 8px; bottom: 8px; }
   #helper { left: 8px; bottom: 72px; }
   #helper { width: 230px; max-height: 38vh; }
+}
+/* 세로로 든 휴대폰: 설정을 점수판 아래로 내리고, 창은 폭을 다 쓴다 */
+@media (max-width: 600px) {
+  #menu { top: 112px; left: 8px; right: 8px; flex-wrap: wrap; gap: 0 6px; }
+  .tag { margin-top: 6px; }
+  .tag::before { display: none; }
+  #menu details { position: static; }
+  #menu dl { top: 82px; left: 0; right: 0; width: auto; }
+  /* 행동은 손패 위 탁자에, 도움말은 손패 아래 빈 곳에 */
+  #actions { left: 8px; right: 8px; bottom: 41vh; max-width: none; gap: 8px; justify-content: center; }
+  #helper { right: 8px; bottom: 62px; width: auto; max-height: 24vh; }
+  #actions .prompt { flex-basis: 100%; text-align: center; }
+  dialog { padding: 24px 18px 30px; }
+  dialog .row { margin-inline: -18px; padding-inline: 18px; }
+  dialog button { min-width: 0; padding: 12px 14px; }
+}
+@media (max-height: 520px) {
+  dialog { padding-top: 18px; }
+  dialog .neon { font-size: 34px; }
+  dialog .face { width: 40px; height: 40px; font-size: 22px; }
+  dialog .card { padding: 8px 10px; }
+  dialog p { margin: 4px 0; }
+  #helper .t { width: 19px; height: 26px; }
 }
 @media (prefers-reduced-motion: reduce) { .sign, #shout.show span { animation: none; } .tag { transition: none; } }

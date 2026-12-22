@@ -2,7 +2,7 @@
 const KEY = 'majak3d.session'; // 2D 디버그 화면과는 다른 대국
 
 export function connect({ onMessage, onStatus, onNoSession }) {
-  let ws;
+  let ws, takenOver = false; // 다른 창에 넘긴 뒤에는 다시 붙지 않는다. 붙으면 그 창의 판을 도로 뺏는다
   const send = (msg) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
   const open = () => {
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
@@ -15,12 +15,13 @@ export function connect({ onMessage, onStatus, onNoSession }) {
     ws.addEventListener('message', (e) => {
       const msg = JSON.parse(e.data);
       if (msg.type === 'session') localStorage.setItem(KEY, msg.id);
+      if (msg.type === 'error' && msg.message === 'taken-over') takenOver = true;
       if (msg.type === 'error' && msg.message === 'no-session') {
         localStorage.removeItem(KEY);
         onNoSession();
       } else onMessage(msg);
     });
-    ws.addEventListener('close', () => { onStatus(false); setTimeout(open, 1000); });
+    ws.addEventListener('close', () => { if (takenOver) return; onStatus(false); setTimeout(open, 1000); });
   };
   open();
   return send;
