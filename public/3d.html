@@ -17,17 +17,17 @@
   <div id="vignette"></div>
   <section id="info" aria-label="대국 정보"></section>
   <div id="menu">
+    <label><input type="checkbox" id="autoWin"> 자동 화료</label>
+    <label><input type="checkbox" id="noCalls"> 울기 안 함</label>
     <button id="newGame">새 대국</button>
     <details>
       <summary>조작법</summary>
-      패 클릭: 버리기<br>드래그: 둘러보기 (Space: 정면)<br>상대 클릭: 바라보기<br>←→ 와 Enter: 키보드로 버리기<br>T: 버릇 보기 (실험용)
+      패 클릭: 버리기<br>드래그: 둘러보기 (Space: 정면)<br>상대 클릭: 바라보고 버릇 살피기<br>←→ 와 Enter: 키보드로 버리기<br><span class="key" style="--c:#ffa51f"></span>도라 <span class="key" style="--c:#fff"></span>방금 버린 패<br><span class="key" style="--c:#ff4a26"></span>울거나 론할 수 있는 패
     </details>
   </div>
   <div id="shout" role="status"></div>
-  <div id="bottom">
-    <div id="hint"></div>
-    <div id="actions"></div>
-  </div>
+  <aside id="helper" aria-label="손 도움말"></aside>
+  <div id="actions"></div>
   <dialog id="dialog"></dialog>
   <script type="module" src="3d/main.js"></script>
 </body>

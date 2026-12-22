@@ -87,16 +87,36 @@ function wallPlacements(tilesLeft) {
   });
 }
 
+/** 도라 표시패 → 도라 (src/core/tiles.ts 의 doraFromIndicator 와 같음) */
+export function doraKind(indicator) {
+  const k = indicator >> 2;
+  if (k < 27) return k - (k % 9) + ((k % 9) + 1) % 9;
+  return k <= 30 ? 27 + ((k - 26) % 4) : 31 + ((k - 30) % 3);
+}
+const isRed = (id) => id === 16 || id === 52 || id === 88;
+
+/** 패 테두리 색: 울거나 론할 수 있는 패 > 마우스로 고른 패와 같은 종류 > 방금 버린 패 > 도라 */
+function markOf(p, v, opts, dora) {
+  if (p.id === null || p.pose === 'down') return null;
+  if (p.zone === 'river' && p.id === opts.callable) return 'call';
+  if (opts.same !== undefined && p.zone !== 'hand' && p.id >> 2 === opts.same) return 'same';
+  if (p.zone === 'river' && p.id === opts.last) return 'last';
+  return isRed(p.id) || dora.has(p.id >> 2) ? 'dora' : null;
+}
+
 /**
+ * opts.callable: 지금 울거나 론할 수 있는 버림패, opts.last: 마지막 버림패, opts.same: 강조할 패 종류
  * opts.revealed: 국이 끝나고 공개된 손 { 좌석: Hand }
  * opts.lift(id): 내 손패를 얼마나 들어 올릴지
  */
 export function layoutTable(v, opts = {}) {
-  return [
+  const dora = new Set(v.doraIndicators.map(doraKind));
+  const all = [
     ...wallPlacements(v.tilesLeft),
     ...[0, 1, 2, 3].flatMap((seat) => {
       const rel = relOf(seat, v.seat);
       return [...handPlacements(v, seat, rel, opts), ...riverPlacements(v, seat, rel), ...meldPlacements(v, seat, rel)];
     }),
   ];
+  return all.map((p) => ({ ...p, mark: markOf(p, v, opts, dora) }));
 }

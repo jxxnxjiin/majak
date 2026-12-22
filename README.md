@@ -42,9 +42,10 @@ src/core/       순수 로직 (네트워크, 화면, AI를 모름)
   match.ts      반장전/동풍전 진행: 점수, 연짱, 본장, 공탁, 종료 판정
   round.ts      한 국 상태 머신: startRound / legalActions / applyAction / viewFor
   rules.ts      룰 옵션 (적도라, 쿠이탄, 더블론 ...)
+  waitAnalysis.ts 텐파이 분석: 대기패별 역/점수/남은 장수, 후리텐 (화면 도움말용)
   scenario.ts   테스트용: 배패/쯔모 순서를 지정한 패산
 src/players/    Player 인터페이스, SimpleBot(유효패 최대), 테스트용 Random/Tsumogiri 봇
-src/game/       playRound / playMatch 드라이버 (+ 리플레이), 텍스트 로그
+src/game/       playRound / playMatch 드라이버 (+ 리플레이), 텍스트 로그, tells.ts(봇 버릇)
 src/server/     protocol.ts (클라이언트↔서버 JSON 메시지), session.ts (사람 1 + 봇 3 대국, 재접속),
                 server.ts (정적 파일 + WebSocket /ws)
 public/         디버그 클라이언트 (빌드 없는 HTML/JS). 3D 클라이언트도 같은 프로토콜을 쓰면 됨
@@ -58,6 +59,7 @@ scripts/oracle/ 점수 계산 교차검증 (랜덤 화료 생성기 + Python 비
 
 1. **상태는 액션을 쌓아서 만든다.** `state = reduce(state, action)` 형태 + 시드 고정. 로그만 있으면 판을 그대로 재현할 수 있다.
 2. **플레이어마다 보이는 정보를 분리한다.** 남의 손패는 클라이언트나 봇에게 절대 보내지 않는다.
+   예외로 봇의 "버릇"(`game/tells.ts`)은 숨은 손패에서 확률로 뽑은 신호를 일부러 보낸다. 손패나 샹텐 자체는 보내지 않는다.
 3. **할 수 있는 행동은 서버가 계산한다.** 사람이든 봇이든 그 목록에서 고르기만 한다.
 4. 울기 우선순위는 론 > 퐁·깡 > 치. 동시 응답을 모두 받은 뒤 판정한다.
 

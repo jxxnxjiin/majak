@@ -8,6 +8,8 @@ import { startServer } from '../src/server/server.ts';
 import type { ServerMsg } from '../src/server/protocol.ts';
 import type { Action } from '../src/core/round.ts';
 import { kindOf } from '../src/core/tiles.ts';
+import { nextRoundConfig, startMatch } from '../src/core/match.ts';
+import { startRound } from '../src/core/round.ts';
 
 /** 메시지를 큐에 쌓고 조건에 맞는 걸 기다리는 작은 클라이언트 */
 class Client {
@@ -118,6 +120,24 @@ test('서버: 동풍전 한 판 끝까지 + 재접속 + 잘못된 행동 거부'
   }
 });
 
+test('서버: 세션 id 로 패산을 계산할 수 없다', async () => {
+  // 예전엔 시드를 안 주면 세션 id 가 그대로 시드라서, 클라이언트가 남의 손패까지 재현할 수 있었음
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'new' });
+    const { id } = await c.next('session');
+    const { view, tells } = await c.next('view');
+    const guess = startRound(nextRoundConfig(startMatch({ seed: id }))).state;
+    assert.notDeepEqual(guess.hands[0].concealed, view.hand.concealed);
+    assert.deepEqual(tells, []);
+    c.close();
+  } finally {
+    await srv.close();
+  }
+});
+
 test('서버: public 밖 파일은 못 읽음', async () => {
   const srv = await startServer({ port: 0, botDelayMs: 0 });
   try {
@@ -169,6 +189,70 @@ test('서버: config 메시지로 봇 생각 시간을 바꾼다 (0~5000ms로 �
     assert.equal(await setAndRead(-3), 0);
     assert.equal(await setAndRead('abc'), 0); // 숫자가 아니면 무시
     c.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: 이상한 메시지를 받아도 꺼지지 않고 판이 이어진다', async () => {
+  // 예전엔 null 하나로 핸들러에서 예외가 나 서버 전체가 종료됐음
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const c = new Client(srv.port);
+    await c.opened;
+    for (const bad of [null, 1, 'x', [], {}]) {
+      c.send(bad);
+      await c.next('error');
+    }
+    c.send({ type: 'new', seed: { a: 1 } });
+    const { id } = await c.next('session');
+    const ask = await c.next('ask');
+    const inGame = [null, { type: 'nope' }, { type: 'action' }, { type: 'action', action: null }, { type: 'config', botDelayMs: { toString: 1, valueOf: 1 } }];
+    for (const bad of inGame) {
+      c.send(bad);
+      await c.next('error');
+    }
+
+    // 너무 큰 메시지는 그 연결만 끊긴다
+    const big = new Client(srv.port);
+    await big.opened;
+    const closed = new Promise<void>((r) => big.ws.addEventListener('close', () => r()));
+    big.ws.send('x'.repeat(1024 * 1024));
+    await closed;
+
+    c.send({ type: 'hello', sessionId: id });
+    assert.deepEqual((await c.next('ask')).legal, ask.legal);
+    c.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: 같은 세션을 연 탭 중 하나를 닫아도 남은 탭의 판은 안 지워진다', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0, idleTtlMs: 50 });
+  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  const closeTab = (c: Client) =>
+    new Promise<void>((r) => {
+      c.ws.addEventListener('close', () => r());
+      c.close();
+    });
+  try {
+    const a = new Client(srv.port);
+    await a.opened;
+    a.send({ type: 'new' });
+    const { id } = await a.next('session');
+    const b = new Client(srv.port);
+    await b.opened;
+    b.send({ type: 'hello', sessionId: id });
+    await b.next('session');
+
+    await closeTab(a);
+    await wait(200);
+    assert.ok(srv.sessions.has(id));
+
+    await closeTab(b);
+    await wait(200);
+    assert.ok(!srv.sessions.has(id));
   } finally {
     await srv.close();
   }

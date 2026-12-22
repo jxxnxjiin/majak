@@ -19,26 +19,50 @@ button.primary, button.on { background: var(--gold); border-color: var(--gold); 
 .tiles .gap { width: 8px; }
 
 /* 상대 얼굴을 가리지 않게 맨 위에 얇게 */
-#info { position: fixed; left: 12px; top: 10px; max-width: calc(100vw - 150px); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
+#info { position: fixed; left: 12px; top: 10px; max-width: calc(100vw - 340px); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
 #info:empty { display: none; }
 #info h1 { font-size: 16px; margin: 0; }
 #info .sub { color: var(--muted); font-size: 13px; }
 #info .player { display: flex; gap: 6px; padding: 1px 8px; border-radius: 4px; }
 #info .player.turn { background: rgb(217 164 65 / .25); }
-.badge { color: #ffb09c; font-size: 12px; align-self: center; }
+.badge { font-size: 12px; font-weight: 700; align-self: center; border-radius: 4px; padding: 0 6px; }
+.badge.riichi { background: #a86a08; }
+.badge.tenpai { background: #1f6b3c; }
+.badge.furiten { background: #a3281a; }
+.dealer { color: #ff8a70; font-weight: 700; }
+.t.is-dora { outline: 2px solid #ffa51f; }
+.key { display: inline-block; width: 10px; height: 13px; border: 2px solid var(--c); border-radius: 2px; margin-right: 3px; }
 
 #menu { position: fixed; right: 16px; top: 12px; text-align: right; }
+#menu label { margin-right: 8px; font-size: 13px; cursor: pointer; }
 #menu details { margin-top: 8px; font-size: 13px; color: var(--muted); }
 #menu summary { cursor: pointer; }
 
-#shout { position: fixed; left: 0; right: 0; top: 30%; text-align: center; pointer-events: none; font-size: clamp(28px, 5vw, 60px); font-weight: 800; text-shadow: 0 3px 16px #000, 0 0 30px rgb(210 64 47 / .8); opacity: 0; transition: opacity .3s; }
+#shout { position: fixed; left: 0; right: 0; top: 32%; padding: 0 8vw; text-align: center; pointer-events: none; font-size: clamp(28px, 5vw, 60px); font-weight: 800; text-shadow: 0 3px 16px #000, 0 0 30px rgb(210 64 47 / .8); opacity: 0; transition: opacity .3s; }
 #shout.show { opacity: 1; transition: none; }
 
-#bottom { position: fixed; left: 0; right: 0; bottom: 27vh; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
-#actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; pointer-events: auto; }
-#actions .prompt { text-shadow: 0 1px 6px #000; }
-#hint { background: var(--panel); border-radius: 6px; padding: 4px 12px; }
-#hint:empty { display: none; }
+/* 행동 버튼: 놓치지 않게 크게, 종류마다 다른 색 */
+#actions { position: fixed; right: 4vw; bottom: 25vh; max-width: 62vw; display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+#actions:empty { display: none; }
+#actions button { font-size: 21px; font-weight: 800; padding: 10px 22px; border-width: 2px; box-shadow: 0 4px 16px rgb(0 0 0 / .6); }
+#actions button.riichi { background: #a86a08; border-color: #ffc65a; }
+#actions button.chi { background: #1f6b3c; border-color: #7bd79b; }
+#actions button.pon { background: #1f4f8c; border-color: #7db7ff; }
+#actions button.kan { background: #62318c; border-color: #cb9bff; }
+#actions .prompt { background: var(--panel); border-radius: 6px; padding: 8px 12px; }
+
+/* 손 도움말: 대기패, 역, 점수 */
+#helper { position: fixed; left: 12px; bottom: 25vh; width: 290px; max-height: 42vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+#helper:empty { display: none; }
+#helper h2 { font-size: 16px; margin: 0 0 4px; }
+#helper .wait { display: flex; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+#helper .wait.gone { opacity: .5; }
+#helper .left { font-weight: 700; min-width: 30px; }
+#helper .yaku { font-size: 13px; line-height: 1.3; }
+#helper .worth { color: var(--gold); font-weight: 700; font-size: 14px; }
+#helper .wait .badge { margin-left: auto; white-space: nowrap; }
+#helper .warn { color: #ffb09c; font-size: 14px; padding: 2px 0 6px; }
+#helper .note { color: var(--muted); font-size: 12px; margin-top: 4px; }
 
 dialog { color: var(--ink); background: rgb(16 10 8 / .93); border: 1px solid var(--line); border-radius: 12px; padding: 24px 28px; width: min(620px, 92vw); max-height: 88vh; overflow: auto; }
 dialog::backdrop { background: rgb(0 0 0 / .35); }
@@ -51,4 +75,5 @@ dialog td { padding: 3px 0; border-top: 1px solid var(--line); }
 dialog td + td { text-align: right; }
 dialog .plus { color: #8fd694; }
 dialog .minus { color: #ff9c80; }
+dialog .row-left { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
 dialog .row { display: flex; gap: 10px; justify-content: flex-end; }

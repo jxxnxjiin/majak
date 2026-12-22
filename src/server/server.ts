@@ -27,11 +27,15 @@ const MIME: Record<string, string> = {
 
 /** 연결이 끊긴 세션을 얼마나 살려둘지 */
 const IDLE_TTL_MS = 30 * 60 * 1000;
+/** 클라이언트 메시지는 전부 짧다. 이보다 크면 ws 가 연결을 끊는다 */
+const MAX_MESSAGE_BYTES = 16 * 1024;
 
 export interface ServerOptions {
   port?: number;
   host?: string;
   botDelayMs?: number;
+  /** 연결 없는 세션을 지우기까지 (기본 30분). 테스트용 */
+  idleTtlMs?: number;
 }
 
 export interface RunningServer {
@@ -62,7 +66,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     }
   });
 
-  const wss = new WebSocketServer({ server: http, path: '/ws' });
+  const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: MAX_MESSAGE_BYTES });
 
   const dropSession = (id: string) => {
     sessions.get(id)?.close();
@@ -71,27 +75,28 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     idleTimers.delete(id);
   };
 
+  /** 이 연결을 세션에서 뗀다. 다른 탭이 붙어 있으면 세션은 그대로 둔다 */
+  const release = (s: GameSession, send: Send) => {
+    s.detach(send);
+    if (s.connected || !sessions.has(s.id)) return;
+    clearTimeout(idleTimers.get(s.id));
+    idleTimers.set(s.id, setTimeout(() => dropSession(s.id), opts.idleTtlMs ?? IDLE_TTL_MS).unref());
+  };
+
   wss.on('connection', (ws: WebSocket) => {
     let session: GameSession | null = null;
     const send: Send = (msg) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
     };
     const bind = (s: GameSession) => {
-      if (session && session !== s) session.detach(send);
+      if (session && session !== s) release(session, send);
       session = s;
       clearTimeout(idleTimers.get(s.id));
       idleTimers.delete(s.id);
       s.attach(send);
     };
 
-    ws.on('message', (data) => {
-      let msg: ClientMsg;
-      try {
-        msg = JSON.parse(String(data));
-      } catch {
-        send({ type: 'error', message: 'JSON 아님' });
-        return;
-      }
+    const receive = (msg: ClientMsg) => {
       if (msg.type === 'hello') {
         const s = msg.sessionId ? sessions.get(msg.sessionId) : undefined;
         if (s) bind(s);
@@ -100,7 +105,8 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         if (session) dropSession(session.id);
         const id = randomUUID();
         const s = new GameSession(id, {
-          seed: msg.seed || id,
+          // id 는 클라이언트에 보내므로 시드로 쓰면 패산이 새어 나간다
+          seed: typeof msg.seed === 'string' && msg.seed ? msg.seed : randomUUID(),
           length: msg.length === 'east' ? 'east' : 'south',
           botDelayMs: opts.botDelayMs,
         });
@@ -111,13 +117,23 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       } else {
         send({ type: 'error', message: '세션 없음: 먼저 new 를 보내줘' });
       }
+    };
+
+    ws.on('message', (data) => {
+      // 여기서 예외가 새면 서버 전체가 꺼진다: 뭐가 오든 그 연결에만 에러로 답한다
+      try {
+        receive(JSON.parse(String(data)));
+      } catch (e) {
+        console.warn('[ws] 잘못된 메시지:', (e as Error).message);
+        send({ type: 'error', message: '잘못된 메시지' });
+      }
     });
 
+    // 깨진 프레임/너무 큰 메시지. 듣는 곳이 없으면 예외가 되어 서버가 꺼진다 (연결은 ws 가 닫음)
+    ws.on('error', (e) => console.warn('[ws] 연결 오류:', e.message));
+
     ws.on('close', () => {
-      const s = session;
-      if (!s) return;
-      s.detach(send);
-      idleTimers.set(s.id, setTimeout(() => dropSession(s.id), IDLE_TTL_MS).unref());
+      if (session) release(session, send);
     });
   });
 

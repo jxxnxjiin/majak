@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { layoutTable, relOf } from './layout.js';
 import { createTableView } from './tableView.js';
-import { createRoom } from './room.js';
+import { createRiichiSticks, createRoom } from './room.js';
 import { createCharacter } from './characters.js';
 import { connect } from './connection.js';
 import { clack, unlockAudio } from './sound.js';
@@ -39,7 +39,8 @@ addEventListener('resize', resize);
 resize();
 
 const updateRoom = createRoom(scene);
-const bots = [1, 2, 3].map(createCharacter); // bots[rel - 1]
+const setRiichiSticks = createRiichiSticks(scene);
+export const bots = [1, 2, 3].map(createCharacter); // bots[rel - 1]
 bots.forEach((b) => scene.add(b.root));
 export const table = createTableView(scene, {
   onDiscard: (rel, point) => bots[rel - 1]?.reach(point, 0.75),
@@ -49,21 +50,24 @@ export const table = createTableView(scene, {
 // ---------- 상태 ----------
 
 const NO_ASK = { ask: null, riichiMode: false, selected: null };
-export let state = { ...NO_ASK, view: null, names: [], revealed: {} };
+export let state = { ...NO_ASK, view: null, tenpai: null, last: null, names: [], revealed: {} };
 const update = (patch, opts) => { state = { ...state, ...patch }; render(opts); };
 
 /** 지금 버릴 수 있는 행동들 (리치 모드면 리치 선언만) */
 const discards = () => (state.ask?.legal ?? []).filter((a) => a.type === 'discard' && !!a.riichi === state.riichiMode);
 
 function render(opts) {
-  const { view, ask, riichiMode, selected, names, revealed } = state;
+  const { view, ask, riichiMode, selected, names, revealed, tenpai, last } = state;
   if (!view) return;
   const riichiTiles = new Set(riichiMode ? discards().map((a) => a.tile) : []);
   const lift = (id) => (id !== null && id === selected ? 0.18 : riichiTiles.has(id) ? 0.09 : 0);
-  table.sync(layoutTable(view, { revealed, lift }), opts);
-  hud.showInfo(view, names);
+  const callable = ask && view.phase.kind === 'response' ? view.phase.tile : null;
+  const same = selected === null ? undefined : selected >> 2;
+  table.sync(layoutTable(view, { revealed, lift, callable, last, same }), opts);
+  setRiichiSticks([0, 1, 2, 3].map((rel) => view.riichi[(view.seat + rel) % 4]));
+  hud.showInfo(view, names, tenpai);
   hud.showActions(ask, view, names, { act, riichiMode, toggleRiichi: () => update({ riichiMode: !riichiMode, selected: null }) });
-  hud.showHint(selected === null ? null : ask?.hints.find((h) => h.kind === selected >> 2));
+  hud.showHelper({ ask, selected, tenpai, riichiMode });
 }
 
 function act(action) {
@@ -97,15 +101,29 @@ function announce(prev, next) {
   return r.wins.map((w) => `${state.names[w.winner]} ${w.from === null ? '쯔모!' : '론!'}`).join(' ');
 }
 
-function onView(view) {
+/** 방금 강에 놓인 패. 새로 버린 게 없으면 이전 값 유지 */
+function lastDiscard(prev, next) {
+  const seat = [0, 1, 2, 3].find((s) => next.discards[s].length > prev.discards[s].length);
+  return seat === undefined ? state.last : next.discards[seat].at(-1).tile;
+}
+
+function onView({ view, tenpai, tells }) {
+  bots.forEach((b) => { b.tell = tells.some((s) => relOf(s, view.seat) === b.seat); });
   const continues = sameRound(state.view, view);
   const text = continues ? announce(state.view, view) : null;
-  update({ view, revealed: {}, ...NO_ASK }, { snap: !continues });
+  const last = continues ? lastDiscard(state.view, view) : null;
+  update({ view, tenpai, last, revealed: {}, ...NO_ASK }, { snap: !continues });
   if (text) hud.shout(text);
 }
 
+const checked = (id) => document.getElementById(id).checked;
+
 function onAsk(ask) {
+  const win = ask.legal.find((a) => a.type === 'tsumo' || a.type === 'ron');
+  const pass = ask.legal.find((a) => a.type === 'pass');
+  if (!win && pass && checked('noCalls')) { send({ type: 'action', action: pass }); return; }
   update({ ...NO_ASK, ask });
+  if (win && checked('autoWin')) setTimeout(() => { if (state.ask === ask) act(win); }, 500);
   // 리치 후에 쯔모기리밖에 할 게 없으면 알아서 버린다
   if (ask.legal.length === 1 && state.view.riichi[state.view.seat]) {
     setTimeout(() => { if (state.ask === ask) act(ask.legal[0]); }, 700);
@@ -115,15 +133,17 @@ function onAsk(ask) {
 let resultTimer;
 function onRoundEnd(info) {
   const open = [...info.wins.map((w) => [w.winner, w.hand]), ...info.tenpaiHands.map((t) => [t.seat, t.hand])];
-  update({ ...NO_ASK, revealed: Object.fromEntries(open) });
+  update({ ...NO_ASK, tenpai: null, revealed: Object.fromEntries(open) });
   // 손패가 펼쳐지는 걸 잠깐 보여준 뒤 결과창
-  resultTimer = setTimeout(() => hud.showRoundEnd(info, state.names, () => send({ type: 'next' })), 1600);
+  resultTimer = setTimeout(() => hud.showRoundEnd(info, state.names, state.view.doraIndicators, () => send({ type: 'next' })), 1600);
 }
 
 const newGame = (length) => {
   clearTimeout(resultTimer);
   state = { ...state, ...NO_ASK, view: null, revealed: {} };
-  send({ type: 'new', length });
+  // 주소 뒤에 ?seed=abc 를 붙이면 같은 패산으로 다시 칠 수 있다
+  const seed = new URLSearchParams(location.search).get('seed');
+  send({ type: 'new', length, ...(seed ? { seed } : {}) });
 };
 
 const send = connect({
@@ -135,7 +155,7 @@ const send = connect({
         clearTimeout(resultTimer);
         state = { ...state, ...NO_ASK, view: null, names: msg.names };
         break;
-      case 'view': onView(msg.view); break;
+      case 'view': onView(msg); break;
       case 'ask': onAsk({ legal: msg.legal, hints: msg.hints }); break;
       case 'roundEnd': onRoundEnd(msg.info); break;
       case 'matchEnd': hud.showMatchEnd(msg.ranking, () => hud.showStart(newGame, false)); break;
@@ -173,8 +193,10 @@ function turnHead(yaw, pitch) {
 function observe(bot) {
   const d = bot.headPosition().sub(camera.position);
   turnHead(Math.atan2(-d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)) - 0.12);
-  if (bot.tell) hud.shout(bot.hint);
-  else if (state.view) hud.shout(state.names.find((_, s) => relOf(s, state.view.seat) === bot.seat));
+  if (!state.view) return;
+  const seat = (state.view.seat + bot.seat) % 4;
+  const riichi = state.view.riichi[seat];
+  hud.shout(`${state.names[seat]}: ${riichi ? '리치를 걸고 이쪽을 노려본다' : bot.tell ? bot.hint : '별다른 낌새가 없다'}`);
 }
 
 let drag = null;
@@ -215,7 +237,6 @@ addEventListener('keydown', (e) => {
   unlockAudio();
   if (e.target.closest?.('button, dialog, summary')) return; // 버튼에 포커스가 있으면 버튼이 처리
   if (e.code === 'Space') { turnHead(HOME.yaw, HOME.pitch); e.preventDefault(); }
-  if (e.code === 'KeyT') { const on = !bots.every((b) => b.tell); bots.forEach((b) => { b.tell = on; }); }
   if (e.code === 'Enter') discardSelected();
   if (e.code !== 'ArrowLeft' && e.code !== 'ArrowRight') return;
   const legal = new Set(discards().map((a) => a.tile));

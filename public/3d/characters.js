@@ -2,7 +2,7 @@
  * 임시 인형 캐릭터.
  * 직접 만든 캐릭터(GLB)로 바꿀 때 main.js 가 쓰는 건 아래 네 가지뿐이다:
  *   root               클릭 판정용 3D 객체
- *   tell               버릇이 나오는 중인가 (true/false)
+ *   tell               버릇이 나오는 중인가 (true/false, 서버가 정함)
  *   reach(점, 초)      손을 그 위치(월드 좌표)로 뻗었다가 되돌림
  *   update(t, dt)      매 프레임 호출
  */
@@ -71,7 +71,7 @@ export function createCharacter(seat) {
       const p = t + seat * 1.7;
       const on = (name) => this.tell && look.tell === name;
       body.position.y = Math.sin(p * 1.5) * 0.02;
-      body.position.x = on('shake') ? Math.sin(t * 43) * 0.018 : 0;
+      body.position.x = on('shake') ? Math.sin(t * 43) * 0.03 : 0;
       const glance = on('glance') && Math.sin(p * 2.4) > 0.1;
       const targetX = glance ? -0.55 : -0.12 + Math.sin(p * 0.6) * 0.04;
       const targetY = glance ? 0 : Math.sin(p * 0.37) * 0.35;

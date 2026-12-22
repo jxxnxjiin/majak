@@ -8,10 +8,14 @@ import { applyRoundResult, nextRoundConfig, ranking, startMatch, type MatchLengt
 import { sameAction, viewFor, visibleCounts, type Action, type GameEvent, type PlayerView, type RoundState } from '../core/round.ts';
 import { uraDoraIndicators } from '../core/wall.ts';
 import { discardOptions } from '../core/shanten.ts';
-import { countsFromTiles } from '../core/tiles.ts';
+import { countsFromTiles, kindOf } from '../core/tiles.ts';
+import { analyzeTenpai, totalPoints } from '../core/waitAnalysis.ts';
+import { createRng, type Rng } from '../core/rng.ts';
+import { DEFAULT_RULES } from '../core/rules.ts';
 import { YAKU_NAMES } from '../core/scoring/score.ts';
-import type { Seat } from '../core/hand.ts';
+import { handShanten, removeTile, type Seat } from '../core/hand.ts';
 import { playRound } from '../game/playRound.ts';
+import { nextTells, TELL_PROFILES } from '../game/tells.ts';
 import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
 import { SimpleBot } from '../players/simpleBot.ts';
 import type { Player } from '../players/types.ts';
@@ -23,6 +27,9 @@ export class SessionClosedError extends Error {}
 
 /** 프론트에서 정할 수 있는 봇 생각 시간 상한 */
 export const MAX_BOT_DELAY_MS = 5000;
+
+/** 룰 옵션을 고를 수 있게 되면(M7) 세션 설정으로 옮긴다 */
+const RULES = DEFAULT_RULES;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const WIND = ['東', '南', '西', '北'];
@@ -86,7 +93,17 @@ class Paced implements Player {
 function hintsFor(view: PlayerView, legal: Action[]): DiscardHint[] {
   if (!legal.some((a) => a.type === 'discard')) return [];
   const opts = discardOptions(countsFromTiles(view.hand.concealed), view.hand.melds.length, visibleCounts(view));
-  return opts.map((o) => ({ kind: o.kind, shanten: o.shanten, ukeire: o.ukeire, ukeireCount: o.ukeireCount }));
+  return opts.map((o) => {
+    const tile = view.hand.concealed.find((x) => kindOf(x) === o.kind)!;
+    const tenpai = o.shanten === 0 ? analyzeTenpai(view, removeTile(view.hand, tile), RULES, o.kind) : null;
+    return { kind: o.kind, shanten: o.shanten, ukeire: o.ukeire, ukeireCount: o.ukeireCount, tenpai };
+  });
+}
+
+/** 지금 내 대기. 쯔모한 패가 있으면 빼고 본다 */
+function currentTenpai(view: PlayerView) {
+  if (view.hand.concealed.length % 3 === 2 && view.drawnTile === null) return null; // 치/퐁 직후
+  return analyzeTenpai(view, view.drawnTile === null ? view.hand : removeTile(view.hand, view.drawnTile), RULES);
 }
 
 export interface SessionOptions {
@@ -107,7 +124,9 @@ export class GameSession {
   private human: RemotePlayer;
   private send: Send | null = null;
   private closed = false;
-  private lastView: PlayerView | null = null;
+  private lastView: Extract<ServerMsg, { type: 'view' }> | null = null;
+  private tells: Seat[] = [];
+  private tellRng: Rng;
   private lastRoundEnd: RoundEndInfo | null = null;
   private waitNext: (() => void) | null = null;
   private finalRanking: Extract<ServerMsg, { type: 'matchEnd' }>['ranking'] | null = null;
@@ -127,6 +146,7 @@ export class GameSession {
       botDelayMs: opts.botDelayMs ?? 1000,
     };
     this.seat = this.opts.humanSeat;
+    this.tellRng = createRng(`${opts.seed}:tells`);
     this.human = new RemotePlayer(this.opts.humanName, this);
     const botNames = ['냥봇', '멍봇', '삐봇'];
     let b = 0;
@@ -149,7 +169,7 @@ export class GameSession {
     this.send = send;
     send({ type: 'session', id: this.id, seat: this.seat, names: this.names, botDelayMs: this.opts.botDelayMs });
     for (const text of this.logTail) send({ type: 'log', text });
-    if (this.lastView) send({ type: 'view', view: this.lastView });
+    if (this.lastView) send(this.lastView);
     if (this.finalRanking) send({ type: 'matchEnd', ranking: this.finalRanking });
     else if (this.waitNext && this.lastRoundEnd) send({ type: 'roundEnd', info: this.lastRoundEnd });
     else this.sendAsk();
@@ -157,6 +177,10 @@ export class GameSession {
 
   detach(send: Send): void {
     if (this.send === send) this.send = null;
+  }
+
+  get connected(): boolean {
+    return this.send !== null;
   }
 
   close(): void {
@@ -190,6 +214,8 @@ export class GameSession {
         return;
       }
       this.opts.botDelayMs = Math.round(Math.min(MAX_BOT_DELAY_MS, Math.max(0, ms)));
+    } else {
+      this.emit({ type: 'error', message: '모르는 메시지' });
     }
   }
 
@@ -211,7 +237,7 @@ export class GameSession {
   // ---------- 진행 ----------
 
   private async run(): Promise<void> {
-    let match = startMatch({ seed: this.opts.seed, length: this.opts.length });
+    let match = startMatch({ seed: this.opts.seed, length: this.opts.length, rules: RULES });
     let guard = 0;
     while (!match.ended) {
       if (++guard > 200) throw new Error('국이 너무 많음');
@@ -219,10 +245,12 @@ export class GameSession {
       const rec = await playRound(cfg, this.players, {
         onState: (s) => {
           this.throwIfClosed();
-          this.lastView = viewFor(s, this.seat);
-          this.emit({ type: 'view', view: this.lastView });
+          const view = viewFor(s, this.seat);
+          this.lastView = { type: 'view', view, tenpai: currentTenpai(view), tells: this.tells };
+          this.emit(this.lastView);
         },
-        onEvent: (e) => {
+        onEvent: (e, s) => {
+          this.updateTells(e, s);
           const line = this.describe(e);
           if (line) this.log(line);
         },
@@ -240,6 +268,14 @@ export class GameSession {
     this.finalRanking = ranking(match.scores).map((seat) => ({ seat, name: this.names[seat], score: match.scores[seat] }));
     this.log(`종국! ${this.finalRanking.map((r, i) => `${i + 1}위 ${r.name} ${r.score}`).join(' · ')}`);
     this.emit({ type: 'matchEnd', ranking: this.finalRanking });
+  }
+
+  private updateTells(e: GameEvent, s: RoundState): void {
+    if (e.type === 'start') this.tells = [];
+    if (e.type !== 'discard' || e.seat === this.seat) return;
+    const profile = TELL_PROFILES[(e.seat - this.seat + 3) % 4]; // 하가부터 0, 1, 2
+    const hand = { shanten: handShanten(s.hands[e.seat]), riichi: s.seats[e.seat].riichi !== null };
+    this.tells = nextTells(this.tells, e.seat, hand, profile, this.tellRng);
   }
 
   /** 사람 눈에 보이는 이벤트만 로그로 (남의 쯔모패는 비밀) */
@@ -301,6 +337,7 @@ function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, name
         han: sc.han,
         fu: sc.fu,
         limit: sc.limit ? LIMIT_NAMES[sc.limit] : null,
+        points: totalPoints(sc, w.from === null, w.winner === s.config.dealer),
         uraIndicators: riichi ? ura.slice(0, s.wall.doraRevealed) : [],
       };
     });

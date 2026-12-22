@@ -37,6 +37,24 @@ const smokeTex = canvasTexture(128, 128, (g) => {
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
 });
 
+/** 리치한 사람 앞에 놓이는 천점봉. set([rel 별 리치 여부]) */
+export function createRiichiSticks(scene) {
+  const white = new THREE.MeshStandardMaterial({ color: 0xf4efe2, roughness: 0.3 });
+  const dot = new THREE.MeshBasicMaterial({ color: 0xc8201c });
+  const sticks = [0, 1, 2, 3].map((rel) => {
+    const g = new THREE.Group();
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.05, 0.11), white);
+    bar.castShadow = true;
+    const mark = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.06, 12), dot);
+    g.add(bar, mark);
+    g.position.set(0, 0.035, 0.86).applyAxisAngle(new THREE.Vector3(0, 1, 0), rel * Math.PI / 2);
+    g.rotation.y = rel * Math.PI / 2;
+    scene.add(g);
+    return g;
+  });
+  return (riichi) => sticks.forEach((s, rel) => { s.visible = riichi[rel]; });
+}
+
 export function createRoom(scene) {
   scene.background = new THREE.Color(0x050404);
   scene.fog = new THREE.Fog(0x0a0706, 10, 26);

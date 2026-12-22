@@ -6,6 +6,7 @@
  */
 import type { Action, PlayerView } from '../core/round.ts';
 import type { Hand, Seat } from '../core/hand.ts';
+import type { TenpaiInfo } from '../core/waitAnalysis.ts';
 import type { Kind, TileId } from '../core/tiles.ts';
 import type { MatchLength } from '../core/match.ts';
 
@@ -32,6 +33,8 @@ export interface DiscardHint {
   /** 유효패 종류와 남은 장수 */
   ukeire: Array<{ kind: Kind; remaining: number }>;
   ukeireCount: number;
+  /** 버린 뒤 텐파이면 대기패별 역과 점수 */
+  tenpai: TenpaiInfo | null;
 }
 
 export interface WinSummary {
@@ -47,6 +50,8 @@ export interface WinSummary {
   fu: number;
   /** 만관/하네만/... 없으면 null */
   limit: string | null;
+  /** 화료 점수 합계 (본장/공탁 제외) */
+  points: number;
   uraIndicators: TileId[];
 }
 
@@ -65,8 +70,12 @@ export interface RoundEndInfo {
 
 export type ServerMsg =
   | { type: 'session'; id: string; seat: Seat; names: string[]; botDelayMs: number }
-  /** 판 상태가 바뀔 때마다 */
-  | { type: 'view'; view: PlayerView }
+  /**
+   * 판 상태가 바뀔 때마다.
+   * tenpai: 내 손이 텐파이면 대기 분석 (쯔모한 패는 빼고 봄)
+   * tells: 버릇이 나오고 있는 봇 좌석. 숨은 손패에서 확률로 뽑은 힌트라 일부러 보내는 것 (game/tells.ts)
+   */
+  | { type: 'view'; view: PlayerView; tenpai: TenpaiInfo | null; tells: Seat[] }
   /** 내가 결정할 차례. hints 는 타패 후보 분석 (디버그용 도움말) */
   | { type: 'ask'; legal: Action[]; hints: DiscardHint[] }
   /** 사람이 읽을 로그 한 줄 */

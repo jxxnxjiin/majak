@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SEATS, viewFor, type PlayerView } from '../src/core/round.ts';
 import { playRound } from '../src/game/playRound.ts';
+import { doraFromIndicator } from '../src/core/tiles.ts';
 import { RandomBot } from '../src/players/testBots.ts';
 // @ts-expect-error 브라우저용 JS 라 타입 선언이 없음
-import { layoutTable, W, H, D } from '../public/3d/layout.js';
+import { doraKind, layoutTable, W, H, D } from '../public/3d/layout.js';
 
 interface Placement { key: string; zone: string; id: number | null; rel: number; x: number; y: number; z: number; pose: string; side: boolean }
 
@@ -48,5 +49,7 @@ test('3D 배치: 모든 패가 한 번씩만 놓이고, 남의 패는 숨겨지�
       },
     });
   }
+  // 도라 순환이 엔진과 같은지
+  for (let k = 0; k < 34; k++) assert.equal(doraKind(k * 4), doraFromIndicator(k));
   assert.ok(kans > 0, '깡이 나온 판도 검사해야 함');
 });

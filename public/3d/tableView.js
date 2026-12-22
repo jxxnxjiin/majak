@@ -1,6 +1,6 @@
 /** layout.js 가 정한 자리에 맞춰 3D 패를 만들고, 옮기고, 지운다 */
 import * as THREE from 'three';
-import { createTile } from './tiles.js';
+import { createTile, setFrame } from './tiles.js';
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 const TILT = { stand: 0, lean: -0.4, up: -Math.PI / 2, down: Math.PI / 2 };
@@ -51,7 +51,6 @@ export function createTableView(scene, { onDiscard, onLand }) {
         if (isNew) {
           const from = snap ? null : origin(p, gone);
           tile = { mesh: createTile(p.id), spot: p, tween: null };
-          tile.mesh.userData.id = p.id;
           if (from) {
             from.used = true;
             place(tile.mesh, { p: (from.mesh ?? from).position, q: (from.mesh ?? from).quaternion });
@@ -62,6 +61,7 @@ export function createTableView(scene, { onDiscard, onLand }) {
         const old = tile.spot;
         const moved = isNew || ['x', 'y', 'z', 'pose', 'side', 'zone', 'rel'].some((k) => old[k] !== p[k]);
         tile.spot = p;
+        setFrame(tile.mesh, p.mark);
         if (snap) { tile.tween = null; place(tile.mesh, pose); continue; }
         if (!moved) continue;
         const discarded = p.zone === 'river' && (isNew || old.zone !== 'river');

@@ -78,6 +78,25 @@ function faceMaterial(id) {
   return faceCache.get(key);
 }
 
+// 패 테두리 (도라, 방금 버린 패 등)
+const frameTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = 192; c.height = 264;
+  const g = c.getContext('2d');
+  g.strokeStyle = '#fff'; g.lineWidth = 22;
+  g.beginPath(); g.roundRect(11, 11, 170, 242, 22); g.stroke();
+  return new THREE.CanvasTexture(c);
+})();
+const frameGeo = new THREE.PlaneGeometry(W * 0.97, H * 0.97).translate(0, 0, D / 2 + 0.019);
+const FRAMES = Object.fromEntries(Object.entries({ call: 0xff4a26, same: 0x3fb4ff, last: 0xffffff, dora: 0xffa51f })
+  .map(([k, color]) => [k, new THREE.MeshBasicMaterial({ map: frameTex, color, transparent: true, toneMapped: false })]));
+
+export function setFrame(tile, mark) {
+  const { frame } = tile.userData;
+  frame.visible = mark !== null;
+  if (mark !== null) frame.material = FRAMES[mark];
+}
+
 /** 앞면이 +z 를 보고 서 있는 패. id 가 null 이면 앞면을 그리지 않음 (남의 패) */
 export function createTile(id = null) {
   const root = new THREE.Group();
@@ -87,5 +106,9 @@ export function createTile(id = null) {
     root.add(m);
   }
   if (id !== null) root.add(new THREE.Mesh(faceGeo, faceMaterial(id)));
+  const frame = new THREE.Mesh(frameGeo, FRAMES.dora);
+  frame.visible = false;
+  root.userData.frame = frame;
+  root.add(frame);
   return root;
 }
