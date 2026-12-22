@@ -201,6 +201,11 @@ export function showStart(start, closable) {
     el('div', 'cards', ...cards), el('p', 'fine', '필살기는 12순까지, 초중반에만 쓸 수 있습니다.'), row);
 }
 
+export function showServerFull(retry) {
+  open(false, el('h2', '', '빈자리가 없습니다'), el('p', '', '지금은 손님이 가득 찼습니다. 잠시 뒤 다시 시도해 주세요.'),
+    el('div', 'row', button('primary', retry, '다시 시도')));
+}
+
 export function showTakenOver(resume) {
   open(false, el('h2', '', '다른 창에서 이어 하는 중'), el('p', '', '이 대국은 나중에 연 창으로 옮겨 갔습니다.'),
     el('div', 'row', button('primary', resume, '여기서 계속')));

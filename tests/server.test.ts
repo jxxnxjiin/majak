@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { WebSocket as WsClient } from 'ws';
 import { startServer } from '../src/server/server.ts';
 import type { ServerMsg } from '../src/server/protocol.ts';
 import type { Action } from '../src/core/round.ts';
@@ -360,4 +361,50 @@ test('도움말: 적5를 버릴 때와 일반 5를 버릴 때의 점수가 다�
   const h = hintsFor(viewFor(s, 0), legalActions(s, 0)).find((x) => x.kind === 13)!;
   const points = (t: typeof h.tenpai) => t!.waits[1].ron!.points;
   assert.deepEqual([points(h.tenpai), points(h.tenpaiRed)], [5800, 2900]);
+});
+
+test('서버: 판이 꽉 차면 끊긴 판부터 치우고, 모두 접속 중이면 거절한다', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0, maxSessions: 1 });
+  try {
+    const [a, b] = [new Client(srv.port), new Client(srv.port)];
+    await Promise.all([a.opened, b.opened]);
+    a.send({ type: 'new' });
+    const { id } = await a.next('session');
+    b.send({ type: 'new' });
+    assert.equal((await b.next('error')).message, 'server-full');
+    assert.ok(srv.sessions.has(id));
+    a.close();
+    while (srv.sessions.get(id)?.connected) await new Promise((r) => setTimeout(r, 5));
+    b.send({ type: 'new' });
+    assert.notEqual((await b.next('session')).id, id);
+    assert.equal(srv.sessions.size, 1);
+    b.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: ping 에 답하지 않는 연결은 끊고, 답하는 연결은 둔다', async () => {
+  const srv = await startServer({ port: 0, pingMs: 50 });
+  try {
+    const url = `ws://127.0.0.1:${srv.port}/ws`;
+    const alive = new WsClient(url), dead = new WsClient(url, { autoPong: false });
+    await new Promise((r) => dead.on('close', r));
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(alive.readyState, WsClient.OPEN);
+    alive.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: / 는 3D 게임, /healthz 는 상태 확인', async () => {
+  const srv = await startServer({ port: 0 });
+  try {
+    const get = async (path: string) => (await fetch(`http://127.0.0.1:${srv.port}${path}`)).text();
+    assert.equal(await get('/healthz'), 'ok');
+    assert.equal(await get('/'), await get('/3d.html'));
+  } finally {
+    await srv.close();
+  }
 });

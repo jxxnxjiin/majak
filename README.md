@@ -11,11 +11,22 @@ npm run typecheck # tsc
 npm run sim -- --seed 7          # 봇 4명의 한 국을 텍스트로 관전
 npm run sim -- --match 1         # 반장전 한 판 (국별 결과/점수)
 npm run sim -- --matches 300     # 반장전 통계 (--east 동풍전, --bots simple,random,... 좌석별 봇)
-npm run serve                    # http://localhost:8787 에서 봇 3명이랑 직접 치기
+npm run serve                    # http://localhost:8787 (3D 게임) 에서 봇 3명이랑 직접 치기
 ```
 
 `serve` 옵션: `PORT=9000`, `HOST=0.0.0.0` (다른 기기에서 접속), `BOT_DELAY=300` (봇 생각 시간 ms, 기본 1000. 화면 오른쪽 패널에서도 바꿀 수 있음).
-3D 화면은 http://localhost:8787/3d.html (같은 서버, 별도 대국. Three.js 를 CDN 에서 받으므로 인터넷 필요).
+3D 화면은 Three.js 와 글꼴을 CDN 에서 받으므로 인터넷이 필요하다. 2D 디버그 화면은 http://localhost:8787/index.html.
+
+### 배포용으로 실행 (Docker)
+
+```sh
+docker build -t majak .
+docker run --rm -p 8787:8787 majak
+```
+
+- `MAX_SESSIONS` (기본 200): 동시에 열 수 있는 판 수. 꽉 차면 연결이 끊긴 판부터 치운다.
+- `/healthz`: 서버가 살아 있으면 200.
+- 판은 서버 메모리에만 있다. **서버는 한 대만** 띄우고, 재시작하면 진행 중인 판은 사라진다.
 디버그 화면에서 패에 마우스를 올리면 버린 뒤 샹텐/유효패가 옆에 나온다.
 
 ### 점수 계산 교차검증 (선택)
@@ -99,4 +110,4 @@ scripts/oracle/ 점수 계산 교차검증 (랜덤 화료 생성기 + Python 비
 - [ ] **M10** 게임 편의 (제한시간, 자동 옵션, 디버그 모드)
 - [ ] 장기: 3D 클라이언트, 멀티플레이, 전적, 배포, ClaudeBot
 
-자세한 계획은 [docs/ROADMAP.md](docs/ROADMAP.md).
+자세한 계획은 [docs/ROADMAP.md](docs/ROADMAP.md), 3D 게임의 기능 현황은 [docs/FEATURES.md](docs/FEATURES.md).

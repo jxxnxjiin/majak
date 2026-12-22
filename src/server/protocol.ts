@@ -99,5 +99,5 @@ export type ServerMsg =
   | { type: 'log'; text: string }
   | { type: 'roundEnd'; info: RoundEndInfo }
   | { type: 'matchEnd'; ranking: Array<{ seat: Seat; name: string; score: number }> }
-  /** message 가 'no-session' 이면 이어 할 세션이 없음, 'taken-over' 면 다른 탭이 조작권을 가져감 */
+  /** message 가 'no-session' 이면 이어 할 세션이 없음, 'taken-over' 면 다른 탭이 조작권을 가져감, 'server-full' 이면 새 판 자리가 없음 */
   | { type: 'error'; message: string };

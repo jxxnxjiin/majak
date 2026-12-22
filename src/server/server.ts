@@ -1,5 +1,5 @@
 /**
- * 디버그용 게임 서버: public/ 정적 파일 + WebSocket(/ws).
+ * 게임 서버: public/ 정적 파일 + WebSocket(/ws). `/` 는 3D 게임, `/index.html` 은 2D 디버그 화면.
  *
  *   npm run serve            → http://localhost:8787
  *   PORT=9000 npm run serve
@@ -31,6 +31,10 @@ const IDLE_TTL_MS = 30 * 60 * 1000;
 const MAX_MESSAGE_BYTES = 16 * 1024;
 /** 받지 않고 쌓이기만 하는 연결은 이만큼 밀리면 끊는다 */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
+/** 동시에 들고 있을 판 수. 판마다 메모리와 타이머를 쓴다 */
+const MAX_SESSIONS = 200;
+/** 이 간격으로 ping. 다음 ping 까지 답이 없으면 끊긴 연결로 본다 (중간 프록시가 조용한 연결을 끊는 것도 막음) */
+const PING_MS = 30 * 1000;
 
 export interface ServerOptions {
   port?: number;
@@ -38,6 +42,10 @@ export interface ServerOptions {
   botDelayMs?: number;
   /** 연결 없는 세션을 지우기까지 (기본 30분). 테스트용 */
   idleTtlMs?: number;
+  /** 동시 판 수 제한 (기본 200) */
+  maxSessions?: number;
+  /** ping 간격 (기본 30초). 테스트용 */
+  pingMs?: number;
 }
 
 export interface RunningServer {
@@ -54,7 +62,11 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const http = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://x');
-      const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+      if (url.pathname === '/healthz') {
+        res.writeHead(200).end('ok');
+        return;
+      }
+      const rel = url.pathname === '/' ? '3d.html' : decodeURIComponent(url.pathname.slice(1));
       const file = normalize(join(PUBLIC_DIR, rel));
       if (!file.startsWith(PUBLIC_DIR) || file.includes(`${sep}..`)) {
         res.writeHead(403).end();
@@ -85,7 +97,26 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     idleTimers.set(s.id, setTimeout(() => dropSession(s.id), opts.idleTtlMs ?? IDLE_TTL_MS).unref());
   };
 
+  /** 새 판 자리가 있나. 꽉 찼으면 연결이 끊긴 지 가장 오래된 판부터 치운다 */
+  const makeRoom = (): boolean => {
+    if (sessions.size < (opts.maxSessions ?? MAX_SESSIONS)) return true;
+    const [oldestIdle] = idleTimers.keys();
+    if (oldestIdle === undefined) return false;
+    dropSession(oldestIdle);
+    return true;
+  };
+
+  const answered = new WeakSet<WebSocket>();
+  const pingTimer = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!answered.delete(ws)) ws.terminate();
+      else ws.ping();
+    }
+  }, opts.pingMs ?? PING_MS).unref();
+
   wss.on('connection', (ws: WebSocket) => {
+    answered.add(ws);
+    ws.on('pong', () => answered.add(ws));
     let session: GameSession | null = null;
     const send: Send = (msg) => {
       if (ws.bufferedAmount > MAX_BUFFERED_BYTES) ws.terminate();
@@ -108,6 +139,11 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         else send({ type: 'error', message: 'no-session' });
       } else if (msg.type === 'new') {
         if (session) dropSession(session.id);
+        session = null;
+        if (!makeRoom()) {
+          send({ type: 'error', message: 'server-full' });
+          return;
+        }
         const id = randomUUID();
         const s = new GameSession(id, {
           // id 는 클라이언트에 보내므로 시드로 쓰면 패산이 새어 나간다
@@ -152,6 +188,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         port,
         sessions,
         close: async () => {
+          clearInterval(pingTimer);
           for (const id of [...sessions.keys()]) dropSession(id);
           for (const c of wss.clients) c.terminate();
           await new Promise<void>((r) => wss.close(() => r()));
@@ -167,7 +204,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.env.PORT ?? 8787);
   const host = process.env.HOST ?? '127.0.0.1';
   const botDelayMs = process.env.BOT_DELAY ? Number(process.env.BOT_DELAY) : undefined;
-  startServer({ port, host, botDelayMs }).then((s) => {
-    console.log(`마작 디버그 서버: http://localhost:${s.port}`);
+  const maxSessions = process.env.MAX_SESSIONS ? Number(process.env.MAX_SESSIONS) : undefined;
+  startServer({ port, host, botDelayMs, maxSessions }).then((s) => {
+    console.log(`마작 서버: http://localhost:${s.port}`);
+    for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => void s.close().then(() => process.exit(0)));
   });
 }

@@ -196,6 +196,7 @@ const send = connect({
       case 'roundEnd': onRoundEnd(msg.info); break;
       case 'matchEnd': hud.showMatchEnd(msg.ranking, () => hud.showStart(newGame, false)); break;
       case 'error':
+        if (msg.message === 'server-full') { hud.showServerFull(() => hud.showStart(newGame, false)); break; }
         if (msg.message === 'taken-over') { cancelInput(); hud.showTakenOver(() => location.reload()); break; }
         console.error(msg.message); hud.shout(msg.message); break;
     }
