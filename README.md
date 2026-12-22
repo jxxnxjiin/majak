@@ -10,7 +10,7 @@ npm test          # node:test
 npm run typecheck # tsc
 npm run sim -- --seed 7          # 봇 4명의 한 국을 텍스트로 관전
 npm run sim -- --match 1         # 반장전 한 판 (국별 결과/점수)
-npm run sim -- --matches 300     # 반장전 통계 (--east 동풍전, --bots simple,random,... 좌석별 봇)
+npm run sim -- --matches 300     # 반장전 통계 (--east 동풍전, --bots rule,simple,... 좌석별 봇)
 npm run serve                    # http://localhost:8787 (3D 게임) 에서 봇 3명이랑 직접 치기
 ```
 
@@ -70,7 +70,7 @@ src/core/       순수 로직 (네트워크, 화면, AI를 모름)
   rules.ts      룰 옵션 (적도라, 쿠이탄, 더블론 ...)
   waitAnalysis.ts 텐파이 분석: 대기패별 역/점수/남은 장수, 후리텐 (화면 도움말용)
   scenario.ts   테스트용: 배패/쯔모 순서를 지정한 패산
-src/players/    Player 인터페이스, SimpleBot(유효패 최대), 테스트용 Random/Tsumogiri 봇
+src/players/    Player 인터페이스, RuleBot(게임에 나오는 봇: 울기, 위험도 수비), SimpleBot(유효패 최대, 비교 기준), 테스트용 Random/Tsumogiri 봇
 src/game/       playRound / playMatch 드라이버 (+ 리플레이), 텍스트 로그, tells.ts(봇 버릇), peek.ts(손패 훔쳐보기)
 src/server/     protocol.ts (클라이언트↔서버 JSON 메시지), session.ts (사람 1 + 봇 3 대국, 재접속),
                 server.ts (정적 파일 + WebSocket /ws), store.ts (Postgres 저장, 전적)
@@ -106,6 +106,7 @@ scripts/oracle/ 점수 계산 교차검증 (랜덤 화료 생성기 + Python 비
 - 더블론: 본장/공탁은 방총자 다음 순서의 첫 화료자만.
 - 책임지불: 대삼원/대사희의 마지막 몸통을 울게 해 준 사람. 쯔모면 전액, 론이면 방총자와 반반.
 - 유국만관: 버린 패가 전부 요구패이고 하나도 울리지 않았을 때. 만관 쯔모로 지불하고 텐파이료는 없음.
+- 자리: 새 대국마다 무작위 (시드를 정해 준 판은 사람이 늘 동가).
 - 반장전: 25000 시작, 30000 기준. 0점 미만이면 토비 종료. 오라스에 친이 1등이면 종료(아가리야메). 아무도 30000 미만이면 서입, 30000 넘는 순간 종료. 남은 공탁은 1등에게.
 - 필살기(3D 고유 룰): 대국을 시작할 때 고른 캐릭터마다 하나. 남은 패가 22장보다 많을 때(약 12순까지)만 쓸 수 있음. 봇은 쓰지 않음.
 - 바꿔치기(타짜): 내 차례 타패 전에 내가 고른 1장과 상대의 무작위 손패 1장을 교환. 국마다 1번. 리치한 사람은 쓰지도 당하지도 않음. 바꾼 차례에는 타패(리치 포함)만 가능: 쯔모 화료, 깡, 구종구패 불가.

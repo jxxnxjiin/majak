@@ -19,7 +19,7 @@ import { playRound, replayRound, type LoggedAction } from '../game/playRound.ts'
 import { beginPeek, calm, forgetGone, penaltyDeltas, startPeek, stopPeek, tickPeek, type PeekState } from '../game/peek.ts';
 import { nextTells, TELL_PROFILES } from '../game/tells.ts';
 import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
-import { SimpleBot } from '../players/simpleBot.ts';
+import { RuleBot } from '../players/ruleBot.ts';
 import type { Player } from '../players/types.ts';
 import type { RoundOutcome, RoundSave, SavedOptions, SavedPeek, SavedRound } from './store.ts';
 import type { ClientMsg, DiscardHint, RoundEndInfo, ServerMsg, Skill } from './protocol.ts';
@@ -205,10 +205,10 @@ export class GameSession {
       if (this.connected && this.liveHands) this.setPeek(tickPeek(this.peek, PEEK_TICK_MS, this.liveHands, this.peekRng));
     }, PEEK_TICK_MS).unref();
     this.human = new RemotePlayer(this.opts.humanName, this);
+    // 하가, 대면, 상가. 내 자리가 바뀌어도 같은 캐릭터가 같은 곳에 앉는다 (버릇도 이 순서)
     const botNames = ['냥봇', '멍봇', '삐봇'];
-    let b = 0;
     this.players = ([0, 1, 2, 3] as Seat[]).map((s) =>
-      s === this.seat ? this.human : new Paced(new SimpleBot(botNames[b++]), this),
+      s === this.seat ? this.human : new Paced(new RuleBot(botNames[(s - this.seat + 3) % 4]), this),
     );
     this.names = this.players.map((p) => p.name);
     this.done = this.run(match, saved).catch((e) => {

@@ -10,11 +10,12 @@
 import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GameSession, type Send, type SessionOptions } from './session.ts';
 import { openStore, type Store } from './store.ts';
+import type { Seat } from '../core/hand.ts';
 import type { ClientMsg, ServerMsg } from './protocol.ts';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
@@ -219,6 +220,8 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
           seed: typeof msg.seed === 'string' && msg.seed ? msg.seed : randomUUID(),
           length: msg.length === 'east' ? 'east' : 'south',
           skill: msg.skill === 'swap' ? 'swap' : 'peek',
+          // 첫 친이 누구일지는 운. 시드를 정해 준 판은 그대로 재현되게 늘 동가
+          humanSeat: typeof msg.seed === 'string' && msg.seed ? 0 : (randomInt(4) as Seat),
           playerId: isUuid(msg.playerId) ? msg.playerId : randomUUID(),
         }));
       } else if (msg.type === 'stats') {

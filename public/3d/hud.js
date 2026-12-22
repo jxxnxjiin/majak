@@ -1,6 +1,7 @@
 /** 3D 화면 위에 얹는 글자와 버튼 (점수판, 행동 버튼, 국 결과) */
 import { faceCanvas } from './tiles.js';
 import { doraKind, isRed } from './layout.js';
+import { parseTiles, YAKU_GROUPS } from './yaku.js';
 
 const $ = (sel) => document.querySelector(sel);
 const WIND = ['東', '南', '西', '北'];
@@ -189,6 +190,17 @@ const CHARACTERS = [
   { skill: 'swap', name: '타짜', hanja: '換', title: '바꿔치기', text: '내 패 한 장을 골라 상대의 손패 한 장과 바꾼다. 무엇이 올지는 모른다. 한 국에 1번.' },
 ];
 let picked = localStorage.getItem('majak3d.skill') === 'swap' ? 'swap' : 'peek';
+
+/** 역 목록. 판수는 멘젠 / 울었을 때 */
+export function showYaku() {
+  const label = (y) => (typeof y.han === 'string' ? y.han : `${y.han}판`) + (y.open === 0 ? ' · 울면 안 됨' : y.open === y.han ? '' : ` · 울면 ${y.open}판`);
+  const groups = YAKU_GROUPS.flatMap(([title, list]) => [el('h3', '', title), ...list.map((y) =>
+    el('div', 'yaku-row', el('b', '', y.name), el('span', 'han', label(y)), el('div', '', y.text),
+      ...(y.tiles ? [el('span', 'tiles', ...parseTiles(y.tiles).map((k) => kindImg(k)))] : [])))]);
+  open(true, el('h2', '', '역 목록'), el('p', '', '화료하려면 역이 하나는 있어야 합니다. 도라는 점수만 올리고 역이 아닙니다.'), ...groups,
+    el('div', 'row', button('primary', closeDialog, '닫기')));
+  dialog.scrollTop = 0;
+}
 
 const percent = (x) => (x === null ? '-' : `${(x * 100).toFixed(1)}%`);
 const LENGTH = { east: '동풍전', south: '반장전' };

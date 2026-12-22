@@ -15,6 +15,7 @@ import { formatEvent, formatMatchEnd, formatRoundSummary } from '../src/game/tex
 import { ranking } from '../src/core/match.ts';
 import { YAKU_NAMES, type YakuId } from '../src/core/scoring/score.ts';
 import { SimpleBot } from '../src/players/simpleBot.ts';
+import { RuleBot } from '../src/players/ruleBot.ts';
 import { RandomBot, TsumogiriBot } from '../src/players/testBots.ts';
 import type { Player } from '../src/players/types.ts';
 import type { Seat } from '../src/core/hand.ts';
@@ -34,6 +35,7 @@ const length = values.east ? 'east' : 'south';
 function makePlayers(seed: string | number): Player[] {
   return values.bots!.split(',').map((b, i) => {
     if (b === 'simple') return new SimpleBot(`Simple${i}`);
+    if (b === 'rule') return new RuleBot(`Rule${i}`);
     if (b === 'random') return new RandomBot(`${seed}:${i}`, `Random${i}`);
     if (b === 'tsumogiri') return new TsumogiriBot();
     throw new Error(`모르는 봇: ${b}`);

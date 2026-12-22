@@ -232,6 +232,7 @@ const send = connect({
   },
 });
 document.getElementById('newGame').addEventListener('click', () => { cancelInput(); showStart(true); });
+document.getElementById('yaku').addEventListener('click', () => { cancelInput(); hud.showYaku(); });
 document.getElementById('stats').addEventListener('click', () => { cancelInput(); openStats(hud.closeDialog); });
 
 // ---------- 입력 ----------

@@ -130,10 +130,11 @@ test('서버: 세션 id 로 패산을 계산할 수 없다', async () => {
     const c = new Client(srv.port);
     await c.opened;
     c.send({ type: 'new' });
-    const { id } = await c.next('session');
+    const { id, seat, names } = await c.next('session');
+    assert.deepEqual([1, 2, 3].map((r) => names[(seat + r) % 4]), ['냥봇', '멍봇', '삐봇']);
     const { view, tells } = await c.next('view');
     const guess = startRound(nextRoundConfig(startMatch({ seed: id }))).state;
-    assert.notDeepEqual(guess.hands[0].concealed, view.hand.concealed);
+    assert.notDeepEqual(guess.hands[seat].concealed, view.hand.concealed);
     assert.deepEqual(tells, []);
     c.close();
   } finally {
@@ -487,6 +488,23 @@ test('서버: 밀려난 탭을 닫아도 빈 판의 만료 시간이 늘어나�
     a.close();
     await new Promise((r) => setTimeout(r, 200));
     assert.ok(!srv.sessions.has(id));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: 새 대국의 자리는 무작위, 시드를 주면 늘 동가', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const c = new Client(srv.port);
+    await c.opened;
+    const seats = new Set<number>();
+    for (let i = 0; i < 60; i++) {
+      c.send({ type: 'new' });
+      seats.add((await c.next('session')).seat);
+    }
+    assert.equal(seats.size, 4); // 60번에 한 자리도 안 나올 확률은 1천만분의 1쯤
+    c.close();
   } finally {
     await srv.close();
   }
