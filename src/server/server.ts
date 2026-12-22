@@ -13,7 +13,8 @@ import { extname, join, normalize, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { GameSession, type Send } from './session.ts';
+import { GameSession, type Send, type SessionOptions } from './session.ts';
+import { openStore, type Store } from './store.ts';
 import type { ClientMsg, ServerMsg } from './protocol.ts';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
@@ -37,6 +38,9 @@ const MAX_SESSIONS = 200;
 const MAX_CONNECTIONS = 1000;
 /** 이 간격으로 ping. 다음 ping 까지 답이 없으면 끊긴 연결로 본다 (중간 프록시가 조용한 연결을 끊는 것도 막음) */
 const PING_MS = 30 * 1000;
+/** 세션과 플레이어 id. DB 에 묻기 전에 거른다 */
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const isUuid = (x: unknown): x is string => typeof x === 'string' && UUID.test(x);
 
 export interface ServerOptions {
   port?: number;
@@ -50,6 +54,8 @@ export interface ServerOptions {
   maxConnections?: number;
   /** ping 간격 (기본 30초). 테스트용 */
   pingMs?: number;
+  /** 저장소. 없으면 판을 메모리에만 두고 전적도 없다. 닫는 것은 넘긴 쪽이 한다 */
+  store?: Store;
 }
 
 export interface RunningServer {
@@ -61,6 +67,7 @@ export interface RunningServer {
 
 export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const sessions = new Map<string, GameSession>();
+  const { store } = opts;
   const idleTimers = new Map<string, NodeJS.Timeout>();
 
   const http = createServer(async (req, res) => {
@@ -112,6 +119,12 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     return true;
   };
 
+  const openSession = (id: string, o: Omit<SessionOptions, 'onSave' | 'botDelayMs'>): GameSession => {
+    const s = new GameSession(id, { ...o, botDelayMs: opts.botDelayMs, onSave: store && ((options, round) => store.save(id, options, round)) });
+    sessions.set(id, s);
+    return s;
+  };
+
   const answered = new WeakSet<WebSocket>();
   const pingTimer = setInterval(() => {
     for (const ws of wss.clients) {
@@ -142,30 +155,74 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       s.attach(send);
     };
 
+    /** DB 를 읽는 동안 새 대국을 시작했거나 연결이 끊겼으면 읽은 것을 버린다 */
+    let loading: object | null = null;
+    const loadSession = async (st: Store, id: string) => {
+      const mine = (loading = {});
+      let failure = 'load-failed';
+      try {
+        const saved = await st.load(id);
+        if (loading !== mine) return;
+        const alive = sessions.get(id); // 읽는 사이에 다른 탭이 먼저 되살렸을 수 있다
+        if (alive) bind(alive);
+        else if (!saved) send({ type: 'error', message: 'no-session' });
+        else if (!makeRoom()) send({ type: 'error', message: 'server-full' });
+        else {
+          failure = 'no-session'; // 룰이 바뀌어 재생할 수 없는 판
+          bind(openSession(id, { ...saved.options, resume: saved.rounds }));
+        }
+      } catch (e) {
+        console.warn(`[db] 판을 되살리지 못함 (${id}):`, (e as Error).message);
+        if (loading === mine) send({ type: 'error', message: failure });
+      } finally {
+        if (loading === mine) loading = null;
+      }
+    };
+
+    let readingStats = false;
+    const sendStats = async (playerId: unknown) => {
+      if (readingStats) return;
+      readingStats = true;
+      try {
+        send({ type: 'stats', stats: store && isUuid(playerId) ? await store.stats(playerId) : null });
+      } catch (e) {
+        console.warn('[db] 전적을 읽지 못함:', (e as Error).message);
+        send({ type: 'stats', stats: null });
+      } finally {
+        readingStats = false;
+      }
+    };
+
     const receive = (msg: ClientMsg) => {
       // 다른 탭이 이어받은 판은 더 이상 이 연결의 것이 아니다
       if (session && !session.heldBy(send)) session = null;
       if (msg.type === 'hello') {
         const s = msg.sessionId ? sessions.get(msg.sessionId) : undefined;
         if (s) bind(s);
-        else send({ type: 'error', message: 'no-session' });
+        else if (store && isUuid(msg.sessionId)) {
+          if (!loading) void loadSession(store, msg.sessionId);
+        } else send({ type: 'error', message: 'no-session' });
       } else if (msg.type === 'new') {
-        if (session) dropSession(session.id);
+        loading = null;
+        if (session) {
+          const old = session.id;
+          dropSession(old);
+          store?.discard(old).catch((e: Error) => console.warn(`[db] 그만둔 판을 지우지 못함 (${old}):`, e.message));
+        }
         session = null;
         if (!makeRoom()) {
           send({ type: 'error', message: 'server-full' });
           return;
         }
-        const id = randomUUID();
-        const s = new GameSession(id, {
+        bind(openSession(randomUUID(), {
           // id 는 클라이언트에 보내므로 시드로 쓰면 패산이 새어 나간다
           seed: typeof msg.seed === 'string' && msg.seed ? msg.seed : randomUUID(),
           length: msg.length === 'east' ? 'east' : 'south',
           skill: msg.skill === 'swap' ? 'swap' : 'peek',
-          botDelayMs: opts.botDelayMs,
-        });
-        sessions.set(id, s);
-        bind(s);
+          playerId: isUuid(msg.playerId) ? msg.playerId : randomUUID(),
+        }));
+      } else if (msg.type === 'stats') {
+        void sendStats(msg.playerId);
       } else if (session) {
         session.handle(msg);
       } else {
@@ -187,6 +244,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
     ws.on('error', (e) => console.warn('[ws] 연결 오류:', e.message));
 
     ws.on('close', () => {
+      loading = null;
       if (session) release(session, send);
     });
   });
@@ -217,8 +275,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const host = process.env.HOST ?? '127.0.0.1';
   const botDelayMs = process.env.BOT_DELAY ? Number(process.env.BOT_DELAY) : undefined;
   const maxSessions = process.env.MAX_SESSIONS ? Number(process.env.MAX_SESSIONS) : undefined;
-  startServer({ port, host, botDelayMs, maxSessions }).then((s) => {
-    console.log(`마작 서버: http://localhost:${s.port}`);
-    for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => void s.close().then(() => process.exit(0)));
-  });
+  const url = process.env.DATABASE_URL;
+  const store = url
+    ? await openStore(url).catch((e: Error) => {
+        console.error(`DB 에 연결하지 못했습니다 (${e.message || (e as NodeJS.ErrnoException).code}). 'npm run db' 로 먼저 켜 주세요.`);
+        process.exit(1);
+      })
+    : undefined;
+  const s = await startServer({ port, host, botDelayMs, maxSessions, store });
+  console.log(`마작 서버: http://localhost:${s.port} (${store ? 'DB 에 저장' : 'DB 없음: 끄면 판이 사라짐'})`);
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => void s.close().then(() => store?.close()).then(() => process.exit(0)));
 }

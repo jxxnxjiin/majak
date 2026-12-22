@@ -20,7 +20,9 @@ export type ClientMsg =
   /** 접속 직후. 예전 세션 id 가 있으면 이어서 */
   | { type: 'hello'; sessionId?: string }
   /** 새 대국 */
-  | { type: 'new'; seed?: string; length?: MatchLength; skill?: Skill }
+  | { type: 'new'; seed?: string; length?: MatchLength; skill?: Skill; playerId?: string }
+  /** 전적. playerId 는 session 메시지로 받은 것 */
+  | { type: 'stats'; playerId: string }
   /** ask 에 대한 답. legal 중 하나여야 함 */
   | { type: 'action'; action: Action }
   /** 국 결과 화면에서 다음 국으로 */
@@ -80,8 +82,24 @@ export interface RoundEndInfo {
   matchEnded: boolean;
 }
 
+/** 끝까지 친 대국만 센 전적. 비율은 0~1, 셀 것이 없으면 null */
+export interface PlayerStats {
+  matches: number;
+  avgRank: number | null;
+  /** 1위부터 4위까지 횟수 */
+  ranks: number[];
+  rounds: number;
+  winRate: number | null;
+  dealInRate: number | null;
+  riichiRate: number | null;
+  callRate: number | null;
+  avgWinPoints: number | null;
+  /** 최근 대국부터 */
+  recent: Array<{ endedAt: string; length: MatchLength; rank: number; score: number }>;
+}
+
 export type ServerMsg =
-  | { type: 'session'; id: string; seat: Seat; names: string[]; botDelayMs: number; skill: Skill }
+  | { type: 'session'; id: string; seat: Seat; names: string[]; botDelayMs: number; skill: Skill; playerId: string }
   /**
    * 판 상태가 바뀔 때마다.
    * tenpai: 내 손이 텐파이면 대기 분석 (쯔모한 패는 빼고 봄)
@@ -99,5 +117,7 @@ export type ServerMsg =
   | { type: 'log'; text: string }
   | { type: 'roundEnd'; info: RoundEndInfo }
   | { type: 'matchEnd'; ranking: Array<{ seat: Seat; name: string; score: number }> }
-  /** message 가 'no-session' 이면 이어 할 세션이 없음, 'taken-over' 면 다른 탭이 조작권을 가져감, 'server-full' 이면 새 판 자리가 없음 */
+  /** 저장소 없이 켠 서버거나 읽지 못했으면 null */
+  | { type: 'stats'; stats: PlayerStats | null }
+  /** message 가 'no-session' 이면 이어 할 세션이 없음, 'load-failed' 면 저장된 판을 못 읽음 (지워진 것은 아님), 'taken-over' 면 다른 탭이 조작권을 가져감, 'server-full' 이면 새 판 자리가 없음 */
   | { type: 'error'; message: string };

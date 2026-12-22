@@ -1,0 +1,216 @@
+/**
+ * 대국 저장소 (Postgres).
+ *
+ * 판의 상태가 아니라 "시드 + 행동 목록"(패보)을 저장한다. 엔진이 결정적이라 다시 재생하면 같은 판이 된다.
+ * 행동이 있을 때마다 저장하되, 쓰는 동안 밀린 것은 국마다 최신 것 하나로 합친다.
+ * DB 가 잠깐 끊겨도 대국은 메모리에서 계속되고, 다시 붙으면 밀린 것부터 쓴다.
+ */
+import pg from 'pg';
+import type { LoggedAction } from '../game/playRound.ts';
+import type { MatchLength } from '../core/match.ts';
+import type { PeekState } from '../game/peek.ts';
+import type { Seat } from '../core/hand.ts';
+import type { PlayerStats, Skill } from './protocol.ts';
+
+export interface SavedOptions {
+  playerId: string;
+  seed: string;
+  length: MatchLength;
+  skill: Skill;
+  humanSeat: Seat;
+}
+
+/** 시간으로 정해져서 행동 목록만으로는 되살릴 수 없는 부분 */
+export type SavedPeek = Pick<PeekState, 'peeksLeft' | 'caughtBy' | 'seen'>;
+
+/** 끝난 국에서 사람의 성적 */
+export interface RoundOutcome {
+  won: boolean;
+  dealtIn: boolean;
+  riichi: boolean;
+  called: boolean;
+  /** 화료 점수 (본장/공탁 제외). 못 났으면 null */
+  winPoints: number | null;
+}
+
+export interface SavedRound {
+  log: LoggedAction[];
+  peek: SavedPeek;
+}
+
+export interface RoundSave extends SavedRound {
+  /** 이 대국의 몇 번째 국인가 (0부터) */
+  index: number;
+  outcome: RoundOutcome | null;
+  /** 대국이 끝났으면 사람의 최종 순위와 점수 */
+  final: { rank: number; score: number } | null;
+}
+
+export interface SavedMatch {
+  options: SavedOptions;
+  rounds: SavedRound[];
+}
+
+export interface Store {
+  save(id: string, options: SavedOptions, round: RoundSave): void;
+  /** 진행 중인 판. 없거나 이미 끝났으면 null */
+  load(id: string): Promise<SavedMatch | null>;
+  /** 그만둔 판을 지운다. 끝난 판은 전적이라 남긴다 */
+  discard(id: string): Promise<void>;
+  stats(playerId: string): Promise<PlayerStats>;
+  /** 밀린 저장을 마치고 닫는다 */
+  close(): Promise<void>;
+}
+
+// ponytail: 표가 하나의 버전뿐이라 IF NOT EXISTS 로 충분. 열을 바꾸게 되면 마이그레이션 도구로
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS matches (
+    id uuid PRIMARY KEY,
+    player_id uuid NOT NULL,
+    seed text NOT NULL,
+    length text NOT NULL,
+    skill text NOT NULL,
+    human_seat smallint NOT NULL,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    ended_at timestamptz,
+    final_rank smallint,
+    final_score integer
+  );
+  CREATE INDEX IF NOT EXISTS matches_player ON matches (player_id, ended_at DESC);
+  CREATE TABLE IF NOT EXISTS rounds (
+    match_id uuid NOT NULL REFERENCES matches ON DELETE CASCADE,
+    index smallint NOT NULL,
+    log jsonb NOT NULL,
+    peek jsonb NOT NULL,
+    won boolean,
+    dealt_in boolean,
+    riichi boolean,
+    called boolean,
+    win_points integer,
+    PRIMARY KEY (match_id, index)
+  );
+`;
+
+const RETRY_MS = 2000;
+const LOAD_TIMEOUT_MS = 5000;
+const RECENT = 10;
+
+interface Pending {
+  options: SavedOptions;
+  rounds: Map<number, RoundSave>;
+  /** 다 쓰면 resolve */
+  done: Promise<void>;
+}
+
+export async function openStore(url: string): Promise<Store> {
+  const pool = new pg.Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 3000, query_timeout: 5000 });
+  // 쉬고 있던 연결이 끊긴 것. 듣는 곳이 없으면 예외가 되어 서버가 꺼진다
+  pool.on('error', (e) => console.warn('[db] 연결 끊김:', e.message));
+  try {
+    await pool.query(SCHEMA);
+  } catch (e) {
+    await pool.end();
+    throw e;
+  }
+
+  const pending = new Map<string, Pending>();
+  let closing = false;
+
+  const write = async (id: string, o: SavedOptions, r: RoundSave): Promise<void> => {
+    await pool.query(
+      `INSERT INTO matches (id, player_id, seed, length, skill, human_seat) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`,
+      [id, o.playerId, o.seed, o.length, o.skill, o.humanSeat],
+    );
+    await pool.query(
+      `INSERT INTO rounds (match_id, index, log, peek, won, dealt_in, riichi, called, win_points) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT (match_id, index) DO UPDATE SET log = excluded.log, peek = excluded.peek, won = excluded.won,
+         dealt_in = excluded.dealt_in, riichi = excluded.riichi, called = excluded.called, win_points = excluded.win_points`,
+      [id, r.index, JSON.stringify(r.log), JSON.stringify(r.peek),
+        r.outcome?.won, r.outcome?.dealtIn, r.outcome?.riichi, r.outcome?.called, r.outcome?.winPoints],
+    );
+    if (r.final) {
+      await pool.query('UPDATE matches SET ended_at = now(), final_rank = $2, final_score = $3 WHERE id = $1 AND ended_at IS NULL',
+        [id, r.final.rank, r.final.score]);
+    }
+  };
+
+  const drain = async (id: string, p: Pending): Promise<void> => {
+    // 호출한 쪽이 pending 에 넣은 뒤에 시작하게 한 박자 쉰다
+    await Promise.resolve();
+    for (let next; (next = p.rounds.values().next().value); ) {
+      try {
+        await write(id, p.options, next);
+        // 쓰는 동안 더 새로운 것이 들어왔으면 남겨 둔다
+        if (p.rounds.get(next.index) === next) p.rounds.delete(next.index);
+      } catch (e) {
+        console.warn(`[db] 저장 실패 (${id}):`, (e as Error).message);
+        if (closing) break;
+        await new Promise((r) => setTimeout(r, RETRY_MS));
+      }
+    }
+    pending.delete(id);
+  };
+
+  /** 밀린 저장이 끝나기를 기다린다. DB 가 끊겨 있으면 포기하고 에러 */
+  const settled = async (id: string): Promise<void> => {
+    const p = pending.get(id);
+    if (!p) return;
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('저장이 밀려 있음')), LOAD_TIMEOUT_MS); });
+    await Promise.race([p.done, timeout]).finally(() => clearTimeout(timer));
+  };
+
+  return {
+    save(id, options, round) {
+      const p = pending.get(id);
+      if (p) {
+        p.rounds.set(round.index, round);
+        return;
+      }
+      const fresh: Pending = { options, rounds: new Map([[round.index, round]]), done: Promise.resolve() };
+      pending.set(id, fresh);
+      fresh.done = drain(id, fresh);
+    },
+
+    async load(id) {
+      await settled(id);
+      const m = (await pool.query('SELECT * FROM matches WHERE id = $1 AND ended_at IS NULL', [id])).rows[0];
+      if (!m) return null;
+      const { rows } = await pool.query('SELECT index, log, peek FROM rounds WHERE match_id = $1 ORDER BY index', [id]);
+      if (rows.length === 0 || rows.some((r, i) => r.index !== i)) return null;
+      return {
+        options: { playerId: m.player_id, seed: m.seed, length: m.length, skill: m.skill, humanSeat: m.human_seat },
+        rounds: rows.map((r) => ({ log: r.log, peek: r.peek })),
+      };
+    },
+
+    async discard(id) {
+      await settled(id);
+      await pool.query('DELETE FROM matches WHERE id = $1 AND ended_at IS NULL', [id]);
+    },
+
+    async stats(playerId) {
+      const [total, rounds, recent] = await Promise.all([
+        pool.query(
+          `SELECT count(*)::int AS matches, avg(final_rank)::float8 AS "avgRank",
+             ARRAY[count(*) FILTER (WHERE final_rank = 1), count(*) FILTER (WHERE final_rank = 2),
+                   count(*) FILTER (WHERE final_rank = 3), count(*) FILTER (WHERE final_rank = 4)]::int[] AS ranks
+           FROM matches WHERE player_id = $1 AND ended_at IS NOT NULL`, [playerId]),
+        pool.query(
+          `SELECT count(*)::int AS rounds, avg(won::int)::float8 AS "winRate", avg(dealt_in::int)::float8 AS "dealInRate",
+             avg(riichi::int)::float8 AS "riichiRate", avg(called::int)::float8 AS "callRate", avg(win_points)::float8 AS "avgWinPoints"
+           FROM rounds JOIN matches ON id = match_id WHERE player_id = $1 AND ended_at IS NOT NULL`, [playerId]),
+        pool.query(
+          `SELECT ended_at AS "endedAt", length, final_rank AS rank, final_score AS score
+           FROM matches WHERE player_id = $1 AND ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT ${RECENT}`, [playerId]),
+      ]);
+      return { ...total.rows[0], ...rounds.rows[0], recent: recent.rows.map((r) => ({ ...r, endedAt: r.endedAt.toISOString() })) };
+    },
+
+    async close() {
+      closing = true;
+      await Promise.all([...pending.values()].map((p) => p.done));
+      await pool.end();
+    },
+  };
+}

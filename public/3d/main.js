@@ -7,7 +7,7 @@ import { layoutTable, relOf } from './layout.js';
 import { createTableView } from './tableView.js';
 import { createRiichiSticks, createRoom } from './room.js';
 import { createCharacter, EYE } from './characters.js';
-import { connect } from './connection.js';
+import { connect, playerId } from './connection.js';
 import { clack, unlockAudio } from './sound.js';
 import * as hud from './hud.js';
 
@@ -195,12 +195,19 @@ const newGame = (length, skill) => {
   state = { ...state, ...NO_ASK, view: null, revealed: {} };
   // 주소 뒤에 ?seed=abc 를 붙이면 같은 패산으로 다시 칠 수 있다
   const seed = new URLSearchParams(location.search).get('seed');
-  send({ type: 'new', length, skill, ...(seed ? { seed } : {}) });
+  send({ type: 'new', length, skill, playerId: playerId(), ...(seed ? { seed } : {}) });
 };
+
+/** 시작 창과 전적 창을 오간다. 한 판도 안 쳤으면 볼 전적이 없다 */
+const showStart = (closable) => hud.showStart(newGame, closable, playerId() && (() => openStats(() => showStart(closable))));
+function openStats(back) {
+  hud.showStats(back);
+  send({ type: 'stats', playerId: playerId() });
+}
 
 const send = connect({
   onStatus: (ok) => { document.getElementById('net').hidden = ok; if (!ok) pause(); },
-  onNoSession: () => hud.showStart(newGame, false),
+  onNoSession: () => showStart(false),
   onMessage(msg) {
     switch (msg.type) {
       case 'session':
@@ -214,15 +221,18 @@ const send = connect({
       case 'peek': onPeek(msg); break;
       case 'ask': onAsk({ legal: msg.legal, hints: msg.hints }); break;
       case 'roundEnd': onRoundEnd(msg.info); break;
-      case 'matchEnd': hud.showMatchEnd(msg.ranking, () => hud.showStart(newGame, false)); break;
+      case 'stats': hud.fillStats(msg.stats); break;
+      case 'matchEnd': hud.showMatchEnd(msg.ranking, () => showStart(false)); break;
       case 'error':
-        if (msg.message === 'server-full') { hud.showServerFull(() => hud.showStart(newGame, false)); break; }
+        if (msg.message === 'server-full') { hud.showServerFull(() => location.reload()); break; }
+        if (msg.message === 'load-failed') { hud.showLoadFailed(() => location.reload()); break; }
         if (msg.message === 'taken-over') { pause(); hud.showTakenOver(() => location.reload()); break; }
         console.error(msg.message); hud.shout(msg.message); break;
     }
   },
 });
-document.getElementById('newGame').addEventListener('click', () => { cancelInput(); hud.showStart(newGame, true); });
+document.getElementById('newGame').addEventListener('click', () => { cancelInput(); showStart(true); });
+document.getElementById('stats').addEventListener('click', () => { cancelInput(); openStats(hud.closeDialog); });
 
 // ---------- 입력 ----------
 

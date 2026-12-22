@@ -178,6 +178,7 @@ dialog.addEventListener('cancel', (e) => { if (!dialog.dataset.closable) e.preve
 
 function open(closable, ...nodes) {
   dialog.dataset.closable = closable ? '1' : '';
+  dialog.dataset.view = '';
   dialog.replaceChildren(...nodes);
   if (!dialog.open) dialog.showModal();
 }
@@ -189,7 +190,35 @@ const CHARACTERS = [
 ];
 let picked = localStorage.getItem('majak3d.skill') === 'swap' ? 'swap' : 'peek';
 
-export function showStart(start, closable) {
+const percent = (x) => (x === null ? '-' : `${(x * 100).toFixed(1)}%`);
+const LENGTH = { east: '동풍전', south: '반장전' };
+
+/** 전적 창을 먼저 열고, 답이 오면 fillStats 가 채운다. back: 닫을 때 돌아갈 곳 */
+export function showStats(back) {
+  open(back === closeDialog, el('h2', '', '전적'), el('div', 'stats', el('p', '', '불러오는 중…')),
+    el('div', 'row', button('primary', back, '닫기')));
+  dialog.dataset.view = 'stats';
+}
+
+export function fillStats(s) {
+  if (!dialog.open || dialog.dataset.view !== 'stats') return; // 그 사이 국이 끝나 결과창이 떴다
+  const box = $('#dialog .stats');
+  if (!s) { box.replaceChildren(el('p', '', '전적을 불러올 수 없습니다. 서버에 저장소(DB)가 연결되어 있는지 확인해 주세요.')); return; }
+  if (!s.matches) { box.replaceChildren(el('p', '', '아직 끝까지 친 대국이 없습니다.')); return; }
+  const table = (rows) => el('table', '', ...rows.map((r) => el('tr', '', ...r.map((x) => el('td', '', x)))));
+  box.replaceChildren(
+    table([
+      ['대국', `${s.matches}판 (${s.rounds}국)`], ['평균 순위', `${s.avgRank.toFixed(2)}위`],
+      ['1 · 2 · 3 · 4위', s.ranks.map((n) => `${n}번`).join(' · ')],
+      ['화료율', percent(s.winRate)], ['방총률', percent(s.dealInRate)], ['리치율', percent(s.riichiRate)], ['후로율', percent(s.callRate)],
+      ['평균 화료 점수', s.avgWinPoints === null ? '-' : `${Math.round(s.avgWinPoints).toLocaleString()}점`],
+    ]),
+    el('h3', '', '최근 대국'),
+    table(s.recent.map((m) => [new Date(m.endedAt).toLocaleDateString('ko-KR'), LENGTH[m.length], `${m.rank}위`, m.score.toLocaleString()])),
+  );
+}
+
+export function showStart(start, closable, stats) {
   const pick = (length) => () => { closeDialog(); start(length, picked); };
   const cards = CHARACTERS.map((c) => {
     const input = el('input');
@@ -198,13 +227,18 @@ export function showStart(start, closable) {
     return el('label', 'card', input, el('span', 'face', c.hanja), el('b', '', c.name), el('span', 'title', c.title), el('small', '', c.text));
   });
   const row = el('div', 'row', button('', pick('east'), '동풍전 (짧게)'), button('primary', pick('south'), '반장전'));
-  if (closable) row.prepend(button('', closeDialog, '취소'));
+  row.prepend(...(closable ? [button('', closeDialog, '취소')] : []), ...(stats ? [button('', stats, '전적')] : []));
   open(closable, el('div', 'neon', '麻雀'), el('p', '', closable ? '진행 중인 대국은 사라집니다.' : '누구로 자리에 앉으시겠습니까?'),
     el('div', 'cards', ...cards), el('p', 'fine', '필살기는 12순까지, 초중반에만 쓸 수 있습니다.'), row);
 }
 
 export function showServerFull(retry) {
   open(false, el('h2', '', '빈자리가 없습니다'), el('p', '', '지금은 손님이 가득 찼습니다. 잠시 뒤 다시 시도해 주세요.'),
+    el('div', 'row', button('primary', retry, '다시 시도')));
+}
+
+export function showLoadFailed(retry) {
+  open(false, el('h2', '', '하던 판을 불러오지 못했습니다'), el('p', '', '판은 지워지지 않았습니다. 잠시 뒤 다시 시도해 주세요.'),
     el('div', 'row', button('primary', retry, '다시 시도')));
 }
 

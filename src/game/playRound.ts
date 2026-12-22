@@ -20,6 +20,10 @@ export interface PlayRoundOptions {
   onEvent?: (e: GameEvent, state: RoundState) => void;
   /** 매 행동 적용 후 호출 (불변 조건 검사 등) */
   onState?: (state: RoundState) => void;
+  /** 행동이 적용될 때마다 지금까지의 기록. 언제 끊겨도 이 기록으로 이어 할 수 있다 */
+  onLog?: (log: readonly LoggedAction[]) => void;
+  /** 이어 하기: 이 행동들을 먼저 적용하고 그다음부터 묻는다. onEvent 는 그대로, onState 는 다 적용한 뒤 한 번만 부른다 */
+  resume?: readonly LoggedAction[];
 }
 
 export interface RoundRecord {
@@ -38,8 +42,13 @@ export async function playRound(
   let { state, events } = startRound(config);
   const emit = (evs: GameEvent[]) => evs.forEach((e) => opts.onEvent?.(e, state));
   emit(events);
+  const log: LoggedAction[] = [...(opts.resume ?? [])];
+  for (const { seat, action } of log) {
+    const step = applyAction(state, seat, action);
+    state = step.state;
+    emit(step.events);
+  }
   opts.onState?.(state);
-  const log: LoggedAction[] = [];
 
   while (state.phase.kind !== 'ended') {
     const seats = actingSeats(state);
@@ -62,6 +71,7 @@ export async function playRound(
       emit(step.events);
       opts.onState?.(state);
     }
+    opts.onLog?.(log);
   }
   return { config, log, result: state.phase.result, final: state };
 }

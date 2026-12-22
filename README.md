@@ -17,6 +17,20 @@ npm run serve                    # http://localhost:8787 (3D 게임) 에서 봇 
 `serve` 옵션: `PORT=9000`, `HOST=0.0.0.0` (다른 기기에서 접속), `BOT_DELAY=300` (봇 생각 시간 ms, 기본 1000. 화면 오른쪽 패널에서도 바꿀 수 있음).
 3D 화면은 Three.js 와 글꼴을 CDN 에서 받으므로 인터넷이 필요하다. 2D 디버그 화면은 http://localhost:8787/index.html.
 
+### 저장소 켜기 (로컬 Postgres)
+
+Docker 가 있으면 판과 전적을 저장할 수 있다. 없어도 게임은 되지만 서버를 끄면 하던 판이 사라진다.
+
+```bash
+cp .env.example .env   # 처음 한 번. 안의 비밀번호 두 곳을 같은 값으로 바꾼다
+npm run db             # Postgres 컨테이너 켜기 (127.0.0.1:5433)
+npm run serve          # .env 의 DATABASE_URL 로 접속. 표는 알아서 만든다
+```
+
+- 저장하는 것은 시드와 행동 목록(패보)이고, 이어 할 때 처음부터 다시 재생한다. **룰을 바꾸면** 그 전에 하던 판은 이어지지 않을 수 있다.
+- 끄기 `docker compose down`. 뒤에 `-v` 를 붙이면 저장된 전적까지 지워진다.
+- `npm test` 는 DB 가 설정돼 있으면 임시 스키마에서 저장 테스트까지 돌린다.
+
 ### 배포용으로 실행 (Docker)
 
 ```sh
@@ -26,7 +40,8 @@ docker run --rm -p 8787:8787 majak
 
 - `MAX_SESSIONS` (기본 200): 동시에 열 수 있는 판 수. 꽉 차면 연결이 끊긴 판부터 치운다.
 - `/healthz`: 서버가 살아 있으면 200.
-- 판은 서버 메모리에만 있다. **서버는 한 대만** 띄우고, 재시작하면 진행 중인 판은 사라진다.
+- `DATABASE_URL`: 주면 판과 전적을 저장한다. 없으면 재시작할 때 진행 중인 판이 사라진다. 어느 쪽이든 **서버는 한 대만** 띄운다.
+
 디버그 화면에서 패에 마우스를 올리면 버린 뒤 샹텐/유효패가 옆에 나온다.
 
 ### 점수 계산 교차검증 (선택)
@@ -58,7 +73,7 @@ src/core/       순수 로직 (네트워크, 화면, AI를 모름)
 src/players/    Player 인터페이스, SimpleBot(유효패 최대), 테스트용 Random/Tsumogiri 봇
 src/game/       playRound / playMatch 드라이버 (+ 리플레이), 텍스트 로그, tells.ts(봇 버릇), peek.ts(손패 훔쳐보기)
 src/server/     protocol.ts (클라이언트↔서버 JSON 메시지), session.ts (사람 1 + 봇 3 대국, 재접속),
-                server.ts (정적 파일 + WebSocket /ws)
+                server.ts (정적 파일 + WebSocket /ws), store.ts (Postgres 저장, 전적)
 public/         디버그 클라이언트 (빌드 없는 HTML/JS). 3D 클라이언트도 같은 프로토콜을 쓰면 됨
 public/3d/      3D 클라이언트: layout.js(시점 → 패 배치, 순수 계산), tableView.js(3D 패 이동), hud.js(버튼/결과창),
                 room.js(방·조명), characters.js(임시 캐릭터), main.js(상태·입력)

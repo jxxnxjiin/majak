@@ -92,6 +92,6 @@ export function forgetGone(s: PeekState, hands: ReadonlyArray<readonly TileId[]>
 }
 
 /** 들켰을 때 국이 끝나고 주고받을 점수 (합은 0) */
-export function penaltyDeltas(s: PeekState, me: Seat): number[] {
+export function penaltyDeltas(s: Pick<PeekState, 'caughtBy'>, me: Seat): number[] {
   return [0, 1, 2, 3].map((seat) => (s.caughtBy === null ? 0 : seat === me ? -PENALTY : seat === s.caughtBy ? PENALTY : 0));
 }

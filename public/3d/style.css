@@ -135,6 +135,7 @@ body:has(#peekBar.on) :is(#actions, #helper, .plate) { visibility: hidden !impor
 dialog { color: var(--bone); background: var(--lacquer); border: 2px solid var(--brass-dark); border-radius: 6px; outline: 1px solid rgb(217 164 65 / .5); outline-offset: -9px; padding: 34px 38px 30px; width: min(600px, 94vw); max-height: 92vh; overflow: auto; box-shadow: 0 24px 80px #000, inset 0 0 60px rgb(0 0 0 / .6); }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 dialog h2 { margin: 0 0 10px; font-size: 26px; font-weight: 900; text-align: center; letter-spacing: .06em; }
+dialog h3 { margin: 0; font-size: 16px; color: var(--brass); }
 dialog p { text-align: center; color: var(--muted); }
 dialog .neon { text-align: center; font-size: 60px; font-weight: 900; line-height: 1.15; color: #ffd9cf; text-shadow: 0 0 6px var(--red), 0 0 24px var(--red), 0 0 60px var(--red); }
 /* 캐릭터 고르기 */
