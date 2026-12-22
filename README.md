@@ -15,6 +15,7 @@ npm run serve                    # http://localhost:8787 에서 봇 3명이랑 �
 ```
 
 `serve` 옵션: `PORT=9000`, `HOST=0.0.0.0` (다른 기기에서 접속), `BOT_DELAY=300` (봇 생각 시간 ms, 기본 1000. 화면 오른쪽 패널에서도 바꿀 수 있음).
+3D 화면은 http://localhost:8787/3d.html (같은 서버, 별도 대국. Three.js 를 CDN 에서 받으므로 인터넷 필요).
 디버그 화면에서 패에 마우스를 올리면 버린 뒤 샹텐/유효패가 옆에 나온다.
 
 ### 점수 계산 교차검증 (선택)
@@ -47,6 +48,8 @@ src/game/       playRound / playMatch 드라이버 (+ 리플레이), 텍스트 �
 src/server/     protocol.ts (클라이언트↔서버 JSON 메시지), session.ts (사람 1 + 봇 3 대국, 재접속),
                 server.ts (정적 파일 + WebSocket /ws)
 public/         디버그 클라이언트 (빌드 없는 HTML/JS). 3D 클라이언트도 같은 프로토콜을 쓰면 됨
+public/3d/      3D 클라이언트: layout.js(시점 → 패 배치, 순수 계산), tableView.js(3D 패 이동), hud.js(버튼/결과창),
+                room.js(방·조명), characters.js(임시 캐릭터), main.js(상태·입력)
 scripts/sim.ts  봇 시뮬레이션 CLI
 scripts/oracle/ 점수 계산 교차검증 (랜덤 화료 생성기 + Python 비교)
 ```

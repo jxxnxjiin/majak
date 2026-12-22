@@ -1,0 +1,91 @@
+/** 패 모델. 번호 체계는 src/core/tiles.ts 와 같음 (id = kind*4 + copy, 적5 = 16/52/88). */
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+import { W, H, D } from './layout.js';
+
+const kindOf = (id) => id >> 2;
+const isRed = (id) => id === 16 || id === 52 || id === 88;
+
+const BACK = 0.09; // 뒷면 색 판의 두께
+const bodyGeo = new RoundedBoxGeometry(W * 0.97, H * 0.97, D - BACK + 0.03, 3, 0.03).translate(0, 0, BACK / 2);
+const backGeo = new RoundedBoxGeometry(W * 0.97, H * 0.97, BACK + 0.03, 3, 0.03).translate(0, 0, -(D - BACK) / 2);
+const faceGeo = new THREE.PlaneGeometry(W * 0.86, H * 0.88).translate(0, 0, D / 2 + 0.0165);
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe9dfc6, roughness: 0.35 });
+const backMat = new THREE.MeshStandardMaterial({ color: 0x8a1c1c, roughness: 0.4 });
+
+const INK = '#1d2320', RED = '#b3201f', GREEN = '#1f6b3c', BLUE = '#1f3f77';
+const SERIF = '"Noto Serif CJK JP", "Noto Serif KR", "Yu Mincho", "Batang", serif';
+
+/** 통수/삭수 배치: [x, y] 는 -1..1 */
+const ROWS = {
+  1: [[0]], 2: [[0], [0]], 3: [[-.6], [0], [.6]], 4: [[-.5, .5], [-.5, .5]], 5: [[-.6, .6], [0], [-.6, .6]],
+  6: [[-.5, .5], [-.5, .5], [-.5, .5]], 7: [[0], [-.6, 0, .6], [-.6, 0, .6]],
+  8: [[-.5, .5], [-.5, .5], [-.5, .5], [-.5, .5]], 9: [[-.6, 0, .6], [-.6, 0, .6], [-.6, 0, .6]],
+};
+
+/** 임시로 직접 그린 패 그림. 나중에 이미지로 바꾸려면 이 함수만 교체 */
+export function faceCanvas(id) {
+  const k = kindOf(id), red = isRed(id);
+  const c = document.createElement('canvas');
+  c.width = 192; c.height = 264;
+  const g = c.getContext('2d');
+  const text = (s, y, size, color) => {
+    g.fillStyle = color;
+    g.font = `bold ${size}px ${SERIF}`;
+    g.fillText(s, 96, y);
+  };
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const n = (k % 9) + 1;
+  if (k < 9) {
+    text('一二三四五六七八九'[k], 76, 112, red ? RED : INK);
+    text('萬', 190, 112, RED);
+  } else if (k < 27) {
+    const rows = ROWS[n], gap = 216 / rows.length;
+    rows.forEach((xs, r) => xs.forEach((x, i) => {
+      const px = 96 + x * 92, py = 132 + (r - (rows.length - 1) / 2) * gap;
+      const color = red ? RED : n === 1 ? RED : [GREEN, BLUE, RED][(r + i) % 3];
+      if (k < 18) {
+        const rad = n === 1 ? 74 : Math.min(gap * 0.42, 38);
+        g.lineWidth = rad * 0.28; g.strokeStyle = color; g.fillStyle = color;
+        g.beginPath(); g.arc(px, py, rad * 0.8, 0, 7); g.stroke();
+        g.beginPath(); g.arc(px, py, rad * 0.32, 0, 7); g.fill();
+      } else {
+        const h = n === 1 ? 190 : gap * 0.82, w = n === 1 ? 40 : 20;
+        g.fillStyle = red ? RED : n === 1 ? GREEN : (r + i) % 3 === 2 ? BLUE : GREEN;
+        g.beginPath(); g.roundRect(px - w / 2, py - h / 2, w, h, w / 2); g.fill();
+        g.fillStyle = '#e9dfc6'; g.fillRect(px - w / 2, py - 3, w, 6);
+      }
+    }));
+  } else if (k === 31) {
+    g.strokeStyle = BLUE; g.lineWidth = 9; g.strokeRect(26, 26, 140, 212);
+  } else {
+    text('東南西北白發中'[k - 27], 134, 164, k === 32 ? GREEN : k === 33 ? RED : INK);
+  }
+  return c;
+}
+
+const faceCache = new Map();
+function faceMaterial(id) {
+  const key = isRed(id) ? `r${id}` : kindOf(id);
+  if (!faceCache.has(key)) {
+    const tex = new THREE.CanvasTexture(faceCanvas(id));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    faceCache.set(key, new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.45 }));
+  }
+  return faceCache.get(key);
+}
+
+/** 앞면이 +z 를 보고 서 있는 패. id 가 null 이면 앞면을 그리지 않음 (남의 패) */
+export function createTile(id = null) {
+  const root = new THREE.Group();
+  for (const [geo, mat] of [[bodyGeo, bodyMat], [backGeo, backMat]]) {
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = m.receiveShadow = true;
+    root.add(m);
+  }
+  if (id !== null) root.add(new THREE.Mesh(faceGeo, faceMaterial(id)));
+  return root;
+}

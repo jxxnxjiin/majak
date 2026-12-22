@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>뒷골목 마작 </title>
+  <link rel="stylesheet" href="3d/style.css" />
+  <!-- ponytail: CDN 에서 바로 로드. 배포할 때 번들러(Vite 등)로 묶으면서 npm 의존성으로 옮기기 -->
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <div id="vignette"></div>
+  <section id="info" aria-label="대국 정보"></section>
+  <div id="menu">
+    <button id="newGame">새 대국</button>
+    <details>
+      <summary>조작법</summary>
+      패 클릭: 버리기<br>드래그: 둘러보기 (Space: 정면)<br>상대 클릭: 바라보기<br>←→ 와 Enter: 키보드로 버리기<br>T: 버릇 보기 (실험용)
+    </details>
+  </div>
+  <div id="shout" role="status"></div>
+  <div id="bottom">
+    <div id="hint"></div>
+    <div id="actions"></div>
+  </div>
+  <dialog id="dialog"></dialog>
+  <script type="module" src="3d/main.js"></script>
+</body>
+</html>
