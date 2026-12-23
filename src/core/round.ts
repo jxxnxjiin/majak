@@ -24,7 +24,7 @@ import { kindOf, NUM_KINDS, isTerminalOrHonor, isWind, type Kind, type TileId } 
 import {
   createWall, deal, draw, drawRinshan, doraIndicators, revealDora, tilesLeft, type Wall,
 } from './wall.ts';
-import { addTile, removeTile, handShanten, isClosed, waits, type Hand, type Meld, type Seat } from './hand.ts';
+import { addTile, removeTile, handShanten, isClosed, isTenpai, waits, type Hand, type Meld, type Seat } from './hand.ts';
 import { kokushiShanten } from './shanten.ts';
 import { chiOptions, ponOptions, countKind, kuikaeForbidden } from './calls.ts';
 import { DEFAULT_RULES, type RuleConfig } from './rules.ts';
@@ -213,7 +213,7 @@ export function actionKey(a: Action): string {
   }
 }
 
-export const sameAction = (a: Action, b: Action): boolean => actionKey(a) === actionKey(b);
+export const sameAction = (a: Action, b: Action): boolean => a.type === b.type && actionKey(a) === actionKey(b);
 
 function replaceAt<T>(arr: readonly T[], i: number, v: T): T[] {
   const out = [...arr];
@@ -335,7 +335,7 @@ function turnActions(s: RoundState, seat: Seat, ph: Extract<Phase, { kind: 'turn
   for (const tile of hand.concealed) out.push({ type: 'discard', tile });
   if (canDeclareRiichi(s, seat)) {
     for (const tile of hand.concealed) {
-      if (handShanten(removeTile(hand, tile)) === 0) out.push({ type: 'discard', tile, riichi: true });
+      if (isTenpai(removeTile(hand, tile))) out.push({ type: 'discard', tile, riichi: true });
     }
   }
   return out;
@@ -453,7 +453,7 @@ function doDiscard(s0: RoundState, seat: Seat, tile: TileId, declareRiichi: bool
     const hand = s.hands[other];
     const opts: Action[] = [];
     if (canRon(s, other, seat, tile, 'ron')) opts.push({ type: 'ron' });
-    if (!lastTile && !s.seats[other].riichi) {
+    if (!lastTile && !s.seats[other].riichi && !isSuukaikan(s)) {
       for (const tiles of ponOptions(hand.concealed, tile)) opts.push({ type: 'pon', tiles });
       if (countKind(hand.concealed, kindOf(tile)) === 3 && canKanNow(s)) opts.push({ type: 'minkan' });
       if (other === nextSeat(seat)) for (const tiles of chiOptions(hand.concealed, tile)) opts.push({ type: 'chi', tiles });
@@ -467,11 +467,15 @@ function doDiscard(s0: RoundState, seat: Seat, tile: TileId, declareRiichi: bool
   return afterDiscardPassed(s, seat, tile, events);
 }
 
-/** 화료패를 보낸 사람에게 후리텐 표시 (론 안 했거나 못 한 경우 전부) */
-function markMissed(s: RoundState, from: Seat, tile: TileId): RoundState {
+/** 두 명 이상이 합쳐 네 번 깡했다: 다음 타패가 론 당하지 않으면 유국이라, 그 타패는 울 수 없다 */
+const isSuukaikan = (s: RoundState): boolean => s.kanBy.length === MAX_KANS && new Set(s.kanBy).size > 1;
+
+/** 화료패를 보낸 사람에게 후리텐 표시 (론 안 했거나 못 한 경우 전부). 안깡은 국사무쌍만 론할 수 있으니 국사만 */
+function markMissed(s: RoundState, from: Seat, tile: TileId, reason: ResponseReason = 'discard'): RoundState {
   let out = s;
   for (const other of othersAfter(from)) {
-    if (!isWinningHand(addTile(s.hands[other], tile))) continue;
+    const hand = addTile(s.hands[other], tile);
+    if (!isWinningHand(hand) || (reason === 'ankan' && !isKokushi(hand))) continue;
     out = updateSeat(out, other, s.seats[other].riichi ? { riichiFuriten: true } : { tempFuriten: true });
   }
   return out;
@@ -509,10 +513,10 @@ function afterDiscardPassed(s0: RoundState, discarder: Seat, tile: TileId, event
     return end(s, events, { type: 'ryuukyoku', reason: 'suufon' });
   }
   if (s.seats.every((st) => st.riichi?.established)) return end(s, events, { type: 'ryuukyoku', reason: 'suucha_riichi' });
-  if (s.kanBy.length === MAX_KANS && new Set(s.kanBy).size > 1) return end(s, events, { type: 'ryuukyoku', reason: 'suukaikan' });
+  if (isSuukaikan(s)) return end(s, events, { type: 'ryuukyoku', reason: 'suukaikan' });
 
   if (tilesLeft(s.wall) === 0) {
-    const tenpai = SEATS.filter((seat) => handShanten(s.hands[seat]) === 0);
+    const tenpai = SEATS.filter((seat) => isTenpai(s.hands[seat]));
     const nagashi = s.config.rules.nagashiMangan
       ? SEATS.filter((seat) => s.discards[seat].length > 0 && s.discards[seat].every((d) => d.calledBy === undefined && isTerminalOrHonor(kindOf(d.tile))))
       : [];
@@ -552,7 +556,7 @@ function applyResponse(s: RoundState, ph: Extract<Phase, { kind: 'response' }>, 
   const events: GameEvent[] = [];
   if (ph.reason !== 'discard') {
     // 창깡 없음 → 깡 계속: 영상패 쯔모
-    const s2 = markMissed(state, ph.from, ph.tile);
+    const s2 = markMissed(state, ph.from, ph.tile, ph.reason);
     return rinshanDraw(s2, ph.from, events);
   }
 
@@ -602,6 +606,8 @@ function applyResponse(s: RoundState, ph: Extract<Phase, { kind: 'response' }>, 
   return { state: s2, events };
 }
 
+const isKokushi = (h: Hand): boolean => h.melds.length === 0 && kokushiShanten(countsFromTiles(h.concealed)) === -1;
+
 function doAnkan(s0: RoundState, seat: Seat, k: Kind): Step {
   const events: GameEvent[] = [];
   let s = flushKanDora(s0, events);
@@ -623,8 +629,7 @@ function doAnkan(s0: RoundState, seat: Seat, k: Kind): Step {
   const tile = meld.tiles[0];
   const options: Partial<Record<Seat, Action[]>> = {};
   for (const other of othersAfter(seat)) {
-    const c = countsFromTiles([...s.hands[other].concealed, tile]);
-    if (s.hands[other].melds.length === 0 && kokushiShanten(c) === -1 && canRon(s, other, seat, tile, 'chankan')) {
+    if (isKokushi(addTile(s.hands[other], tile)) && canRon(s, other, seat, tile, 'chankan')) {
       options[other] = [{ type: 'ron' }, { type: 'pass' }];
     }
   }
@@ -638,13 +643,14 @@ function doKakan(s0: RoundState, seat: Seat, tile: TileId): Step {
   const k = kindOf(tile);
   const idx = hand.melds.findIndex((m) => m.type === 'pon' && kindOf(m.tiles[0]) === k);
   const meld: Meld = { ...hand.melds[idx], type: 'kakan', tiles: [...hand.melds[idx].tiles, tile] };
-  s = clearIppatsu({
+  // 일발은 여기서 지우지 않는다: 창깡이면 붙고, 깡이 성립하면 rinshanDraw 에서 사라진다
+  s = {
     ...s,
     hands: replaceAt(s.hands, seat, { concealed: hand.concealed.filter((t) => t !== tile), melds: replaceAt(hand.melds, idx, meld) }),
     pendingKanDora: s.pendingKanDora + 1,
     kanBy: [...s.kanBy, seat],
     drawnTile: null,
-  });
+  };
   events.push({ type: 'call', seat, meld });
 
   const options: Partial<Record<Seat, Action[]>> = {};
@@ -662,10 +668,11 @@ function chankanOrRinshan(
   if (waiting.length > 0) {
     return { state: { ...s, phase: { kind: 'response', reason, from: seat, tile, options, waiting, responses: [] } }, events };
   }
-  return rinshanDraw(markMissed(s, seat, tile), seat, events);
+  return rinshanDraw(markMissed(s, seat, tile, reason), seat, events);
 }
 
-function rinshanDraw(s: RoundState, seat: Seat, events: GameEvent[]): Step {
+function rinshanDraw(s0: RoundState, seat: Seat, events: GameEvent[]): Step {
+  const s = clearIppatsu(s0);
   const [tile, wall] = drawRinshan(s.wall);
   events.push({ type: 'draw', seat, tile, rinshan: true });
   return {

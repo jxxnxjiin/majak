@@ -156,3 +156,9 @@ test('브루트포스 교차검증 (랜덤 손패 1500개)', () => {
   }
   assert.deepEqual(mismatches.slice(0, 10), [], `${mismatches.length}개 불일치`);
 });
+
+test('타패 분석: 버린 그 패는 더 받을 수 없는 것으로 센다', () => {
+  const visible = new Array(NUM_KINDS).fill(0);
+  const o = discardOptions(c('1236788m56p6779s4z'), 0, visible).find((x) => x.kind === 0)!;
+  assert.equal(o.ukeire.find((u) => u.kind === 0)!.remaining, 3);
+});

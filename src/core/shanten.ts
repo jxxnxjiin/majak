@@ -193,7 +193,8 @@ export function discardOptions(counts: readonly number[], meldCount = 0, visible
     if (c[k] === 0) continue;
     c[k]--;
     const s = shanten(c, meldCount);
-    const u = ukeire(c, meldCount, visible);
+    // 버린 패는 손에서 나가도 다시 받을 수 없다
+    const u = ukeire(c, meldCount, visible?.map((n, i) => (i === k ? n + 1 : n)));
     out.push({ kind: k, shanten: s, ukeire: u, ukeireCount: u.reduce((acc, x) => acc + x.remaining, 0) });
     c[k]++;
   }
