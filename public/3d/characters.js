@@ -1,10 +1,11 @@
 /**
  * 임시 인형 캐릭터.
- * 직접 만든 캐릭터(GLB)로 바꿀 때 main.js 가 쓰는 건 아래 다섯 가지뿐이다:
+ * 직접 만든 캐릭터(GLB)로 바꿀 때 main.js 가 쓰는 건 아래 여섯 가지뿐이다:
  *   root               클릭 판정용 3D 객체
  *   tell               버릇이 나오는 중인가 (true/false, 서버가 정함)
  *   gaze               'away' 딴 데 봄 / 'turning' 고개를 돌리는 중 / 'watching' 나를 쳐다봄 (서버가 정함)
  *   reach(점, 초)      손을 그 위치(월드 좌표)로 뻗었다가 되돌림
+ *   move(종류, 초)     손장난. 'cheat' 소매에 손을 넣음(속임수) / 'fidget' 모자를 만짐 / null 멈춤. 처음은 똑같아야 한다
  *   update(t, dt)      매 프레임 호출
  */
 import * as THREE from 'three';
@@ -66,7 +67,9 @@ export function createCharacter(seat) {
   // 맞은편은 가만히 있어도 나를 향하므로, 딴 데 볼 때 고개를 옆으로 돌려 둔다
   const idleY = seat === 2 ? 0.55 : 0;
 
-  let reaching = null;
+  let reaching = null, moving = null;
+  const CHEST = new THREE.Vector3(0.75, 1.0, 4.35);
+  const GOAL = { cheat: new THREE.Vector3(-1.3, 0.62, 4.3), fidget: new THREE.Vector3(0.62, 2.42, 4.95) };
   const dir = new THREE.Vector3();
 
   return {
@@ -78,6 +81,9 @@ export function createCharacter(seat) {
     headPosition: () => head.getWorldPosition(new THREE.Vector3()),
     reach(world, seconds) {
       reaching = { to: root.worldToLocal(world.clone()).add(new THREE.Vector3(0, 0.3, 0.12)), seconds, time: 0 };
+    },
+    move(kind, seconds) {
+      moving = kind && { goal: GOAL[kind], seconds, time: 0 };
     },
     update(t, dt) {
       const p = t + seat * 1.7;
@@ -102,6 +108,15 @@ export function createCharacter(seat) {
         const f = Math.min(1, reaching.time / reaching.seconds);
         right.pos.lerp(reaching.to, Math.sin(f * Math.PI));
         if (f === 1) reaching = null;
+      }
+      if (moving) {
+        moving.time += dt;
+        const f = moving.time / moving.seconds, ease = (a, b) => THREE.MathUtils.smoothstep(f, a, b);
+        // 가슴까지는 같은 동작 → 갈라짐 → 꼼지락 → 제자리
+        right.pos.lerp(CHEST, ease(0, 0.2)).lerp(moving.goal, ease(0.25, 0.45));
+        right.pos.y += Math.sin(t * 26) * 0.03 * ease(0.45, 0.5);
+        right.pos.lerp(right.rest, ease(0.85, 1));
+        if (f >= 1) moving = null;
       }
       for (const a of arms) {
         a.hand.position.copy(a.pos);

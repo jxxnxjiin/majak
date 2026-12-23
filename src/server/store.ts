@@ -9,6 +9,7 @@ import pg from 'pg';
 import type { LoggedAction } from '../game/playRound.ts';
 import type { MatchLength } from '../core/match.ts';
 import type { PeekState } from '../game/peek.ts';
+import type { Accusation } from '../game/cheat.ts';
 import type { Seat } from '../core/hand.ts';
 import type { PlayerStats, Skill } from './protocol.ts';
 
@@ -21,7 +22,8 @@ export interface SavedOptions {
 }
 
 /** 시간으로 정해져서 행동 목록만으로는 되살릴 수 없는 부분 */
-export type SavedPeek = Pick<PeekState, 'peeksLeft' | 'caughtBy' | 'seen'>;
+/** accused: 현장 잡기 결과 (이 기능이 생기기 전에 저장한 판에는 없다) */
+export type SavedPeek = Pick<PeekState, 'peeksLeft' | 'caughtBy' | 'seen'> & { accused?: readonly Accusation[] };
 
 /** 끝난 국에서 사람의 성적 */
 export interface RoundOutcome {

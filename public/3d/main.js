@@ -60,7 +60,7 @@ export const table = createTableView(scene, {
 
 // swap: null 안 쓰는 중 / 'pick' 내줄 패를 고르는 중 / 패 번호 = 바꿀 상대를 고르는 중
 const NO_ASK = { ask: null, riichiMode: false, selected: null, swap: null };
-export let state = { ...NO_ASK, view: null, tenpai: null, last: null, names: [], revealed: {}, peek: null };
+export let state = { ...NO_ASK, view: null, tenpai: null, last: null, names: [], revealed: {}, peek: null, accused: [] };
 const update = (patch, opts) => { state = { ...state, ...patch }; render(opts); };
 
 /** 지금 패를 눌러서 할 수 있는 행동들: 타패 (리치 모드면 리치 선언만), 바꿔치기 중이면 내줄 패 */
@@ -84,7 +84,15 @@ function render(opts) {
   });
   hud.showSkill({ skill: state.skill, open: state.skillOpen, peek: state.peek, swapped: state.swapped });
   hud.showHelper({ ask, selected, tenpai, riichiMode });
+  for (const b of bots) {
+    const seat = (view.seat + b.seat) % 4;
+    hud.catchButtons[b.seat].hidden = !state.skillOpen || view.phase.kind === 'ended' || state.accused.some((a) => !a.right || a.seat === seat);
+  }
 }
+hud.catchButtons.forEach((btn, rel) => btn.addEventListener('click', () => {
+  send({ type: 'accuse', seat: (state.view.seat + rel) % 4 });
+  canvas.focus({ preventScroll: true });
+}));
 
 function act(action) {
   if (!state.ask) return;
@@ -153,6 +161,15 @@ function onPeek(peek) {
   }
 }
 
+function onAccused(accused) {
+  const added = accused.length > state.accused.length && state.view ? accused.at(-1) : null;
+  update({ accused });
+  if (!added) return;
+  const name = state.names[added.seat];
+  if (added.right) bots[relOf(added.seat, state.seat) - 1].move(null);
+  hud.shout(added.right ? `잡았다! 捕 ${name}의 속임수 +1000` : `헛짚었다! ${name}에게 벌점 1000`);
+}
+
 const checked = (id) => document.getElementById(id).checked;
 // 설정은 다음에 와도 그대로
 for (const id of ['autoWin', 'noCalls', 'sound']) {
@@ -217,11 +234,13 @@ const send = connect({
         clearTimeout(resultTimer);
         cancelInput();
         hud.closeDialog(); // 다시 접속했을 때 남아 있던 지난 국 결과창
-        state = { ...state, ...NO_ASK, view: null, peek: null, swapped: false, skill: msg.skill, seat: msg.seat, names: msg.names };
+        state = { ...state, ...NO_ASK, view: null, peek: null, accused: [], swapped: false, skill: msg.skill, seat: msg.seat, names: msg.names };
         break;
       case 'view': onView(msg); break;
       case 'gaze': bots.forEach((b) => { b.gaze = msg.gaze.find((g) => relOf(g.seat, state.seat) === b.seat).gaze; }); break;
       case 'peek': onPeek(msg); break;
+      case 'move': bots[relOf(msg.seat, state.seat) - 1].move(msg.move, msg.ms / 1000); break;
+      case 'accused': onAccused(msg.accused); break;
       case 'ask': onAsk({ legal: msg.legal, hints: msg.hints }); break;
       case 'roundEnd': onRoundEnd(msg.info); break;
       case 'stats': hud.fillStats(msg.stats); break;

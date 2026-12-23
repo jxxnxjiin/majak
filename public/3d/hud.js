@@ -38,7 +38,10 @@ const kindImg = (k, cls) => tileImg(k * 4 + 1, cls); // copy 1 = 적도라가 �
 const tileRow = (ids) => el('span', 'tiles', ...ids.map((id) => tileImg(id)));
 
 /** 좌석별 명패. [나, 오른쪽, 맞은편, 왼쪽]. 상대 것은 main.js 가 매 프레임 몸 앞으로 옮긴다 */
-export const plates = [0, 1, 2, 3].map((rel) => el('div', `plate rel${rel}`));
+export const catchButtons = [0, 1, 2, 3].map(() => { const b = el('button', 'catch', el('b', '', '捕'), '잡기'); b.hidden = true; return b; });
+/** 내용은 자주 새로 그리지만 잡기 버튼은 그대로 둔다. 누르는 도중에 바뀌면 클릭이 사라진다 */
+const plateInfo = [0, 1, 2, 3].map(() => el('div', 'info'));
+export const plates = [0, 1, 2, 3].map((rel) => el('div', `plate rel${rel}`, plateInfo[rel], catchButtons[rel]));
 $('#plates').append(...plates);
 
 export function showInfo(v, names, tenpai, peek) {
@@ -59,7 +62,7 @@ export function showInfo(v, names, tenpai, peek) {
     if (seen.length) badges.append(tileRow(seen));
     const wind = el('span', s === v.dealer ? 'wind dealer' : 'wind', WIND[(s - v.dealer + 4) % 4]);
     if (s === v.dealer) wind.title = '친';
-    plate.replaceChildren(wind, el('span', 'name', names[s]), el('b', 'score', v.scores[s].toLocaleString()), badges);
+    plateInfo[rel].replaceChildren(wind, el('span', 'name', names[s]), el('b', 'score', v.scores[s].toLocaleString()), badges);
   });
 }
 
@@ -293,6 +296,8 @@ export function showRoundEnd(info, names, me, doraIndicators, next) {
   }));
   open(false, el('h2', '', info.title), ...info.wins.map((w) => winBox(w, names, doraIndicators)), ...(info.draw ? [el('p', '', info.draw)] : []),
     ...(info.caughtBy === null ? [] : [el('p', 'minus', `훔쳐보다 ${names[info.caughtBy]}에게 들켜 벌점 1000점 (아래 점수에 포함)`)]),
+    ...info.accused.map((a) => el('p', a.right ? 'plus' : 'minus', a.right ? `${names[a.seat]}의 속임수를 잡아 1000점 (아래 점수에 포함)` : `${names[a.seat]}을 잘못 지목해 벌점 1000점 (아래 점수에 포함)`)),
+    ...(info.missed.length ? [el('p', '', `놓친 속임수: ${info.missed.map((s) => names[s]).join(', ')}이 몰래 패를 바꿔치기했다`)] : []),
     table, el('div', 'row', button('primary', () => { closeDialog(); next(); }, info.matchEnded ? '최종 결과' : '다음 국')));
 }
 

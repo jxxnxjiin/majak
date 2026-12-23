@@ -17,6 +17,7 @@ import { YAKU_NAMES } from '../core/scoring/score.ts';
 import { handShanten, removeTile, type Seat } from '../core/hand.ts';
 import { playRound, replayRound, type LoggedAction } from '../game/playRound.ts';
 import { beginPeek, calm, forgetGone, penaltyDeltas, startPeek, stopPeek, tickPeek, type PeekState } from '../game/peek.ts';
+import { accuseDeltas, canAccuse, GRACE_MS, MOVE_MS, MOVE_PROFILES, rollMove, type Accusation, type Move } from '../game/cheat.ts';
 import { nextTells, TELL_PROFILES } from '../game/tells.ts';
 import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
 import { RuleBot, STYLES, type BotStyle } from '../players/ruleBot.ts';
@@ -92,7 +93,7 @@ class Paced implements Player {
     const delayMs = this.session.opts.botDelayMs;
     if (delayMs > 0 && legal.some((a) => a.type === 'discard')) await sleep(delayMs);
     this.session.throwIfClosed();
-    return this.inner.decide(view, legal);
+    return this.session.sneak(view, legal, await this.inner.decide(view, legal));
   }
 }
 
@@ -128,6 +129,8 @@ export interface SessionOptions {
   humanName?: string;
   /** 봇 타패 간격 (ms, 기본 1000). 테스트에선 0 */
   botDelayMs?: number;
+  /** 봇이 속임수를 쓰는 동작의 길이 (ms). 0 이면 봇은 속임수를 쓰지 않는다. 기본은 봇이 쉬지 않고 두면 0 */
+  moveMs?: number;
   /** 전적의 주인 */
   playerId?: string;
   /** 바뀔 때마다 불린다 (저장용) */
@@ -136,11 +139,14 @@ export interface SessionOptions {
   resume?: readonly SavedRound[];
 }
 
-const roundConfig = (match: MatchState, skill: Skill, seat: Seat) => ({ ...nextRoundConfig(match), swapSeats: skill === 'swap' ? [seat] : [] });
+/** 봇은 언제나 바꿔치기할 수 있다. 실제로 하는지는 sneak() 이 정한다 */
+const roundConfig = (match: MatchState, skill: Skill, seat: Seat) =>
+  ({ ...nextRoundConfig(match), swapSeats: ([0, 1, 2, 3] as Seat[]).filter((s) => s !== seat || skill === 'swap') });
 
 /** 끝난 국을 벌점까지 정산한다 */
-function settle(match: MatchState, ended: RoundState, peek: Pick<SavedPeek, 'caughtBy'>, seat: Seat): MatchState {
-  const penalty = penaltyDeltas(peek, seat);
+function settle(match: MatchState, ended: RoundState, peek: Pick<SavedPeek, 'caughtBy' | 'accused'>, seat: Seat): MatchState {
+  const accuse = accuseDeltas(peek.accused ?? [], seat);
+  const penalty = penaltyDeltas(peek, seat).map((x, i) => x + accuse[i]);
   return applyRoundResult({ ...match, scores: match.scores.map((x, i) => x + penalty[i]) }, ended);
 }
 
@@ -168,6 +174,12 @@ export class GameSession {
   /** 훔쳐보기가 가능한 동안의 좌석별 손패. 다른 필살기거나, 후반이거나, 국 사이면 null 이라 시선도 멈춘다 */
   private liveHands: TileId[][] | null = null;
   private peekTimer: NodeJS.Timeout;
+  private moveRng: Rng;
+  /** 지금 손을 움직이는 봇 */
+  private move: { seat: Seat; move: Move; caught: boolean } | null = null;
+  /** 방금 바꿔치기를 끝낸 봇. 같은 차례에 또 움직이지 않게 */
+  private swappedNow: Seat | null = null;
+  private accused: readonly Accusation[] = [];
   private lastRoundEnd: RoundEndInfo | null = null;
   private waitNext: (() => void) | null = null;
   private finalRanking: Extract<ServerMsg, { type: 'matchEnd' }>['ranking'] | null = null;
@@ -190,6 +202,7 @@ export class GameSession {
       humanSeat: opts.humanSeat ?? 0,
       humanName: opts.humanName ?? '나',
       botDelayMs: opts.botDelayMs ?? 1000,
+      moveMs: opts.moveMs ?? (opts.botDelayMs === 0 ? 0 : MOVE_MS),
       playerId: opts.playerId ?? randomUUID(),
     };
     this.seat = this.opts.humanSeat;
@@ -201,6 +214,7 @@ export class GameSession {
     this.tellRng = createRng(`${opts.seed}:tells`);
     this.peekRng = createRng(`${opts.seed}:peek`);
     this.peek = startPeek(this.seat, this.peekRng);
+    this.moveRng = createRng(`${opts.seed}:moves`);
     this.peekTimer = setInterval(() => {
       if (this.connected && this.liveHands) this.setPeek(tickPeek(this.peek, PEEK_TICK_MS, this.liveHands, this.peekRng));
     }, PEEK_TICK_MS).unref();
@@ -231,6 +245,7 @@ export class GameSession {
     if (this.lastView) send(this.lastView);
     this.sendGaze();
     this.sendPeek();
+    this.sendAccused();
     if (this.finalRanking) send({ type: 'matchEnd', ranking: this.finalRanking });
     else if (this.waitNext && this.lastRoundEnd) send({ type: 'roundEnd', info: this.lastRoundEnd });
     else this.sendAsk();
@@ -281,6 +296,8 @@ export class GameSession {
       if (this.liveHands) this.setPeek(beginPeek(this.peek, msg.seat));
     } else if (msg.type === 'peekStop') {
       this.setPeek(stopPeek(this.peek));
+    } else if (msg.type === 'accuse') {
+      this.accuse(msg.seat);
     } else if (msg.type === 'config') {
       const ms = Number(msg.botDelayMs);
       if (!Number.isFinite(ms)) {
@@ -307,9 +324,47 @@ export class GameSession {
     if ((['peeksLeft', 'caughtBy', 'seen'] as const).some((k) => next[k] !== prev[k])) this.save();
   }
 
+  // ---------- 봇의 속임수 (game/cheat.ts) ----------
+
+  /** 봇이 action 을 버리려는 참. 가끔 그 전에 손을 움직이고, 안 들키면 버리려던 패를 다른 봇의 패와 바꾼다 */
+  async sneak(view: PlayerView, legal: Action[], action: Action): Promise<Action> {
+    const { seat } = view, ms = this.opts.moveMs;
+    const again = this.swappedNow === seat;
+    this.swappedNow = null;
+    // 보는 사람이 없을 때는 하지 않는다
+    if (again || ms === 0 || !this.connected || action.type !== 'discard' || action.riichi || view.riichi[seat] || !isSkillTime(view.tilesLeft)) return action;
+    const swaps = legal.filter((a) => a.type === 'swap' && a.tile === action.tile && a.target !== this.seat);
+    const canCheat = swaps.length > 0 && !this.accused.some((a) => a.right && a.seat === seat);
+    const move = rollMove(MOVE_PROFILES[(seat - this.seat + 3) % 4], canCheat, this.moveRng);
+    if (!move) return action;
+    const mine = { seat, move, caught: false };
+    this.move = mine;
+    this.emit({ type: 'move', seat, move, ms });
+    await sleep(ms + GRACE_MS);
+    this.throwIfClosed();
+    this.move = null;
+    if (move !== 'cheat' || mine.caught) return action;
+    this.swappedNow = seat;
+    return swaps[this.moveRng.int(swaps.length)];
+  }
+
+  private accuse(seat: Seat): void {
+    const playing = this.lastView?.skillOpen && this.lastView.view.phase.kind !== 'ended' && !this.waitNext && !this.ended;
+    if (!playing || ![0, 1, 2, 3].includes(seat) || seat === this.seat || !canAccuse(this.accused, seat)) return;
+    const right = this.move?.seat === seat && this.move.move === 'cheat';
+    if (right) this.move!.caught = true;
+    this.accused = [...this.accused, { seat, right }];
+    this.save();
+    this.sendAccused();
+  }
+
+  private sendAccused(): void {
+    this.emit({ type: 'accused', accused: [...this.accused] });
+  }
+
   private save(outcome: RoundOutcome | null = null, final: RoundSave['final'] = null): void {
     const { peeksLeft, caughtBy, seen } = this.peek;
-    this.onSave?.(this.opts, { index: this.roundIndex, log: [...this.actions], peek: { peeksLeft, caughtBy, seen }, outcome, final });
+    this.onSave?.(this.opts, { index: this.roundIndex, log: [...this.actions], peek: { peeksLeft, caughtBy, seen, accused: this.accused }, outcome, final });
   }
 
   private sendGaze(): void {
@@ -343,7 +398,10 @@ export class GameSession {
       this.actions = [...(resume?.log ?? [])];
       // 국마다 새로 시작해야 하던 국만 재생해도 같은 버릇이 나온다
       this.tellRng = createRng(`${this.opts.seed}:tells:${this.roundIndex}`);
-      this.peek = { ...startPeek(this.seat, this.peekRng), ...resume?.peek };
+      const { accused = [], ...peek } = resume?.peek ?? {};
+      this.accused = accused;
+      this.peek = { ...startPeek(this.seat, this.peekRng), ...peek };
+      this.sendAccused();
       this.sendGaze();
       this.sendPeek();
       if (!resume) this.save(); // 첫 행동 전에 꺼져도 이 국부터 이어 하게
@@ -375,8 +433,8 @@ export class GameSession {
       });
       this.setPeek(stopPeek(this.peek));
       const before = match;
-      match = settle(match, rec.final, this.peek, this.seat);
-      this.lastRoundEnd = { ...roundEndInfo(before, match, rec.final, this.names), caughtBy: this.peek.caughtBy };
+      match = settle(match, rec.final, { caughtBy: this.peek.caughtBy, accused: this.accused }, this.seat);
+      this.lastRoundEnd = { ...roundEndInfo(before, match, rec.final, this.names), caughtBy: this.peek.caughtBy, accused: [...this.accused], missed: rec.final.swapped.filter((s) => s !== this.seat) };
       this.save(outcomeOf(this.lastRoundEnd, rec.final, this.seat),
         match.ended ? { rank: ranking(match.scores).indexOf(this.seat) + 1, score: match.scores[this.seat] } : null);
       // 다음 국 버튼을 누를 때까지 기다림
@@ -452,6 +510,8 @@ function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, name
     // 실제 점수 차이: 벌점과 종국 때 받는 남은 공탁까지 들어간다
     deltas: after.scores.map((x, i) => x - before.scores[i]),
     caughtBy: null,
+    accused: [],
+    missed: [],
     scoresAfter: [...after.scores],
     matchEnded: after.ended,
   };

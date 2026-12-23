@@ -8,6 +8,7 @@ import type { Action, PlayerView } from '../core/round.ts';
 import type { Hand, Seat } from '../core/hand.ts';
 import type { TenpaiInfo } from '../core/waitAnalysis.ts';
 import type { Gaze } from '../game/peek.ts';
+import type { Accusation, Move } from '../game/cheat.ts';
 import type { Kind, TileId } from '../core/tiles.ts';
 import type { MatchLength } from '../core/match.ts';
 
@@ -30,6 +31,8 @@ export type ClientMsg =
   /** 속임수: seat 의 손패를 훔쳐보기 시작 / 그만두기 (game/peek.ts) */
   | { type: 'peek'; seat: Seat }
   | { type: 'peekStop' }
+  /** 현장 잡기: seat 가 지금 속임수를 쓰고 있다고 지목 (game/cheat.ts) */
+  | { type: 'accuse'; seat: Seat }
   /** 디버그 설정. botDelayMs = 봇 생각 시간 (0~5000ms) */
   | { type: 'config'; botDelayMs: number };
 
@@ -78,6 +81,10 @@ export interface RoundEndInfo {
   deltas: number[];
   /** 훔쳐보다 들켰으면 벌점을 받아 간 좌석 */
   caughtBy: Seat | null;
+  /** 이번 국의 지목 결과 */
+  accused: Accusation[];
+  /** 들키지 않고 바꿔치기한 봇 */
+  missed: Seat[];
   scoresAfter: number[];
   matchEnded: boolean;
 }
@@ -111,6 +118,10 @@ export type ServerMsg =
   | { type: 'gaze'; gaze: Array<{ seat: Seat; gaze: Gaze }> }
   /** 훔쳐보기 상태 (바뀔 때마다). seen 은 알아낸 패 중 아직 그 손에 있는 것: 속임수의 보상이라 일부러 보내는 것 */
   | { type: 'peek'; target: Seat | null; peeksLeft: number; caughtBy: Seat | null; seen: Array<{ seat: Seat; tile: TileId }> }
+  /** 봇이 손을 움직인다. 눈으로 구별하라고 일부러 보내는 것 */
+  | { type: 'move'; seat: Seat; move: Move; ms: number }
+  /** 이번 국의 지목 결과 (바뀔 때마다) */
+  | { type: 'accused'; accused: Accusation[] }
   /** 내가 결정할 차례. hints 는 타패 후보 분석 (디버그용 도움말) */
   | { type: 'ask'; legal: Action[]; hints: DiscardHint[] }
   /** 사람이 읽을 로그 한 줄 */

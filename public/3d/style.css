@@ -41,7 +41,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* 명패 */
 .plate { position: fixed; left: 0; top: 0; pointer-events: none; display: grid; grid-template-columns: auto auto; column-gap: 9px; align-items: center; padding: 5px 14px 6px 6px; background: var(--grain), var(--wood); border: 1px solid #1a0d06; border-radius: 4px; box-shadow: inset 0 1px 0 rgb(255 200 140 / .3), 0 5px 14px rgb(0 0 0 / .75); }
-.plate:empty { display: none; }
+.plate:has(.info:empty) { display: none; }
+.plate .info { display: contents; }
+.plate .catch { grid-column: 1 / -1; pointer-events: auto; margin: 5px -8px 0 0; padding: 5px 8px; font: inherit; font-size: 13px; font-weight: 900; color: #ffd9c4; background: #5a1712; border: 1px solid #b3402f; border-radius: 3px; cursor: pointer; }
+.plate .catch[hidden] { display: none; }
+.plate .catch b { margin-right: 5px; }
+.plate .catch:is(:hover, :focus-visible) { background: #a3241a; color: #fff; outline: none; }
 .plate .wind { grid-row: span 2; width: 34px; height: 34px; display: grid; place-items: center; font-size: 19px; font-weight: 900; border-radius: 50%; background: #1a0f09; color: var(--muted); box-shadow: inset 0 0 0 1px rgb(217 164 65 / .3); }
 .plate .wind.dealer { background: #b3201f; color: #fff3dd; }
 .plate .name { font-size: 13px; line-height: 1.2; color: #dcc7a4; }
