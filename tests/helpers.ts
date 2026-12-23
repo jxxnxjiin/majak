@@ -63,14 +63,14 @@ export function checkInvariants(s: RoundState) {
 
 // ---------- 패보로 버그 재현 ----------
 //
-// 디버그 서버에서 이상한 장면을 만나면 logs/sessions/<세션 id>.json 의 kifu 를
-// tests/kifu/ 에 복사해 두고, 그 장면까지 재생해서 상태를 검사한다.
+// 디버그 서버에서 이상한 장면을 만나면 패보 보기의 "JSON 저장" 으로 받아
+// tests/kifu/ 에 넣어 두고, 그 장면까지 재생해서 상태를 검사한다.
 //
 //   const k = loadKifu('tests/kifu/bug-123.json');
 //   const { round } = kifuAt(k, 2, 57);   // 3번째 국의 57번째 행동까지
 //   assert.deepEqual(types(round!, 1), [...]);
 
-/** 패보 파일(패보 자체 또는 세션 저장 파일)을 읽어서 검증까지 */
+/** 패보 파일(패보 자체 또는 옛 세션 저장 파일)을 읽어서 검증까지 */
 export function loadKifu(path: string): Kifu {
   const raw = JSON.parse(readFileSync(path, 'utf8'));
   return parseKifu('kifu' in raw ? raw.kifu : raw);

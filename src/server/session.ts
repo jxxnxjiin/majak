@@ -25,7 +25,7 @@ import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
 import { RuleBot, type BotLevel } from '../players/ruleBot.ts';
 import type { Player } from '../players/types.ts';
 import type { ClientMsg, DiscardHint, LobbySeat, RoundEndInfo, ServerMsg } from './protocol.ts';
-import { SAVED_SESSION_VERSION, type SavedHuman, type SavedSession } from './store.ts';
+import type { SavedHuman, SavedSession, SeatResult } from './store.ts';
 
 export type Send = (msg: ServerMsg) => void;
 
@@ -165,6 +165,8 @@ export class GameSession {
   private waitNext: (() => void) | null = null;
   private waitJoin: (() => void) | null = null;
   private finalRanking: Extract<ServerMsg, { type: 'matchEnd' }>['ranking'] | null = null;
+  /** 이 세션이 메모리에 있는 동안 끝난 국들의 사람별 성적 (저장용) */
+  private results: SeatResult[] = [];
   private logTail: string[] = [];
   readonly opts: { seed: string; length: MatchLength; botDelayMs: number; showBotReasons: boolean };
   /** 좌석별 봇 강도 (사람 자리는 null) */
@@ -385,15 +387,15 @@ export class GameSession {
   /** 저장용 스냅숏 (패보는 복사본) */
   snapshot(): SavedSession {
     return {
-      version: SAVED_SESSION_VERSION,
       id: this.id,
       // 방장 자리를 맨 앞에
       humans: [...this.humans.values()]
         .sort((a, b) => Number(b.seat === this.hostSeat) - Number(a.seat === this.hostSeat))
         .map((h) => ({ seat: h.seat, token: h.token, joined: h.joined })),
       botDelayMs: this.opts.botDelayMs,
-      ended: this.finalRanking !== null,
+      ranking: this.finalRanking?.map(({ seat, score }) => ({ seat, score })) ?? null,
       updatedAt: this.updatedAt,
+      results: [...this.results],
       kifu: { ...this.kifu, players: this.kifu.players.map((p) => ({ ...p })), rounds: this.kifu.rounds.map((r) => ({ ...r, log: [...r.log], penalties: [...r.penalties] })) },
     };
   }
@@ -509,6 +511,8 @@ export class GameSession {
   /** 국 결과를 보여주고 사람 전원이 다음 국 버튼을 누를 때까지 기다림 */
   private async roundEnded(before: MatchState, after: MatchState, final: RoundState): Promise<void> {
     this.lastRoundEnd = roundEndInfo(before, after, final, this.names);
+    this.results.push(...this.humanSeats.map((seat) => seatResult(before.history.length, seat, final)));
+    this.save();
     for (const h of this.humans.values()) h.readyNext = false;
     await new Promise<void>((resolve) => {
       this.waitNext = resolve;
@@ -546,6 +550,26 @@ export function describeEvent(e: GameEvent, names: readonly string[]): string | 
       return r.reason === 'exhaustive' ? '황패유국' : '도중유국';
     }
   }
+}
+
+/** 끝난 국에서 한 사람의 성적 */
+export function seatResult(round: number, seat: Seat, s: RoundState): SeatResult {
+  if (s.phase.kind !== 'ended') throw new Error('끝나지 않은 국');
+  const wins = s.phase.result.type === 'win' ? s.phase.result.wins : [];
+  const win = wins.find((w) => w.winner === seat);
+  const points = (w: NonNullable<typeof win>): number => {
+    if (w.from !== null) return w.score.ron;
+    return seat === s.config.dealer ? w.score.tsumoNonDealer * 3 : w.score.tsumoDealer + w.score.tsumoNonDealer * 2;
+  };
+  return {
+    round,
+    seat,
+    won: win !== undefined,
+    dealtIn: wins.some((w) => w.from === seat),
+    riichi: s.seats[seat].riichi !== null,
+    called: s.hands[seat].melds.some((m) => m.type !== 'ankan'),
+    winPoints: win ? points(win) : null,
+  };
 }
 
 export function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, names: string[]): RoundEndInfo {

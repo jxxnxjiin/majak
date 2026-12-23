@@ -797,7 +797,7 @@ function showKifuList(items) {
     if (!f) return;
     try {
       const raw = JSON.parse(await f.text());
-      // 세션 저장 파일(logs/sessions/*.json)이면 안의 kifu 를 꺼낸다
+      // 옛 세션 저장 파일(logs/sessions/*.json)이면 안의 kifu 를 꺼낸다
       send({ type: 'replay', kifu: raw.kifu ?? raw });
       closeModal();
     } catch (e) {

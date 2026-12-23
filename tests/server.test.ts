@@ -7,10 +7,7 @@ import assert from 'node:assert/strict';
 import { startServer } from '../src/server/server.ts';
 import { PROTOCOL_VERSION, type ServerMsg } from '../src/server/protocol.ts';
 import type { Action, PlayerView } from '../src/core/round.ts';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { FileSessionStore } from '../src/server/store.ts';
+import { MemoryStore } from './memoryStore.ts';
 import { kindOf } from '../src/core/tiles.ts';
 
 /** 메시지를 큐에 쌓고 조건에 맞는 걸 기다리는 작은 클라이언트 */
@@ -179,47 +176,42 @@ test('서버: config 메시지로 봇 생각 시간을 바꾼다 (0~5000ms로 �
 });
 
 test('서버: 재시작해도 저장된 세션을 같은 자리부터 이어서 친다', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'sessions-'));
-  try {
-    const store = new FileSessionStore(dir);
-    let srv = await startServer({ port: 0, botDelayMs: 0, store });
-    let c = new Client(srv.port);
-    await c.opened;
-    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'restart-test', length: 'east' });
-    const sess = await c.next('session');
-    // 몇 수 두고 나서 서버를 끔
-    for (let i = 0; i < 5; i++) {
-      const ask = await c.next('ask');
-      c.send({ type: 'action', action: choose(ask.legal, ask.hints) });
-    }
+  const store = new MemoryStore();
+  let srv = await startServer({ port: 0, botDelayMs: 0, store });
+  let c = new Client(srv.port);
+  await c.opened;
+  c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'restart-test', length: 'east' });
+  const sess = await c.next('session');
+  // 몇 수 두고 나서 서버를 끔
+  for (let i = 0; i < 5; i++) {
     const ask = await c.next('ask');
-    let lastView: PlayerView | null = null;
-    for (const m of c.inbox) if (m.type === 'view') lastView = m.view;
-    c.close();
-    await srv.close();
-
-    const saved = (await store.loadAll()).find((r) => r.id === sess.id)!;
-    assert.ok(saved, '세션 파일이 저장됨');
-    assert.equal(saved.ended, false);
-    assert.equal(saved.kifu.rounds.length, 1);
-
-    // 새 서버가 파일에서 복원 → 같은 id 로 다시 붙으면 같은 화면, 같은 질문
-    srv = await startServer({ port: 0, botDelayMs: 0, store: new FileSessionStore(dir) });
-    assert.ok(srv.sessions.has(sess.id));
-    c = new Client(srv.port);
-    await c.opened;
-    c.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: sess.id });
-    assert.deepEqual((await c.next('session')).names, sess.names);
-    const again = await c.next('ask');
-    assert.deepEqual(again.legal, ask.legal);
-    let view: PlayerView | null = null;
-    for (const m of c.inbox) if (m.type === 'view') view = m.view;
-    assert.deepEqual(view, lastView);
-    c.close();
-    await srv.close();
-  } finally {
-    await rm(dir, { recursive: true });
+    c.send({ type: 'action', action: choose(ask.legal, ask.hints) });
   }
+  const ask = await c.next('ask');
+  let lastView: PlayerView | null = null;
+  for (const m of c.inbox) if (m.type === 'view') lastView = m.view;
+  c.close();
+  await srv.close();
+
+  const saved = (await store.load(sess.id))!;
+  assert.ok(saved, '세션이 저장됨');
+  assert.equal(saved.ranking, null);
+  assert.equal(saved.kifu.rounds.length, 1);
+
+  // 새 서버가 저장소에서 복원 → 같은 id 로 다시 붙으면 같은 화면, 같은 질문
+  srv = await startServer({ port: 0, botDelayMs: 0, store });
+  assert.ok(srv.sessions.has(sess.id));
+  c = new Client(srv.port);
+  await c.opened;
+  c.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: sess.id });
+  assert.deepEqual((await c.next('session')).names, sess.names);
+  const again = await c.next('ask');
+  assert.deepEqual(again.legal, ask.legal);
+  let view: PlayerView | null = null;
+  for (const m of c.inbox) if (m.type === 'view') view = m.view;
+  assert.deepEqual(view, lastView);
+  c.close();
+  await srv.close();
 });
 
 test('서버: 패보 목록 → 리플레이 열기 → 앞뒤 이동 → 대국으로 복귀', async () => {
@@ -436,117 +428,76 @@ test('서버: 사람 2 + 봇 2 · 대기실 → join → 각자 자기 시점으
 });
 
 test('서버: 사람 2명 · 다음 국은 둘 다 눌러야 넘어가고, 토큰으로 자기 자리에 다시 붙는다', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'sessions-'));
-  try {
-    const store = new FileSessionStore(dir);
-    let srv = await startServer({ port: 0, botDelayMs: 0, newSeed: () => 'multi-next', store });
-    const host = new Client(srv.port);
-    await host.opened;
-    host.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, length: 'east', humans: 2, bots: ['normal', 'normal'] });
-    const hs = await host.next('session');
-    let guest = new Client(srv.port);
-    await guest.opened;
-    guest.send({ type: 'join', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id });
-    const gs = await guest.next('session');
-    assert.equal(gs.names[1], '손님1');
+  const store = new MemoryStore();
+  let srv = await startServer({ port: 0, botDelayMs: 0, newSeed: () => 'multi-next', store });
+  const host = new Client(srv.port);
+  await host.opened;
+  host.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, length: 'east', humans: 2, bots: ['normal', 'normal'] });
+  const hs = await host.next('session');
+  let guest = new Client(srv.port);
+  await guest.opened;
+  guest.send({ type: 'join', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id });
+  const gs = await guest.next('session');
+  assert.equal(gs.names[1], '손님1');
 
-    // 토큰 없이 hello 하면 (사람 2명 세션) 거절, 남의 토큰은 그 사람 자리
-    const stranger = new Client(srv.port);
-    await stranger.opened;
-    stranger.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id });
-    assert.equal((await stranger.next('error')).message, 'no-session');
-    stranger.close();
+  // 토큰 없이 hello 하면 (사람 2명 세션) 거절, 남의 토큰은 그 사람 자리
+  const stranger = new Client(srv.port);
+  await stranger.opened;
+  stranger.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id });
+  assert.equal((await stranger.next('error')).message, 'no-session');
+  stranger.close();
 
-    // 첫 국이 끝날 때까지 둘 다 침
-    const playUntilRoundEnd = async (c: Client) => {
-      for (;;) {
-        const m = await c.next('ask', 'roundEnd', 'error');
-        if (m.type === 'error') assert.fail(m.message);
-        if (m.type === 'ask') c.send({ type: 'action', action: choose(m.legal, m.hints) });
-        else return m;
-      }
-    };
-    await Promise.all([playUntilRoundEnd(host), playUntilRoundEnd(guest)]);
-    host.send({ type: 'next' });
-    let lobby;
-    do lobby = await host.next('lobby');
-    while (lobby.waitingNext.length !== 1);
-    assert.deepEqual(lobby.waitingNext, [1]);
+  // 첫 국이 끝날 때까지 둘 다 침
+  const playUntilRoundEnd = async (c: Client) => {
+    for (;;) {
+      const m = await c.next('ask', 'roundEnd', 'error');
+      if (m.type === 'error') assert.fail(m.message);
+      if (m.type === 'ask') c.send({ type: 'action', action: choose(m.legal, m.hints) });
+      else return m;
+    }
+  };
+  await Promise.all([playUntilRoundEnd(host), playUntilRoundEnd(guest)]);
+  host.send({ type: 'next' });
+  let lobby;
+  do lobby = await host.next('lobby');
+  while (lobby.waitingNext.length !== 1);
+  assert.deepEqual(lobby.waitingNext, [1]);
 
-    // 손님이 나갔다가 토큰으로 다시 붙으면 자기 자리 + 국 결과 화면
-    guest.close();
-    await new Promise((r) => setTimeout(r, 50));
-    assert.equal(srv.sessions.get(hs.id)!.lobby().seats[1].connected, false);
-    guest = new Client(srv.port);
-    await guest.opened;
-    guest.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id, token: gs.token });
-    assert.equal((await guest.next('session')).seat, 1);
-    await guest.next('roundEnd');
-    // 서버를 재시작해도 자리 토큰은 남는다
-    await srv.close();
-    host.close();
-    guest.close();
-    const saved = (await store.loadAll()).find((r) => r.id === hs.id)!;
-    assert.deepEqual(saved.humans.map((h) => [h.seat, h.token, h.joined]), [[0, hs.token, true], [1, gs.token, true]]);
+  // 손님이 나갔다가 토큰으로 다시 붙으면 자기 자리 + 국 결과 화면
+  guest.close();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(srv.sessions.get(hs.id)!.lobby().seats[1].connected, false);
+  guest = new Client(srv.port);
+  await guest.opened;
+  guest.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id, token: gs.token });
+  assert.equal((await guest.next('session')).seat, 1);
+  await guest.next('roundEnd');
+  // 서버를 재시작해도 자리 토큰은 남는다
+  await srv.close();
+  host.close();
+  guest.close();
+  const saved = (await store.load(hs.id))!;
+  assert.deepEqual(saved.humans.map((h) => [h.seat, h.token, h.joined]), [[0, hs.token, true], [1, gs.token, true]]);
 
-    srv = await startServer({ port: 0, botDelayMs: 0, store: new FileSessionStore(dir) });
-    guest = new Client(srv.port);
-    await guest.opened;
-    guest.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id, token: gs.token });
-    assert.equal((await guest.next('session')).seat, 1);
-    await guest.next('roundEnd');
-    const host2 = new Client(srv.port);
-    await host2.opened;
-    host2.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id, token: hs.token });
-    assert.equal((await host2.next('session')).seat, 0);
-    await host2.next('roundEnd');
-    // 둘 다 다음을 누르면 2국 시작
-    guest.send({ type: 'next' });
-    host2.send({ type: 'next' });
-    const v = await guest.next('view');
-    assert.equal(v.view.seat, 1);
-    guest.close();
-    host2.close();
-    await srv.close();
-  } finally {
-    await rm(dir, { recursive: true });
-  }
-});
-
-test('저장소: 옛 형식(v1, humanSeat) 파일도 읽어서 토큰 없이 이어 친다', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'sessions-'));
-  try {
-    // 지금 형식으로 하나 만든 뒤 v1 모양으로 바꿔 씀
-    const store = new FileSessionStore(dir);
-    let srv = await startServer({ port: 0, botDelayMs: 0, store });
-    const c = new Client(srv.port);
-    await c.opened;
-    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'v1', length: 'east' });
-    const sess = await c.next('session');
-    await c.next('ask');
-    c.close();
-    await srv.close();
-    const { writeFile } = await import('node:fs/promises');
-    const rec = (await store.load(sess.id))!;
-    const { humans: _, ...rest } = rec;
-    await writeFile(join(dir, `${sess.id}.json`), JSON.stringify({ ...rest, version: 1, humanSeat: 0 }));
-
-    const loaded = (await new FileSessionStore(dir).load(sess.id))!;
-    assert.equal(loaded.version, 2);
-    assert.deepEqual(loaded.humans, []);
-    srv = await startServer({ port: 0, botDelayMs: 0, store: new FileSessionStore(dir) });
-    const c2 = new Client(srv.port);
-    await c2.opened;
-    c2.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: sess.id });
-    const s2 = await c2.next('session');
-    assert.equal(s2.seat, 0);
-    assert.deepEqual(s2.humanSeats, [0]);
-    await c2.next('ask');
-    c2.close();
-    await srv.close();
-  } finally {
-    await rm(dir, { recursive: true });
-  }
+  srv = await startServer({ port: 0, botDelayMs: 0, store });
+  guest = new Client(srv.port);
+  await guest.opened;
+  guest.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id, token: gs.token });
+  assert.equal((await guest.next('session')).seat, 1);
+  await guest.next('roundEnd');
+  const host2 = new Client(srv.port);
+  await host2.opened;
+  host2.send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: hs.id, token: hs.token });
+  assert.equal((await host2.next('session')).seat, 0);
+  await host2.next('roundEnd');
+  // 둘 다 다음을 누르면 2국 시작
+  guest.send({ type: 'next' });
+  host2.send({ type: 'next' });
+  const v = await guest.next('view');
+  assert.equal(v.view.seat, 1);
+  guest.close();
+  host2.close();
+  await srv.close();
 });
 
 test('서버: 시드는 세션 id 와 다르고, 사람이 둘 이상이면 시드를 정할 수 없다', async () => {
@@ -568,8 +519,7 @@ test('서버: 시드는 세션 id 와 다르고, 사람이 둘 이상이면 시�
 });
 
 test('서버: 사람 2명 · 진행 중 패보는 숨기고, 남이 울지 고민 중인 건 알리지 않는다', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'sessions-'));
-  const srv = await startServer({ port: 0, botDelayMs: 0, store: new FileSessionStore(dir), newSeed: () => 'multi-secret' });
+  const srv = await startServer({ port: 0, botDelayMs: 0, store: new MemoryStore(), newSeed: () => 'multi-secret' });
   try {
     const clients = [new Client(srv.port), new Client(srv.port)];
     await Promise.all(clients.map((c) => c.opened));
@@ -614,6 +564,5 @@ test('서버: 사람 2명 · 진행 중 패보는 숨기고, 남이 울지 고�
     for (const c of [...clients, stranger]) c.close();
   } finally {
     await srv.close();
-    await rm(dir, { recursive: true });
   }
 });

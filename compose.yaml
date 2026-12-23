@@ -1,0 +1,19 @@
+# 로컬 개발용 DB. `npm run db` 로 켠다. 비밀번호는 .env (.env.example 참고)
+name: majak
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: majak
+      POSTGRES_DB: majak
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env 를 먼저 만들어 주세요 (.env.example 참고)}
+    ports:
+      - '127.0.0.1:5434:5432' # 내 컴퓨터에서만 접속. 5432, 5433 은 다른 프로젝트와 겹치기 쉬워 피함
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'majak']
+      interval: 2s
+      retries: 30
+volumes:
+  db:

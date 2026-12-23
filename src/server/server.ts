@@ -10,8 +10,8 @@
  *
  * 같은 네트워크의 다른 기기에서 들어오려면 HOST=0.0.0.0 으로 띄운다.
  *
- * 세션은 SESSION_DIR(기본 logs/sessions)에 패보로 저장되고, 서버를 다시 켜면 최근(24시간)
- * 진행 중이던 대국을 복원한다. 끝난 대국 파일은 패보 보관함으로 남는다.
+ * DATABASE_URL 을 주면 대국을 Postgres 에 패보로 저장하고, 서버를 다시 켜면 최근(24시간)
+ * 진행 중이던 대국을 복원한다. 없으면 메모리에만 있어서 서버를 끄면 사라진다.
  */
 import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -20,7 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GameSession, type Send } from './session.ts';
-import { FileSessionStore, type SavedSession, type SessionStore } from './store.ts';
+import { PgSessionStore, summaryOf, type SavedSummary, type SessionStore } from './store.ts';
 import { parseClientMsg, PROTOCOL_VERSION, type ClientMsg, type KifuListItem } from './protocol.ts';
 import { DEFAULT_RULES, mergeRules } from '../core/rules.ts';
 import { Replay } from './replay.ts';
@@ -62,28 +62,17 @@ export interface RunningServer {
  * 사람이 둘 이상인데 아직 안 끝났고 더 이어질 수 있는 대국. 패보에는 시드와 모두의 행동이 있어서
  * 끝나기 전에 보여주면 남의 손패와 패산이 샌다. (혼자 치는 판은 디버그용으로 열어 둔다)
  */
-function isSecret(r: SavedSession, live: boolean): boolean {
-  const humans = r.kifu.players.filter((p) => p.kind === 'human').length;
-  return humans > 1 && !r.ended && (live || Date.now() - Date.parse(r.updatedAt) <= RESTORE_MAX_AGE_MS);
+function isSecret(r: Pick<SavedSummary, 'humans' | 'ended' | 'updatedAt'>, live: boolean): boolean {
+  return r.humans > 1 && !r.ended && (live || Date.now() - Date.parse(r.updatedAt) <= RESTORE_MAX_AGE_MS);
 }
 
 /** 저장소 파일 + 메모리에서 진행 중인 세션 (최근 것 먼저). 아직 보여주면 안 되는 대국은 뺀다 */
 async function listKifu(sessions: Map<string, GameSession>, store: SessionStore | undefined): Promise<KifuListItem[]> {
-  const recs = new Map((await (store?.loadAll() ?? Promise.resolve([]))).map((r) => [r.id, r]));
-  for (const s of sessions.values()) recs.set(s.id, s.snapshot());
+  const recs = new Map(((await store?.list()) ?? []).map((r) => [r.id, r]));
+  for (const s of sessions.values()) recs.set(s.id, summaryOf(s.snapshot()));
   return [...recs.values()]
-    .filter((r) => !isSecret(r, sessions.has(r.id)))
-    .map((r) => ({
-      id: r.id,
-      updatedAt: r.updatedAt,
-      ended: r.ended,
-      live: sessions.has(r.id),
-      seed: String(r.kifu.seed),
-      length: r.kifu.length,
-      names: r.kifu.players.map((p) => p.name),
-      rounds: r.kifu.rounds.length,
-    }))
-    .filter((x) => x.rounds > 0)
+    .filter((r) => !isSecret(r, sessions.has(r.id)) && r.rounds > 0)
+    .map(({ humans: _, ...r }) => ({ ...r, live: sessions.has(r.id) }))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
@@ -161,14 +150,19 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       }
       const msg: ClientMsg = parsed;
       if (msg.type === 'kifuList') {
-        send({ type: 'kifuList', items: await listKifu(sessions, store) });
+        try {
+          send({ type: 'kifuList', items: await listKifu(sessions, store) });
+        } catch (e) {
+          console.warn('[store] 패보 목록을 읽지 못함:', (e as Error).message);
+          send({ type: 'error', message: '패보 목록을 읽지 못했어요' });
+        }
       } else if (msg.type === 'replay') {
         try {
           let kifu: Kifu | undefined;
           if (msg.kifu !== undefined) kifu = parseKifu(msg.kifu);
           else if (typeof msg.id === 'string') {
             const rec = sessions.get(msg.id)?.snapshot() ?? (await store?.load(msg.id));
-            if (rec && isSecret(rec, sessions.has(msg.id))) throw new Error('같이 치는 대국은 끝난 뒤에 볼 수 있어요');
+            if (rec && isSecret(summaryOf(rec), sessions.has(msg.id))) throw new Error('같이 치는 대국은 끝난 뒤에 볼 수 있어요');
             kifu = rec?.kifu;
           }
           if (!kifu) throw new Error(`패보 없음: ${msg.id ?? '(id 없음)'}`);
@@ -219,8 +213,12 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         }
         replay = null;
         // 혼자 치던 판은 버리고, 같이 치던 판은 자리에서만 일어난다 (남은 사람은 계속 기다림)
-        if (bound && bound.session.humanSeats.length === 1) dropSession(bound.session.id);
-        else unbind();
+        if (bound && bound.session.humanSeats.length === 1) {
+          const old = bound.session.id;
+          bound = null;
+          dropSession(old);
+          store?.discard(old).catch((e: Error) => console.warn(`[store] 그만둔 대국 ${old} 을 지우지 못함:`, e.message));
+        } else unbind();
         const id = randomUUID();
         const humans = msg.humans ?? 1;
         const s = new GameSession(id, {
@@ -248,9 +246,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
 
   // 저장된 진행 중 대국 복원. 접속이 없으면 보통 세션처럼 IDLE_TTL 뒤에 메모리에서 내림
   if (store) {
-    const now = Date.now();
-    for (const rec of await store.loadAll()) {
-      if (rec.ended || now - Date.parse(rec.updatedAt) > RESTORE_MAX_AGE_MS) continue;
+    for (const rec of await store.unfinished(new Date(Date.now() - RESTORE_MAX_AGE_MS))) {
       sessions.set(rec.id, new GameSession(rec.id, { seed: String(rec.kifu.seed), humans: rec.humans, botDelayMs: rec.botDelayMs, kifu: rec.kifu, onSave }));
       idleTimers.set(rec.id, setTimeout(() => dropSession(rec.id), IDLE_TTL_MS).unref());
     }
@@ -281,8 +277,17 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.env.PORT ?? 8787);
   const host = process.env.HOST ?? '127.0.0.1';
   const botDelayMs = process.env.BOT_DELAY ? Number(process.env.BOT_DELAY) : undefined;
-  const store = new FileSessionStore(process.env.SESSION_DIR ?? 'logs/sessions');
-  startServer({ port, host, botDelayMs, store }).then((s) => {
-    console.log(`마작 디버그 서버: http://localhost:${s.port} (세션 ${s.sessions.size}개 복원, 저장 위치 ${store.dir})`);
-  });
+  const url = process.env.DATABASE_URL;
+  const store = url
+    ? await PgSessionStore.open(url).catch((e: Error & { code?: string }) => {
+        console.error(`DB 에 연결하지 못했습니다 (${e.message || e.code}). 'npm run db' 로 켜거나, DB 없이 하려면 DATABASE_URL 을 비워 주세요.`);
+        process.exit(1);
+      })
+    : undefined;
+  const s = await startServer({ port, host, botDelayMs, store });
+  console.log(`마작 디버그 서버: http://localhost:${s.port} (${store ? `DB 에 저장, 세션 ${s.sessions.size}개 복원` : 'DB 없음: 서버를 끄면 대국이 사라짐'})`);
+  // 밀린 저장을 마치고 끈다
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+    process.once(sig, () => void s.close().then(() => store?.close()).finally(() => process.exit(0)));
+  }
 }
