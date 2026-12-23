@@ -33,6 +33,7 @@ const RULE_LABELS = {
 const HIDE_KEY = 'mahjong.hideDiscards';
 const NAME_KEY = 'mahjong.name';
 const TOKEN_KEY = 'mahjong.token';
+const PLAYER_KEY = 'mahjong.player'; // 전적의 주인. 비밀 값이라 화면에 보여주지 않는다
 const HINTS_KEY = 'mahjong.showHints'; // 연습용. 기본은 꺼짐 (실전에선 안 보임)
 /** ?join=<세션 id> 로 들어오면 그 방에 참가 */
 const joinParam = new URLSearchParams(location.search).get('join');
@@ -561,6 +562,7 @@ function showStart() {
     box.append(el('span', 'muted', '서버에서 룰 정보를 못 받음 (기본 룰로 시작)'));
   }
   openModal([...frag.childNodes]);
+  $('#modal [data-act=record]').addEventListener('click', openRecord);
   $('#modal [data-act=start]').addEventListener('click', () => {
     const length = $('#modal select[name=length]').value;
     const seed = $('#modal input[name=seed]').value.trim();
@@ -580,7 +582,7 @@ function showStart() {
     localStorage.setItem(NAME_KEY, name);
     send({
       type: 'new', protocolVersion: PROTOCOL_VERSION, length, humans, bots,
-      ...(name ? { name } : {}), ...(seed && humans === 1 ? { seed } : {}), ...(Object.keys(rules).length ? { rules } : {}),
+      ...(name ? { name } : {}), ...playerId(), ...(seed && humans === 1 ? { seed } : {}), ...(Object.keys(rules).length ? { rules } : {}),
     });
     closeModal();
   });
@@ -595,7 +597,7 @@ function showJoin() {
   $('#modal [data-act=join]').addEventListener('click', () => {
     const name = $('#modal input[name=name]').value.trim();
     localStorage.setItem(NAME_KEY, name);
-    send({ type: 'join', protocolVersion: PROTOCOL_VERSION, sessionId: state.joinId, ...(name ? { name } : {}) });
+    send({ type: 'join', protocolVersion: PROTOCOL_VERSION, sessionId: state.joinId, ...(name ? { name } : {}), ...playerId() });
     closeModal();
   });
   $('#modal [data-act=cancel]').addEventListener('click', () => {
@@ -603,6 +605,12 @@ function showJoin() {
     if (state.sessionId) send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: state.sessionId, ...(state.token ? { token: state.token } : {}) });
     else showStart();
   });
+}
+
+/** 새 대국과 참가 메시지에 실을 전적 주인 (아직 없으면 서버가 만들어 준다) */
+function playerId() {
+  const id = localStorage.getItem(PLAYER_KEY);
+  return id ? { playerId: id } : {};
 }
 
 function clearJoin() {
@@ -765,6 +773,115 @@ function showMatchEnd(ranking) {
   again.addEventListener('click', showStart);
   nodes.push(table, again);
   openModal(nodes);
+}
+
+// ---------- 전적 / 회원 ----------
+
+const pct = (x) => (x === null ? '-' : `${(x * 100).toFixed(1)}%`);
+
+function openRecord() {
+  state.account = null;
+  state.accountError = '';
+  state.stats = undefined; // 아직 안 옴
+  openModal([Object.assign(el('div'), { id: 'record' })]);
+  requestRecord();
+  renderRecord();
+}
+
+function requestRecord() {
+  const { playerId: id } = playerId();
+  if (!id) state.stats = { matches: 0 };
+  else {
+    send({ type: 'me', playerId: id });
+    send({ type: 'stats', playerId: id });
+  }
+}
+
+function onAccount(msg) {
+  state.accountError = msg.error ?? '';
+  if (msg.account) {
+    state.account = msg.account;
+    localStorage.setItem(NAME_KEY, msg.account.name);
+    // 다른 전적으로 로그인했으면 그 전적을 다시 읽는다
+    if (localStorage.getItem(PLAYER_KEY) !== msg.account.playerId) {
+      localStorage.setItem(PLAYER_KEY, msg.account.playerId);
+      send({ type: 'stats', playerId: msg.account.playerId });
+    }
+  }
+  renderRecord();
+}
+
+function renderRecord() {
+  const box = $('#record');
+  if (!box) return; // 창을 닫은 뒤에 온 답
+  const typed = Object.fromEntries([...box.querySelectorAll('input')].map((i) => [i.name, i.value]));
+  const nodes = [el('h2', '', '내 전적')];
+  const s = state.stats;
+  if (s === undefined) nodes.push(el('p', 'muted', '불러오는 중…'));
+  else if (s === null) nodes.push(el('p', 'muted', '저장소(DB)가 꺼져 있어 전적이 없어요'));
+  else if (!s.matches) nodes.push(el('p', 'muted', '아직 끝까지 친 대국이 없어요'));
+  else {
+    const grid = el('div', 'stats mono');
+    for (const [k, v] of [
+      ['대국', `${s.matches}판`], ['평균 순위', s.avgRank.toFixed(2)], ['1·2·3·4위', s.ranks.join(' · ')], ['화료율', pct(s.winRate)],
+      ['방총률', pct(s.dealInRate)], ['리치율', pct(s.riichiRate)], ['울기율', pct(s.callRate)], ['평균 화료', s.avgWinPoints === null ? '-' : `${Math.round(s.avgWinPoints)}점`],
+    ]) grid.append(el('span', 'muted', k), el('b', '', v));
+    nodes.push(grid);
+    const list = el('div', 'kifu-list');
+    for (const r of s.recent) {
+      const b = el('button');
+      b.append(
+        el('b', '', `${r.rank}위 · ${r.score.toLocaleString()}점`), el('span', 'tag', r.length === 'east' ? '동풍전' : '반장전'),
+        el('span', 'muted', r.humans > 1 ? `사람 ${r.humans}명` : '혼자'), el('span', 'muted mono', new Date(r.endedAt).toLocaleString()),
+      );
+      b.addEventListener('click', () => {
+        send({ type: 'replay', id: r.id });
+        closeModal();
+      });
+      list.append(b);
+    }
+    nodes.push(list);
+  }
+
+  const btn = (label, fn, cls = 'btn') => {
+    const b = el('button', cls, label);
+    b.addEventListener('click', fn);
+    return b;
+  };
+  const input = (label, name, attrs) => {
+    const l = el('label', '', label);
+    l.append(Object.assign(el('input'), { name, value: typed[name] ?? '', ...attrs }));
+    return l;
+  };
+  const val = (name) => box.querySelector(`input[name=${name}]`).value;
+  const row = el('div', 'side-buttons');
+  const a = state.account;
+  if (a) {
+    nodes.push(el('p', '', `${a.name} (${a.loginId}) 으로 로그인됨`));
+    if (a.resume && a.resume.sessionId !== state.sessionId) {
+      row.append(btn('하던 판 이어 하기', () => {
+        send({ type: 'hello', protocolVersion: PROTOCOL_VERSION, ...a.resume });
+        closeModal();
+      }, 'btn primary'));
+    }
+    row.append(btn('로그아웃', () => {
+      localStorage.removeItem(PLAYER_KEY);
+      openRecord();
+    }));
+  } else if (s !== null) {
+    nodes.push(
+      el('p', 'muted', '가입하면 지금까지의 전적을 가져가고, 다른 기기에서도 볼 수 있어요.'),
+      input('아이디', 'loginId', { autocomplete: 'username', maxLength: 16, placeholder: '영어 소문자, 숫자, _ (4~16자)' }),
+      input('비밀번호', 'password', { type: 'password', autocomplete: 'current-password', maxLength: 128, placeholder: '8자 이상' }),
+    );
+    row.append(
+      btn('로그인', () => send({ type: 'login', loginId: val('loginId'), password: val('password') }), 'btn primary'),
+      btn('가입', () => send({ type: 'register', loginId: val('loginId'), password: val('password'), name: localStorage.getItem(NAME_KEY) ?? '', ...playerId() })),
+    );
+  }
+  if (state.accountError && s !== null) nodes.push(el('p', 'minus', state.accountError));
+  row.append(btn('닫기', () => (state.sessionId || state.replay ? closeModal() : showStart())));
+  box.replaceChildren(...nodes, row);
 }
 
 // ---------- 패보 / 리플레이 ----------
@@ -966,6 +1083,13 @@ function onMessage(msg) {
     case 'event':
       onEvent(msg.event);
       break;
+    case 'stats':
+      state.stats = msg.stats;
+      renderRecord();
+      break;
+    case 'account':
+      onAccount(msg);
+      break;
     case 'kifuList':
       showKifuList(msg.items);
       break;
@@ -986,6 +1110,7 @@ function onMessage(msg) {
       state.humanSeats = msg.humanSeats;
       state.roundEndOpen = false;
       localStorage.setItem(TOKEN_KEY, msg.token);
+      if (msg.playerId && !localStorage.getItem(PLAYER_KEY)) localStorage.setItem(PLAYER_KEY, msg.playerId);
       clearJoin();
       state.names = msg.names;
       state.levels = msg.levels;
@@ -1086,4 +1211,5 @@ function connect() {
 
 showDelay(Number(localStorage.getItem(DELAY_KEY) ?? 1000));
 $('#newGame').addEventListener('click', showStart);
+$('#openRecord').addEventListener('click', openRecord);
 connect();

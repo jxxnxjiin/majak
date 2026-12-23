@@ -10,12 +10,15 @@ import pg from 'pg';
 import { parseKifu, type Kifu } from '../game/kifu.ts';
 import type { MatchLength } from '../core/match.ts';
 import type { Seat } from '../core/hand.ts';
+import type { Account, PlayerStats } from './protocol.ts';
 
 /** 사람 자리 하나: 다시 접속할 때 쓰는 토큰과 누가 앉았는지 */
 export interface SavedHuman {
   seat: Seat;
   token: string;
   joined: boolean;
+  /** 전적의 주인. 전적을 남기지 않는 자리면 null. 아는 것만으로 권한이 되는 값이라 본인에게만 보낸다 */
+  playerId: string | null;
 }
 
 /** 끝난 국에서 사람 한 명의 성적 (전적용) */
@@ -69,6 +72,20 @@ export interface SessionStore {
   /** 밀린 쓰기가 끝날 때까지 기다림 */
   flush(): Promise<void>;
 }
+
+/** 전적과 회원 */
+export interface MemberStore {
+  /** 끝까지 친 대국만 센 전적 */
+  stats(playerId: string): Promise<PlayerStats>;
+  /** 새 회원. 'id-taken' 아이디가 이미 있음, 'already' 이 전적은 이미 다른 회원 것 */
+  addMember(m: { playerId: string; loginId: string; name: string; passwordHash: string }): Promise<'ok' | 'id-taken' | 'already'>;
+  passwordOf(loginId: string): Promise<{ playerId: string; passwordHash: string } | null>;
+  account(playerId: string): Promise<Account | null>;
+  rename(playerId: string, name: string): Promise<void>;
+}
+
+/** 이보다 오래 손대지 않은 진행 중 대국은 이어 하지 않는다 */
+export const RESUME_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export const summaryOf = (r: SavedSession): SavedSummary => ({
   id: r.id,
@@ -150,12 +167,14 @@ const SCHEMA = `
 
 const RETRY_MS = 2000;
 const LIST_LIMIT = 100;
+const RECENT = 10;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export const isUuid = (x: unknown): x is string => typeof x === 'string' && UUID.test(x);
 
 /** 다시 해도 똑같이 실패할 오류 (값이 이상함, 제약 위반, SQL 오류) */
 const isPermanent = (e: unknown): boolean => /^(22|23|42)/.test((e as { code?: unknown }).code as string);
 
-export class PgSessionStore implements SessionStore {
+export class PgSessionStore implements SessionStore, MemberStore {
   private pool: pg.Pool;
   private pending = new Map<string, SavedSession>();
   private writing = new Map<string, Promise<void>>();
@@ -217,7 +236,7 @@ export class PgSessionStore implements SessionStore {
       const h = rec.humans.find((x) => x.seat === seat);
       const rank = rec.ranking?.findIndex((r) => r.seat === seat) ?? -1;
       return {
-        seat, kind: p.kind, name: p.name, bot_level: p.level ?? null, seat_token: h?.token ?? null, joined: h?.joined ?? true,
+        seat, kind: p.kind, name: p.name, bot_level: p.level ?? null, seat_token: h?.token ?? null, joined: h?.joined ?? true, player_id: h?.playerId ?? null,
         final_rank: rank < 0 ? null : rank + 1, final_score: rec.ranking?.[rank]?.score ?? null,
       };
     });
@@ -241,9 +260,12 @@ export class PgSessionStore implements SessionStore {
           rec.humans[0].seat, rec.botDelayMs, rec.updatedAt, rec.ranking && rec.updatedAt],
       );
       await c.query(
-        `INSERT INTO match_players (match_id, seat, kind, name, bot_level, seat_token, joined, final_rank, final_score)
-         SELECT $1, * FROM jsonb_to_recordset($2) AS p (seat smallint, kind text, name text, bot_level text, seat_token uuid, joined boolean, final_rank smallint, final_score integer)
-         ON CONFLICT (match_id, seat) DO UPDATE SET name = excluded.name, joined = excluded.joined, final_rank = excluded.final_rank, final_score = excluded.final_score`,
+        `INSERT INTO match_players (match_id, seat, kind, name, bot_level, seat_token, joined, player_id, final_rank, final_score)
+         SELECT $1, * FROM jsonb_to_recordset($2) AS p (seat smallint, kind text, name text, bot_level text, seat_token uuid, joined boolean, player_id uuid, final_rank smallint, final_score integer)
+         ON CONFLICT (match_id, seat) DO UPDATE SET joined = excluded.joined, final_rank = excluded.final_rank, final_score = excluded.final_score,
+           -- 앉은 뒤에는 바뀌지 않는다. 그사이 탈퇴해서 지운 이름과 주인을 되돌려 놓지 않게
+           name = CASE WHEN match_players.joined THEN match_players.name ELSE excluded.name END,
+           player_id = CASE WHEN match_players.joined THEN match_players.player_id ELSE excluded.player_id END`,
         [id, JSON.stringify(players)],
       );
       await c.query(
@@ -284,7 +306,7 @@ export class PgSessionStore implements SessionStore {
         humans: players
           .filter((p) => p.kind === 'human')
           .sort((a, b) => Number(b.seat === m.host_seat) - Number(a.seat === m.host_seat))
-          .map((p) => ({ seat: p.seat, token: p.seat_token, joined: p.joined })),
+          .map((p) => ({ seat: p.seat, token: p.seat_token, joined: p.joined, playerId: p.player_id })),
         botDelayMs: m.bot_delay_ms,
         ranking: m.ended_at && [...players].sort((a, b) => a.final_rank - b.final_rank).map((p) => ({ seat: p.seat, score: p.final_score })),
         updatedAt: m.updated_at.toISOString(),
@@ -331,6 +353,84 @@ export class PgSessionStore implements SessionStore {
     } finally {
       this.discarding.delete(id);
     }
+  }
+
+  // ---------- 전적과 회원 ----------
+
+  async stats(playerId: string): Promise<PlayerStats> {
+    const mine = 'FROM match_players p JOIN matches m ON m.id = p.match_id WHERE p.player_id = $1 AND m.ended_at IS NOT NULL';
+    const [total, rounds, recent] = await Promise.all([
+      this.pool.query(
+        `SELECT count(*)::int AS matches, avg(final_rank)::float8 AS "avgRank",
+           ARRAY[count(*) FILTER (WHERE final_rank = 1), count(*) FILTER (WHERE final_rank = 2),
+                 count(*) FILTER (WHERE final_rank = 3), count(*) FILTER (WHERE final_rank = 4)]::int[] AS ranks ${mine}`, [playerId]),
+      this.pool.query(
+        `SELECT count(*)::int AS rounds, avg(won::int)::float8 AS "winRate", avg(dealt_in::int)::float8 AS "dealInRate",
+           avg(riichi::int)::float8 AS "riichiRate", avg(called::int)::float8 AS "callRate", avg(win_points)::float8 AS "avgWinPoints"
+         FROM round_results r JOIN match_players p USING (match_id, seat) JOIN matches m ON m.id = r.match_id
+         WHERE p.player_id = $1 AND m.ended_at IS NOT NULL`, [playerId]),
+      this.pool.query(
+        `SELECT m.id, m.ended_at AS "endedAt", m.length, p.final_rank AS rank, p.final_score AS score,
+           (SELECT count(*)::int FROM match_players h WHERE h.match_id = m.id AND h.kind = 'human') AS humans
+         ${mine} ORDER BY m.ended_at DESC LIMIT ${RECENT}`, [playerId]),
+    ]);
+    return { ...total.rows[0], ...rounds.rows[0], recent: recent.rows.map((r) => ({ ...r, endedAt: r.endedAt.toISOString() })) };
+  }
+
+  async addMember(m: { playerId: string; loginId: string; name: string; passwordHash: string }): Promise<'ok' | 'id-taken' | 'already'> {
+    try {
+      await this.pool.query('INSERT INTO members (player_id, login_id, password_hash, name) VALUES ($1, $2, $3, $4)', [m.playerId, m.loginId, m.passwordHash, m.name]);
+      return 'ok';
+    } catch (e) {
+      const { code, constraint } = e as pg.DatabaseError;
+      if (code !== '23505') throw e; // 중복이 아닌 진짜 오류
+      return constraint === 'members_login_id' ? 'id-taken' : 'already';
+    }
+  }
+
+  async passwordOf(loginId: string): Promise<{ playerId: string; passwordHash: string } | null> {
+    return (await this.pool.query('SELECT player_id AS "playerId", password_hash AS "passwordHash" FROM members WHERE login_id = $1', [loginId])).rows[0] ?? null;
+  }
+
+  async account(playerId: string): Promise<Account | null> {
+    const [member, playing] = await Promise.all([
+      this.pool.query('SELECT player_id AS "playerId", login_id AS "loginId", name FROM members WHERE player_id = $1', [playerId]),
+      this.pool.query(
+        `SELECT m.id AS "sessionId", p.seat_token AS token FROM match_players p JOIN matches m ON m.id = p.match_id
+         WHERE p.player_id = $1 AND m.ended_at IS NULL AND m.updated_at >= $2 ORDER BY m.updated_at DESC LIMIT 1`,
+        [playerId, new Date(Date.now() - RESUME_MAX_AGE_MS)]),
+    ]);
+    return member.rows[0] ? { ...member.rows[0], resume: playing.rows[0] ?? null } : null;
+  }
+
+  async rename(playerId: string, name: string): Promise<void> {
+    await this.pool.query('UPDATE members SET name = $2 WHERE player_id = $1', [playerId, name]);
+  }
+
+  // 여기부터 관리용 (scripts/members.ts)
+
+  async members(): Promise<Array<{ loginId: string; name: string; joinedAt: Date; matches: number }>> {
+    return (await this.pool.query(
+      `SELECT login_id AS "loginId", name, joined_at AS "joinedAt",
+         (SELECT count(*)::int FROM match_players p JOIN matches m ON m.id = p.match_id WHERE p.player_id = members.player_id AND m.ended_at IS NOT NULL) AS matches
+       FROM members ORDER BY joined_at`)).rows;
+  }
+
+  async setPassword(loginId: string, passwordHash: string): Promise<boolean> {
+    return (await this.pool.query('UPDATE members SET password_hash = $2 WHERE login_id = $1', [loginId, passwordHash])).rowCount === 1;
+  }
+
+  /** 혼자 친 대국은 지우고, 같이 친 대국은 다른 사람의 전적이기도 하니 이름과 주인만 지운다 */
+  async deleteMember(loginId: string): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      `WITH gone AS (DELETE FROM members WHERE login_id = $1 RETURNING player_id),
+            seats AS (SELECT match_id, seat, (SELECT count(*) FROM match_players h WHERE h.match_id = p.match_id AND h.kind = 'human') AS humans
+                      FROM match_players p WHERE player_id IN (SELECT player_id FROM gone)),
+            solo AS (DELETE FROM matches WHERE id IN (SELECT match_id FROM seats WHERE humans = 1)),
+            shared AS (UPDATE match_players p SET player_id = NULL, name = '탈퇴한 회원' FROM seats s
+                       WHERE s.humans > 1 AND p.match_id = s.match_id AND p.seat = s.seat)
+       SELECT 1 FROM gone`, [loginId]);
+    return rowCount === 1;
   }
 
   async flush(): Promise<void> {

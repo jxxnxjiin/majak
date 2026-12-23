@@ -31,6 +31,8 @@ npm run db             # Postgres 컨테이너 켜기 (127.0.0.1:5434)
 npm run serve          # .env 의 DATABASE_URL 로 접속. 표는 알아서 만든다
 ```
 
+저장소를 켜면 옆 패널의 "내 전적"에서 전적을 보고 가입·로그인할 수 있다. 가입하지 않아도 브라우저마다 전적이 쌓이고, 가입하면 그대로 가져간다. 회원 관리는 `npm run members` (목록), `npm run members -- password <아이디>` (임시 비밀번호), `npm run members -- delete <아이디>`.
+
 끄기는 `docker compose down`. 뒤에 `-v` 를 붙이면 저장된 대국까지 지워진다. `npm test` 는 `DATABASE_URL` 이 있으면 임시 스키마에서 저장 테스트까지 돌린다.
 
 저장소를 켜면 대국이 한 수마다 패보로 저장된다. 서버를 다시 켜면 24시간 안에 진행 중이던 대국이 이어지고, 화면의 "패보 보기"에서 지난 대국을 한 수씩 돌려 볼 수 있다. 이상한 장면은 "JSON 저장"으로 받아 `tests/` 에서 `loadKifu` / `kifuAt` 으로 재현하면 된다.
@@ -65,7 +67,7 @@ src/core/       순수 로직 (네트워크, 화면, AI를 모름)
 src/players/    Player 인터페이스, RuleBot(강도 프로필 easy/normal/hard: 울기, 리치/다마, 위험도, 밀기/접기, 깡), botEval(위험도·위협·역 경로·점수 추정), SimpleBot(M8까지의 봇), 테스트용 Random/Tsumogiri 봇
 src/game/       playRound / playMatch 드라이버 (+ 이어서 두기), kifu.ts (패보: 기록/재생/자르기), 텍스트 로그
 src/server/     protocol.ts (클라이언트↔서버 JSON 메시지), session.ts (사람 1~4 + 나머지 봇 대국, 자리 토큰, 재접속),
-                store.ts (Postgres 에 패보 저장/복원), replay.ts (패보 리플레이),
+                store.ts (Postgres 에 패보 저장/복원, 전적, 회원), accounts.ts (가입/로그인), replay.ts (패보 리플레이),
                 server.ts (정적 파일 + WebSocket /ws)
 public/         디버그 클라이언트 (빌드 없는 HTML/JS). 3D 클라이언트도 같은 프로토콜을 쓰면 됨
 scripts/sim.ts  봇 시뮬레이션 CLI

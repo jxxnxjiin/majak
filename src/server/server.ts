@@ -20,10 +20,11 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GameSession, type Send } from './session.ts';
-import { PgSessionStore, summaryOf, type SavedSummary, type SessionStore } from './store.ts';
+import { isUuid, PgSessionStore, RESUME_MAX_AGE_MS, summaryOf, type MemberStore, type SavedSession, type SavedSummary, type SessionStore } from './store.ts';
 import { parseClientMsg, PROTOCOL_VERSION, type ClientMsg, type KifuListItem } from './protocol.ts';
 import { DEFAULT_RULES, mergeRules } from '../core/rules.ts';
 import { Replay } from './replay.ts';
+import { createAccounts } from './accounts.ts';
 import { parseKifu, type Kifu } from '../game/kifu.ts';
 import type { Seat } from '../core/hand.ts';
 
@@ -38,8 +39,6 @@ const MIME: Record<string, string> = {
 
 /** 연결이 끊긴 세션을 얼마나 살려둘지 */
 const IDLE_TTL_MS = 30 * 60 * 1000;
-/** 서버 시작 때 이보다 오래 손대지 않은 진행 중 대국은 복원하지 않음 */
-const RESTORE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export interface ServerOptions {
   port?: number;
@@ -47,6 +46,8 @@ export interface ServerOptions {
   botDelayMs?: number;
   /** 세션 저장소. 없으면 저장/복원 안 함 (테스트 기본) */
   store?: SessionStore;
+  /** 전적과 회원. 없으면 그 기능이 꺼진다 */
+  members?: MemberStore;
   /** 시드를 안 정한 대국의 시드 (기본 무작위). 테스트에서 고정할 때만 */
   newSeed?: () => string;
 }
@@ -63,7 +64,7 @@ export interface RunningServer {
  * 끝나기 전에 보여주면 남의 손패와 패산이 샌다. (혼자 치는 판은 디버그용으로 열어 둔다)
  */
 function isSecret(r: Pick<SavedSummary, 'humans' | 'ended' | 'updatedAt'>, live: boolean): boolean {
-  return r.humans > 1 && !r.ended && (live || Date.now() - Date.parse(r.updatedAt) <= RESTORE_MAX_AGE_MS);
+  return r.humans > 1 && !r.ended && (live || Date.now() - Date.parse(r.updatedAt) <= RESUME_MAX_AGE_MS);
 }
 
 /** 저장소 파일 + 메모리에서 진행 중인 세션 (최근 것 먼저). 아직 보여주면 안 되는 대국은 뺀다 */
@@ -81,6 +82,14 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   const idleTimers = new Map<string, NodeJS.Timeout>();
   const store = opts.store;
   const onSave = store ? store.save.bind(store) : undefined;
+  const accounts = createAccounts(opts.members);
+
+  /** 저장된 대국을 메모리로 되살린다 */
+  const openSaved = (rec: SavedSession): GameSession => {
+    const s = new GameSession(rec.id, { seed: String(rec.kifu.seed), humans: rec.humans, botDelayMs: rec.botDelayMs, kifu: rec.kifu, onSave });
+    sessions.set(rec.id, s);
+    return s;
+  };
 
   const http = createServer(async (req, res) => {
     try {
@@ -134,6 +143,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
 
     send({ type: 'welcome', protocolVersion: PROTOCOL_VERSION, defaultRules: DEFAULT_RULES });
     let replay: Replay | null = null;
+    /** 저장소에서 읽고 있는 hello. 그사이 다른 일이 생기면 바뀐다 */
+    let loading: object | null = null;
 
     ws.on('message', async (data) => {
       let raw: unknown;
@@ -149,6 +160,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         return;
       }
       const msg: ClientMsg = parsed;
+      if (msg.type === 'hello' || msg.type === 'new' || msg.type === 'join' || msg.type === 'replay') loading = null;
       if (msg.type === 'kifuList') {
         try {
           send({ type: 'kifuList', items: await listKifu(sessions, store) });
@@ -175,6 +187,13 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         } catch (e) {
           send({ type: 'error', message: `리플레이 실패: ${(e as Error).message}` });
         }
+      } else if (msg.type === 'register' || msg.type === 'login' || msg.type === 'me' || msg.type === 'rename') {
+        send(await accounts(msg));
+      } else if (msg.type === 'stats') {
+        const stats = opts.members && isUuid(msg.playerId)
+          ? await opts.members.stats(msg.playerId).catch((e: Error) => void console.warn('[store] 전적을 읽지 못함:', e.message))
+          : null;
+        send({ type: 'stats', stats: stats ?? null });
       } else if (msg.type === 'seek') {
         if (!replay) {
           send({ type: 'error', message: '리플레이 중이 아님' });
@@ -188,7 +207,31 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         }
       } else if (msg.type === 'hello') {
         replay = null;
-        const s = msg.sessionId ? sessions.get(msg.sessionId) : undefined;
+        let s = msg.sessionId ? sessions.get(msg.sessionId) : undefined;
+        if (!s && store && msg.sessionId) {
+          // 한동안 비어서 메모리에서 내린 대국이면 저장소에서 되살린다
+          const mine = (loading = {});
+          let rec: SavedSession | null;
+          try {
+            rec = await store.load(msg.sessionId);
+          } catch (e) {
+            // no-session 이라고 하면 화면이 자리 토큰을 지워 버린다
+            console.warn('[store] 대국을 읽지 못함:', (e as Error).message);
+            if (loading === mine) send({ type: 'error', message: 'load-failed: 저장된 대국을 읽지 못했어요. 잠시 뒤 새로고침해 주세요' });
+            return;
+          }
+          // 읽는 동안 연결이 끊겼거나 새 대국을 시작했으면 버린다
+          if (loading !== mine) return;
+          s = sessions.get(msg.sessionId); // 다른 연결이 먼저 되살렸을 수 있다
+          if (!s && rec && !rec.ranking && Date.now() - Date.parse(rec.updatedAt) <= RESUME_MAX_AGE_MS) {
+            s = openSaved(rec);
+            // 토큰이 틀리면 아무도 안 붙은 채로 남으니 바로 내린다
+            if (s.seatForToken(msg.token) === null) {
+              dropSession(s.id);
+              s = undefined;
+            }
+          }
+        }
         const seat = s?.seatForToken(msg.token) ?? null;
         if (s && seat !== null) bind(s, seat);
         else send({ type: 'error', message: 'no-session' });
@@ -198,7 +241,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           send({ type: 'error', message: 'join-failed: 방을 찾을 수 없어요' });
           return;
         }
-        const seat = s.claimSeat(msg.name);
+        const seat = s.claimSeat(msg.name, isUuid(msg.playerId) ? msg.playerId : undefined);
         if (typeof seat === 'string') {
           send({ type: 'error', message: `join-failed: ${seat}` });
           return;
@@ -228,6 +271,7 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
           rules,
           humanSeats: ([0, 1, 2, 3] as Seat[]).slice(0, humans),
           humanName: msg.name,
+          playerId: isUuid(msg.playerId) ? msg.playerId : undefined,
           bots: msg.bots,
           botDelayMs: opts.botDelayMs,
           onSave,
@@ -241,13 +285,16 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       }
     });
 
-    ws.on('close', unbind);
+    ws.on('close', () => {
+      loading = null;
+      unbind();
+    });
   });
 
   // 저장된 진행 중 대국 복원. 접속이 없으면 보통 세션처럼 IDLE_TTL 뒤에 메모리에서 내림
   if (store) {
-    for (const rec of await store.unfinished(new Date(Date.now() - RESTORE_MAX_AGE_MS))) {
-      sessions.set(rec.id, new GameSession(rec.id, { seed: String(rec.kifu.seed), humans: rec.humans, botDelayMs: rec.botDelayMs, kifu: rec.kifu, onSave }));
+    for (const rec of await store.unfinished(new Date(Date.now() - RESUME_MAX_AGE_MS))) {
+      openSaved(rec);
       idleTimers.set(rec.id, setTimeout(() => dropSession(rec.id), IDLE_TTL_MS).unref());
     }
   }
@@ -284,7 +331,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
         process.exit(1);
       })
     : undefined;
-  const s = await startServer({ port, host, botDelayMs, store });
+  const s = await startServer({ port, host, botDelayMs, store, members: store });
   console.log(`마작 디버그 서버: http://localhost:${s.port} (${store ? `DB 에 저장, 세션 ${s.sessions.size}개 복원` : 'DB 없음: 서버를 끄면 대국이 사라짐'})`);
   // 밀린 저장을 마치고 끈다
   for (const sig of ['SIGTERM', 'SIGINT'] as const) {

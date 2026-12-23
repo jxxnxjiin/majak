@@ -29,11 +29,20 @@ export type ClientMsg =
   /**
    * 새 대국. rules 는 기본 룰에서 바꿀 것만. humans = 사람 수 (기본 1, 보낸 사람이 방장이고 0번 자리).
    * seed 는 혼자 칠 때만.
-   * bots = 봇 자리(좌석 순, 사람 자리 빼고 4 - humans 개)의 강도. name = 방장 이름
+   * bots = 봇 자리(좌석 순, 사람 자리 빼고 4 - humans 개)의 강도. name = 방장 이름.
+   * playerId = 전적의 주인 (지난번 session 이나 account 로 받은 것. 없으면 서버가 새로 만든다)
    */
-  | { type: 'new'; protocolVersion: number; seed?: string; length?: MatchLength; rules?: Partial<RuleConfig>; humans?: number; bots?: BotLevel[]; name?: string }
+  | { type: 'new'; protocolVersion: number; seed?: string; length?: MatchLength; rules?: Partial<RuleConfig>; humans?: number; bots?: BotLevel[]; name?: string; playerId?: string }
   /** 다른 사람이 만든 방의 빈 사람 자리에 앉기. 답으로 session (토큰 포함) 이 온다 */
-  | { type: 'join'; protocolVersion: number; sessionId: string; name?: string }
+  | { type: 'join'; protocolVersion: number; sessionId: string; name?: string; playerId?: string }
+  /** 회원 가입: 지금 브라우저의 전적(playerId)을 그대로 가져간다. 답은 모두 account */
+  | { type: 'register'; loginId: string; password: string; name?: string; playerId?: string }
+  | { type: 'login'; loginId: string; password: string }
+  /** 이 playerId 의 회원 정보 */
+  | { type: 'me'; playerId: string }
+  | { type: 'rename'; playerId: string; name: string }
+  /** 전적 */
+  | { type: 'stats'; playerId: string }
   /** ask 에 대한 답. legal 중 하나여야 함 */
   | { type: 'action'; action: Action }
   /** 국 결과 화면에서 다음 국으로 (사람 전원이 눌러야 넘어감) */
@@ -130,6 +139,30 @@ export interface ReplayFrame {
   log: string[];
 }
 
+/** 끝까지 친 대국만 센 전적. 비율은 0~1, 셀 것이 없으면 null */
+export interface PlayerStats {
+  matches: number;
+  avgRank: number | null;
+  /** 1위부터 4위까지 횟수 */
+  ranks: number[];
+  rounds: number;
+  winRate: number | null;
+  dealInRate: number | null;
+  riichiRate: number | null;
+  callRate: number | null;
+  avgWinPoints: number | null;
+  /** 최근 대국부터. humans = 사람 수 */
+  recent: Array<{ id: string; endedAt: string; length: MatchLength; humans: number; rank: number; score: number }>;
+}
+
+export interface Account {
+  playerId: string;
+  loginId: string;
+  name: string;
+  /** 하던 판. 어느 기기에서든 이 값으로 hello 하면 이어 한다 */
+  resume: { sessionId: string; token: string } | null;
+}
+
 export type ServerMsg =
   /** 접속 직후 한 번. 기본 룰은 새 대국 화면의 초기값용 */
   | { type: 'welcome'; protocolVersion: number; defaultRules: RuleConfig }
@@ -140,6 +173,8 @@ export type ServerMsg =
   | {
       type: 'session'; id: string; seat: Seat; token: string; hostSeat: Seat; humanSeats: Seat[];
       names: string[]; levels: Array<BotLevel | null>; botDelayMs: number; showBotReasons: boolean;
+      /** 이 자리의 전적 주인. 비밀 값이라 본인에게만 온다. 같은 사람이 두 자리에 앉으면 둘째 자리는 null (전적 없음) */
+      playerId: string | null;
     }
   /** 자리 현황. 누가 들어오거나 나갈 때, 국 결과 화면에서 누가 다음을 눌렀을 때. started = 첫 국 시작함 */
   | { type: 'lobby'; seats: LobbySeat[]; started: boolean; waitingNext: Seat[] }
@@ -157,6 +192,10 @@ export type ServerMsg =
   /** 리플레이가 열림. kifu 는 파일로 내려받기용 */
   | { type: 'replay'; names: string[]; rounds: ReplayRoundInfo[]; kifu: Kifu }
   | ({ type: 'replayFrame' } & ReplayFrame)
+  /** 저장소 없이 켠 서버거나 읽지 못했으면 null */
+  | { type: 'stats'; stats: PlayerStats | null }
+  /** register / login / me / rename 의 답. 회원이 아니면 null, 실패했으면 error 에 사람이 읽을 이유 */
+  | { type: 'account'; account: Account | null; error?: string }
   | { type: 'error'; message: string };
 
 // ---------- 클라이언트 메시지 검사 ----------
@@ -178,7 +217,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | string {
     case 'join': {
       if (m.protocolVersion !== PROTOCOL_VERSION) return `protocol-mismatch: 클라이언트 ${String(m.protocolVersion)}, 서버 ${PROTOCOL_VERSION}`;
       if (m.type === 'hello') return optString(m.sessionId) && optString(m.token) ? (m as ClientMsg) : 'sessionId/token 은 문자열';
-      if (!optString(m.name)) return 'name 은 문자열';
+      if (!optString(m.name) || !optString(m.playerId)) return 'name/playerId 는 문자열';
       if (m.type === 'join') return typeof m.sessionId === 'string' ? (m as ClientMsg) : 'sessionId 가 필요함';
       if (!optString(m.seed)) return 'seed 는 문자열';
       if (m.length !== undefined && m.length !== 'east' && m.length !== 'south') return `length 는 east/south: ${String(m.length)}`;
@@ -198,6 +237,15 @@ export function parseClientMsg(raw: unknown): ClientMsg | string {
       if (a.riichi !== undefined && typeof a.riichi !== 'boolean') return 'action.riichi 는 true/false';
       return m as ClientMsg;
     }
+    case 'register':
+    case 'login':
+      if (typeof m.loginId !== 'string' || typeof m.password !== 'string') return 'loginId/password 는 문자열';
+      return optString(m.name) && optString(m.playerId) ? (m as ClientMsg) : 'name/playerId 는 문자열';
+    case 'me':
+    case 'stats':
+      return typeof m.playerId === 'string' ? (m as ClientMsg) : 'playerId 가 필요함';
+    case 'rename':
+      return typeof m.playerId === 'string' && typeof m.name === 'string' ? (m as ClientMsg) : 'playerId/name 이 필요함';
     case 'next':
     case 'kifuList':
       return m as ClientMsg;

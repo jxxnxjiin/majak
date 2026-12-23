@@ -566,3 +566,59 @@ test('서버: 사람 2명 · 진행 중 패보는 숨기고, 남이 울지 고�
     await srv.close();
   }
 });
+
+test('서버: 메모리에서 내린 대국도 hello 하면 저장소에서 되살린다 (토큰이 맞을 때만, 판은 하나)', async () => {
+  const store = new MemoryStore();
+  let srv = await startServer({ port: 0, botDelayMs: 0, store });
+  const c = new Client(srv.port);
+  await c.opened;
+  c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, length: 'east' });
+  const { id, token } = await c.next('session');
+  const ask = await c.next('ask');
+  c.close();
+  await srv.close();
+
+  // 켤 때는 복원 목록이 비어 있던 것으로 해서 메모리에 없는 상태를 만든다
+  const lazy = Object.assign(Object.create(store), { unfinished: async () => [] }) as MemoryStore;
+  srv = await startServer({ port: 0, botDelayMs: 0, store: lazy });
+  try {
+    assert.equal(srv.sessions.size, 0);
+    const [bad, a, b] = [new Client(srv.port), new Client(srv.port), new Client(srv.port)];
+    await Promise.all([bad.opened, a.opened, b.opened]);
+    const hello = { type: 'hello', protocolVersion: PROTOCOL_VERSION, sessionId: id };
+    bad.send({ ...hello, token: 'wrong' });
+    assert.equal((await bad.next('error')).message, 'no-session');
+    assert.equal(srv.sessions.size, 0);
+    a.send({ ...hello, token });
+    b.send({ ...hello, token });
+    await Promise.all([a.next('session'), b.next('session')]);
+    assert.deepEqual((await a.next('ask')).legal, ask.legal);
+    assert.equal(srv.sessions.size, 1);
+    for (const x of [bad, a, b]) x.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: 같은 사람이 두 자리에 앉으면 전적은 먼저 앉은 자리에만, DB 없으면 회원 기능은 꺼진다', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const [a, b] = [new Client(srv.port), new Client(srv.port)];
+    await Promise.all([a.opened, b.opened]);
+    a.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, humans: 2 });
+    const { id, playerId } = await a.next('session');
+    assert.ok(playerId);
+    b.send({ type: 'join', protocolVersion: PROTOCOL_VERSION, sessionId: id, playerId });
+    assert.equal((await b.next('session')).playerId, null);
+    b.send({ type: 'login', loginId: 'tester', password: 'password1' });
+    assert.match((await b.next('account')).error!, /꺼져/);
+    b.send({ type: 'stats', playerId });
+    assert.equal((await b.next('stats')).stats, null);
+    b.send({ type: 'login', loginId: 7, password: 'x' });
+    assert.match((await b.next('error')).message, /문자열/);
+    a.close();
+    b.close();
+  } finally {
+    await srv.close();
+  }
+});

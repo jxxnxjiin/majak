@@ -86,6 +86,8 @@ interface HumanSeat {
   seat: Seat;
   player: RemotePlayer;
   token: string;
+  /** 전적의 주인. 본인에게만 보낸다 */
+  playerId: string | null;
   /** 누가 이 자리를 잡았나 (방장 자리는 처음부터) */
   joined: boolean;
   send: Send | null;
@@ -136,6 +138,8 @@ export interface SessionOptions {
   humanSeats?: Seat[];
   /** 방장 이름 */
   humanName?: string;
+  /** 방장의 전적 주인 (없으면 새로 만든다) */
+  playerId?: string;
   /** 봇 타패 간격 (ms, 기본 1000). 테스트에선 0 */
   botDelayMs?: number;
   /** 봇 자리(좌석 순, 사람 자리 빼고)의 강도. 개수는 4 - 사람 수. 기본 전원 hard */
@@ -218,7 +222,7 @@ export class GameSession {
         const h = saved.get(s);
         // 패보에서 이어 치는데 저장된 자리 정보가 없으면 (옛 저장 파일) 이미 다 앉아 있던 것으로 본다
         const joined = h ? h.joined : isHost || (k !== undefined && k.rounds.length > 0);
-        this.humans.set(s, { seat: s, player, token: h?.token ?? randomUUID(), joined, send: null, lastView: null, readyNext: false });
+        this.humans.set(s, { seat: s, player, token: h?.token ?? randomUUID(), playerId: h ? h.playerId : isHost ? (opts.playerId ?? randomUUID()) : null, joined, send: null, lastView: null, readyNext: false });
         return player;
       }
       const name = k ? k.players[s].name : BOT_NAMES[botSeats.indexOf(s)];
@@ -250,11 +254,13 @@ export class GameSession {
   }
 
   /** 빈 사람 자리 하나 잡기. 대국이 시작됐거나 자리가 없으면 에러 문자열 */
-  claimSeat(name: unknown): Seat | string {
+  claimSeat(name: unknown, playerId: string = randomUUID()): Seat | string {
     if (this.closed) return '끝난 방';
     const free = [...this.humans.values()].find((h) => !h.joined);
     if (!free) return '빈 자리가 없음';
     free.joined = true;
+    // 같은 사람이 두 자리에 앉으면 (탭 두 개) 전적은 먼저 앉은 자리에만 남긴다
+    free.playerId = [...this.humans.values()].some((h) => h.playerId === playerId) ? null : playerId;
     const clean = cleanName(name);
     if (clean) {
       free.player.name = clean;
@@ -288,6 +294,7 @@ export class GameSession {
     send({
       type: 'session', id: this.id, seat, token: h.token, hostSeat: this.hostSeat, humanSeats: this.humanSeats,
       names: this.names, levels: this.levels, botDelayMs: this.opts.botDelayMs, showBotReasons: this.opts.showBotReasons,
+      playerId: h.playerId,
     });
     for (const text of this.logTail) send({ type: 'log', text });
     if (h.lastView) send({ type: 'view', view: h.lastView });
@@ -391,7 +398,7 @@ export class GameSession {
       // 방장 자리를 맨 앞에
       humans: [...this.humans.values()]
         .sort((a, b) => Number(b.seat === this.hostSeat) - Number(a.seat === this.hostSeat))
-        .map((h) => ({ seat: h.seat, token: h.token, joined: h.joined })),
+        .map((h) => ({ seat: h.seat, token: h.token, joined: h.joined, playerId: h.playerId })),
       botDelayMs: this.opts.botDelayMs,
       ranking: this.finalRanking?.map(({ seat, score }) => ({ seat, score })) ?? null,
       updatedAt: this.updatedAt,
