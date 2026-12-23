@@ -8,10 +8,10 @@ const COLORS = ['fur', 'light', 'coat', 'tie'];
  * 필수
  *   id      영어 소문자 이름 (파일 이름과 같게)
  *   name    한국어 이름
- *   colors  { fur 털, light 배와 입가, coat 옷, tie 넥타이와 모자 띠 } 0xRRGGBB
+ *   colors  { fur 털이나 피부, light 배와 입가, 셔츠, coat 옷, tie 넥타이와 모자 띠 } 0xRRGGBB
  *   tell    버릇: motion.js 의 TELLS 중 하나
  *   hint    버릇이 보일 때 나오는 설명
- *   face    (머리, kit) => 귀, 무늬, 입을 붙인다. 눈과 볼은 공통이다
+ *   face    (머리, kit) => 귀, 무늬, 입을 붙인다. 눈과 볼은 공통이다. 사람은 parts.js 의 personFace, hair
  * 선택
  *   eyes    { gap 눈 사이 (0.29), height 높이 (0.05), size 크기 (1) }
  *   hat     (머리, kit) => 모자를 씌운다. null 이면 맨머리. 기본은 중산모
