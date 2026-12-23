@@ -20,7 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GameSession, type Send } from './session.ts';
-import { FileSessionStore, type SessionStore } from './store.ts';
+import { FileSessionStore, type SavedSession, type SessionStore } from './store.ts';
 import { parseClientMsg, PROTOCOL_VERSION, type ClientMsg, type KifuListItem } from './protocol.ts';
 import { DEFAULT_RULES, mergeRules } from '../core/rules.ts';
 import { Replay } from './replay.ts';
@@ -47,6 +47,8 @@ export interface ServerOptions {
   botDelayMs?: number;
   /** 세션 저장소. 없으면 저장/복원 안 함 (테스트 기본) */
   store?: SessionStore;
+  /** 시드를 안 정한 대국의 시드 (기본 무작위). 테스트에서 고정할 때만 */
+  newSeed?: () => string;
 }
 
 export interface RunningServer {
@@ -56,11 +58,21 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
-/** 저장소 파일 + 메모리에서 진행 중인 세션 (최근 것 먼저) */
+/**
+ * 사람이 둘 이상인데 아직 안 끝났고 더 이어질 수 있는 대국. 패보에는 시드와 모두의 행동이 있어서
+ * 끝나기 전에 보여주면 남의 손패와 패산이 샌다. (혼자 치는 판은 디버그용으로 열어 둔다)
+ */
+function isSecret(r: SavedSession, live: boolean): boolean {
+  const humans = r.kifu.players.filter((p) => p.kind === 'human').length;
+  return humans > 1 && !r.ended && (live || Date.now() - Date.parse(r.updatedAt) <= RESTORE_MAX_AGE_MS);
+}
+
+/** 저장소 파일 + 메모리에서 진행 중인 세션 (최근 것 먼저). 아직 보여주면 안 되는 대국은 뺀다 */
 async function listKifu(sessions: Map<string, GameSession>, store: SessionStore | undefined): Promise<KifuListItem[]> {
   const recs = new Map((await (store?.loadAll() ?? Promise.resolve([]))).map((r) => [r.id, r]));
   for (const s of sessions.values()) recs.set(s.id, s.snapshot());
   return [...recs.values()]
+    .filter((r) => !isSecret(r, sessions.has(r.id)))
     .map((r) => ({
       id: r.id,
       updatedAt: r.updatedAt,
@@ -154,7 +166,11 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         try {
           let kifu: Kifu | undefined;
           if (msg.kifu !== undefined) kifu = parseKifu(msg.kifu);
-          else if (typeof msg.id === 'string') kifu = sessions.get(msg.id)?.snapshot().kifu ?? (await store?.load(msg.id))?.kifu;
+          else if (typeof msg.id === 'string') {
+            const rec = sessions.get(msg.id)?.snapshot() ?? (await store?.load(msg.id));
+            if (rec && isSecret(rec, sessions.has(msg.id))) throw new Error('같이 치는 대국은 끝난 뒤에 볼 수 있어요');
+            kifu = rec?.kifu;
+          }
           if (!kifu) throw new Error(`패보 없음: ${msg.id ?? '(id 없음)'}`);
           const r = new Replay(kifu);
           if (r.rounds.length === 0) throw new Error('아직 국이 하나도 없는 패보');
@@ -208,7 +224,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
         const id = randomUUID();
         const humans = msg.humans ?? 1;
         const s = new GameSession(id, {
-          seed: msg.seed || id,
+          // 세션 id 는 초대 주소로 모두가 아는 값이라 시드로 쓰면 패산을 계산할 수 있다
+          seed: msg.seed || (opts.newSeed ?? randomUUID)(),
           length: msg.length === 'east' ? 'east' : 'south',
           rules,
           humanSeats: ([0, 1, 2, 3] as Seat[]).slice(0, humans),

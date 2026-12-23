@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { applyRoundResult, nextRoundConfig, ranking, startMatch, type MatchLength, type MatchState } from '../core/match.ts';
 import { DEFAULT_RULES, type RuleConfig } from '../core/rules.ts';
-import { eventFor, sameAction, viewFor, visibleCounts, type Action, type GameEvent, type PlayerView, type RoundState } from '../core/round.ts';
+import { actingSeats, eventFor, sameAction, viewFor, visibleCounts, type Action, type GameEvent, type PlayerView, type RoundState } from '../core/round.ts';
 import { uraDoraIndicators } from '../core/wall.ts';
 import { discardOptions } from '../core/shanten.ts';
 import { countsFromTiles } from '../core/tiles.ts';
@@ -424,9 +424,24 @@ export class GameSession {
     this.broadcast({ type: 'log', text });
   }
 
+  /**
+   * 사람마다 자기 시점의 화면을 보낸다. "누가 이 패를 울거나 론할 수 있다"는 숨은 정보라서
+   * response 단계는 고를 수 있는 사람에게만 알린다.
+   * - 봇만 고민 중이거나, 여럿 중 일부의 답만 적용된 중간 상태면: 보내지 않는다 (바로 다음 상태가 온다)
+   * - 다른 사람이 고민 중이면: 버린 패는 보이되 아직 버린 사람 차례인 것처럼 보낸다
+   */
   private setViews(s: RoundState): void {
+    const ph = s.phase;
+    const acting = actingSeats(s);
+    if (ph.kind === 'response' && ph.responses.length > 0) return;
+    const humanThinking = acting.some((seat) => this.humans.has(seat));
     for (const h of this.humans.values()) {
-      h.lastView = viewFor(s, h.seat);
+      const view = viewFor(s, h.seat);
+      if (ph.kind === 'response' && !acting.includes(h.seat)) {
+        if (!humanThinking) continue;
+        view.phase = { kind: 'turn', seat: ph.from, afterCall: false };
+      }
+      h.lastView = view;
       h.send?.({ type: 'view', view: h.lastView });
     }
   }

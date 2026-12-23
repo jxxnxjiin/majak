@@ -520,11 +520,14 @@ function showStart() {
   const lvBox = frag.querySelector('.bot-levels');
   const nameInput = frag.querySelector('input[name=name]');
   nameInput.value = localStorage.getItem(NAME_KEY) ?? '';
+  const seedLabel = frag.querySelector('label.seed');
   const humansSel = frag.querySelector('select[name=humans]');
   // 사람이 늘면 봇 자리가 줄어든다 (앞에서부터 남김)
   const syncBots = () => {
     const n = 4 - Number(humansSel.value);
     lvBox.querySelectorAll('label').forEach((l, i) => (l.hidden = i >= n));
+    // 같이 칠 땐 시드를 못 정한다 (정한 사람이 패산을 알게 됨)
+    seedLabel.hidden = n < 3;
   };
   humansSel.addEventListener('change', syncBots);
   BOT_NAMES.forEach((name, i) => {
@@ -577,7 +580,7 @@ function showStart() {
     localStorage.setItem(NAME_KEY, name);
     send({
       type: 'new', protocolVersion: PROTOCOL_VERSION, length, humans, bots,
-      ...(name ? { name } : {}), ...(seed ? { seed } : {}), ...(Object.keys(rules).length ? { rules } : {}),
+      ...(name ? { name } : {}), ...(seed && humans === 1 ? { seed } : {}), ...(Object.keys(rules).length ? { rules } : {}),
     });
     closeModal();
   });

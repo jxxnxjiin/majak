@@ -364,8 +364,12 @@ test('서버: 봇 강도를 골라 새 대국 → 세션/패보에 기록, 판�
 
 /** 대국이 끝날 때까지 자기 자리를 자동으로 친다. 받은 view 는 전부 자기 시점이어야 함 */
 async function autoPlay(c: Client, seat: number): Promise<Extract<ServerMsg, { type: 'matchEnd' }>> {
+  let sawResponse = false;
   for (;;) {
     const m = await c.next('ask', 'roundEnd', 'matchEnd', 'error', 'view');
+    // 울기/론 대기 화면은 내가 고를 수 있을 때만 온다 (아니면 남의 숨은 정보)
+    if (sawResponse) assert.equal(m.type, 'ask', `자리 ${seat}: 고를 게 없는데 response 화면이 옴`);
+    sawResponse = m.type === 'view' && m.view.phase.kind === 'response';
     if (m.type === 'error') assert.fail(`자리 ${seat}: ${m.message}`);
     if (m.type === 'view') assert.equal(m.view.seat, seat);
     if (m.type === 'ask') c.send({ type: 'action', action: choose(m.legal, m.hints) });
@@ -375,11 +379,11 @@ async function autoPlay(c: Client, seat: number): Promise<Extract<ServerMsg, { t
 }
 
 test('서버: 사람 2 + 봇 2 · 대기실 → join → 각자 자기 시점으로 동풍전 끝까지', async () => {
-  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  const srv = await startServer({ port: 0, botDelayMs: 0, newSeed: () => 'multi' });
   try {
     const host = new Client(srv.port);
     await host.opened;
-    host.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'multi', length: 'east', humans: 2, bots: ['easy', 'hard'], name: '지인' });
+    host.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, length: 'east', humans: 2, bots: ['easy', 'hard'], name: '지인' });
     const hs = await host.next('session');
     assert.equal(hs.seat, 0);
     assert.equal(hs.hostSeat, 0);
@@ -419,6 +423,11 @@ test('서버: 사람 2 + 봇 2 · 대기실 → join → 각자 자기 시점으
     assert.equal(a.ranking.reduce((x, r) => x + r.score, 0), 100000);
     // 남의 손패가 새지 않음
     assert.ok(![...host.inbox, ...guest.inbox].some((m) => JSON.stringify(m).includes('"hands"')));
+    // 끝난 뒤에는 패보를 볼 수 있다
+    host.send({ type: 'kifuList' });
+    assert.ok((await host.next('kifuList')).items.some((x) => x.id === hs.id && x.ended));
+    host.send({ type: 'replay', id: hs.id });
+    await host.next('replay');
     host.close();
     guest.close();
   } finally {
@@ -430,10 +439,10 @@ test('서버: 사람 2명 · 다음 국은 둘 다 눌러야 넘어가고, 토�
   const dir = await mkdtemp(join(tmpdir(), 'sessions-'));
   try {
     const store = new FileSessionStore(dir);
-    let srv = await startServer({ port: 0, botDelayMs: 0, store });
+    let srv = await startServer({ port: 0, botDelayMs: 0, newSeed: () => 'multi-next', store });
     const host = new Client(srv.port);
     await host.opened;
-    host.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, seed: 'multi-next', length: 'east', humans: 2, bots: ['normal', 'normal'] });
+    host.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, length: 'east', humans: 2, bots: ['normal', 'normal'] });
     const hs = await host.next('session');
     let guest = new Client(srv.port);
     await guest.opened;
@@ -536,6 +545,75 @@ test('저장소: 옛 형식(v1, humanSeat) 파일도 읽어서 토큰 없이 이
     c2.close();
     await srv.close();
   } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test('서버: 시드는 세션 id 와 다르고, 사람이 둘 이상이면 시드를 정할 수 없다', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const c = new Client(srv.port);
+    await c.opened;
+    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION });
+    const sess = await c.next('session');
+    const { seed } = srv.sessions.get(sess.id)!.snapshot().kifu;
+    assert.ok(seed);
+    assert.notEqual(seed, sess.id);
+    c.send({ type: 'new', protocolVersion: PROTOCOL_VERSION, humans: 2, seed: 'mine' });
+    assert.match((await c.next('error')).message, /seed/);
+    c.close();
+  } finally {
+    await srv.close();
+  }
+});
+
+test('서버: 사람 2명 · 진행 중 패보는 숨기고, 남이 울지 고민 중인 건 알리지 않는다', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sessions-'));
+  const srv = await startServer({ port: 0, botDelayMs: 0, store: new FileSessionStore(dir), newSeed: () => 'multi-secret' });
+  try {
+    const clients = [new Client(srv.port), new Client(srv.port)];
+    await Promise.all(clients.map((c) => c.opened));
+    clients[0].send({ type: 'new', protocolVersion: PROTOCOL_VERSION, length: 'east', humans: 2, bots: ['normal', 'normal'] });
+    const { id } = await clients[0].next('session');
+    clients[1].send({ type: 'join', protocolVersion: PROTOCOL_VERSION, sessionId: id });
+
+    // 한 사람만 울기/론을 고민하는 순간까지 친다
+    const views: Array<PlayerView | null> = [null, null];
+    let thinker = -1;
+    for (let i = 0; i < 500 && thinker < 0; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+      const asks = clients.map((c, seat) => {
+        let ask: Extract<ServerMsg, { type: 'ask' }> | null = null;
+        for (const m of c.inbox.splice(0)) {
+          if (m.type === 'view') views[seat] = m.view;
+          if (m.type === 'ask') ask = m;
+          if (m.type === 'roundEnd') c.send({ type: 'next' });
+        }
+        return ask;
+      });
+      const calling = [0, 1].filter((s) => asks[s] && views[s]!.phase.kind === 'response');
+      if (calling.length === 1) thinker = calling[0];
+      else asks.forEach((ask, s) => ask && clients[s].send({ type: 'action', action: choose(ask.legal, ask.hints) }));
+    }
+    assert.ok(thinker >= 0, '울기 고민 장면이 나옴');
+    const mine = views[thinker]!.phase;
+    assert.ok(mine.kind === 'response');
+    const other = views[1 - thinker]!;
+    assert.deepEqual(other.phase, { kind: 'turn', seat: mine.from, afterCall: false });
+    assert.equal(other.discards[mine.from].at(-1)?.tile, mine.tile, '버린 패는 바로 보임');
+
+    // 앉은 사람도, 상관없는 접속도 진행 중 패보를 못 본다
+    const stranger = new Client(srv.port);
+    await stranger.opened;
+    for (const c of [clients[0], stranger]) {
+      c.send({ type: 'kifuList' });
+      assert.deepEqual((await c.next('kifuList')).items, []);
+      c.send({ type: 'replay', id });
+      assert.match((await c.next('error')).message, /끝난 뒤/);
+    }
+    for (const c of [...clients, stranger]) c.close();
+  } finally {
+    await srv.close();
     await rm(dir, { recursive: true });
   }
 });

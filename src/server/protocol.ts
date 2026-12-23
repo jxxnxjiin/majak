@@ -28,6 +28,7 @@ export type ClientMsg =
   | { type: 'hello'; protocolVersion: number; sessionId?: string; token?: string }
   /**
    * 새 대국. rules 는 기본 룰에서 바꿀 것만. humans = 사람 수 (기본 1, 보낸 사람이 방장이고 0번 자리).
+   * seed 는 혼자 칠 때만.
    * bots = 봇 자리(좌석 순, 사람 자리 빼고 4 - humans 개)의 강도. name = 방장 이름
    */
   | { type: 'new'; protocolVersion: number; seed?: string; length?: MatchLength; rules?: Partial<RuleConfig>; humans?: number; bots?: BotLevel[]; name?: string }
@@ -183,6 +184,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | string {
       if (m.length !== undefined && m.length !== 'east' && m.length !== 'south') return `length 는 east/south: ${String(m.length)}`;
       if (m.rules !== undefined && (typeof m.rules !== 'object' || m.rules === null || Array.isArray(m.rules))) return 'rules 는 객체';
       if (m.humans !== undefined && !(isInt(m.humans) && m.humans >= 1 && m.humans <= 4)) return 'humans 는 1~4';
+      if (m.seed && ((m.humans as number | undefined) ?? 1) > 1) return '사람이 둘 이상이면 seed 를 정할 수 없음 (정한 사람이 패산을 알게 됨)';
       const nBots = 4 - ((m.humans as number | undefined) ?? 1);
       if (m.bots !== undefined && !(Array.isArray(m.bots) && m.bots.length === nBots && m.bots.every(isBotLevel))) return `bots 는 easy/normal/hard ${nBots}개`;
       return m as ClientMsg;
