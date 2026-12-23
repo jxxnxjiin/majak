@@ -9,6 +9,7 @@ import type { Hand, Seat } from '../core/hand.ts';
 import type { TenpaiInfo } from '../core/waitAnalysis.ts';
 import type { Gaze } from '../game/peek.ts';
 import type { Accusation, Move } from '../game/cheat.ts';
+import type { Level } from '../game/level.ts';
 import type { Kind, TileId } from '../core/tiles.ts';
 import type { MatchLength } from '../core/match.ts';
 
@@ -32,7 +33,7 @@ export type ClientMsg =
   /** 접속 직후. 예전 세션 id 가 있으면 이어서 */
   | { type: 'hello'; sessionId?: string }
   /** 새 대국. sessionId 는 메인 화면에서 그만두기로 한 하던 판 */
-  | { type: 'new'; seed?: string; length?: MatchLength; skill?: Skill; playerId?: string; sessionId?: string }
+  | { type: 'new'; seed?: string; length?: MatchLength; skill?: Skill; level?: Level; playerId?: string; sessionId?: string }
   /** 메인 화면으로. 판은 그대로 두고 연결만 뗀다. hello 로 다시 이어 한다 */
   | { type: 'leave' }
   /** 회원 가입: 지금 브라우저의 전적(playerId)을 그대로 가져간다 */
@@ -123,7 +124,7 @@ export interface PlayerStats {
   callRate: number | null;
   avgWinPoints: number | null;
   /** 최근 대국부터 */
-  recent: Array<{ id: string; endedAt: string; length: MatchLength; rank: number; score: number }>;
+  recent: Array<{ id: string; endedAt: string; length: MatchLength; level: Level; rank: number; score: number }>;
 }
 
 export interface Account {
@@ -151,7 +152,7 @@ export interface Replay {
 }
 
 export type ServerMsg =
-  | { type: 'session'; id: string; seat: Seat; names: string[]; botDelayMs: number; skill: Skill; playerId: string }
+  | { type: 'session'; id: string; seat: Seat; names: string[]; botDelayMs: number; skill: Skill; level: Level; playerId: string }
   /**
    * 판 상태가 바뀔 때마다.
    * tenpai: 내 손이 텐파이면 대기 분석 (쯔모한 패는 빼고 봄)

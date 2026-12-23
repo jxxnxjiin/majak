@@ -18,6 +18,7 @@ import { handShanten, removeTile, type Seat } from '../core/hand.ts';
 import { playRound, replayRound, type LoggedAction } from '../game/playRound.ts';
 import { beginPeek, calm, forgetGone, penaltyDeltas, startPeek, stopPeek, tickPeek, type PeekState } from '../game/peek.ts';
 import { accuseDeltas, canAccuse, GRACE_MS, MOVE_MS, MOVE_PROFILES, rollMove, type Accusation, type Move } from '../game/cheat.ts';
+import { LEVELS, movesAt, tellsAt, type Level } from '../game/level.ts';
 import { nextTells, TELL_PROFILES } from '../game/tells.ts';
 import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
 import { RuleBot, STYLES, type BotStyle } from '../players/ruleBot.ts';
@@ -130,6 +131,8 @@ export interface SessionOptions {
   length?: MatchLength;
   /** 사람 캐릭터의 필살기 (기본 훔쳐보기) */
   skill?: Skill;
+  /** 난이도 (기본 보통) */
+  level?: Level;
   /** 사람이 앉는 자리 (기본 0 = 동가) */
   humanSeat?: Seat;
   humanName?: string;
@@ -228,6 +231,7 @@ export class GameSession {
       seed: opts.seed,
       length: opts.length ?? 'south',
       skill: opts.skill ?? 'peek',
+      level: opts.level ?? 'normal',
       humanSeat: opts.humanSeat ?? 0,
       humanName: opts.humanName ?? '나',
       botDelayMs: opts.botDelayMs ?? 1000,
@@ -250,7 +254,7 @@ export class GameSession {
     }, PEEK_TICK_MS).unref();
     this.human = new RemotePlayer(this.opts.humanName, this);
     this.players = ([0, 1, 2, 3] as Seat[]).map((s) =>
-      s === this.seat ? this.human : new Paced(new RuleBot(...castAt(s, this.seat)), this),
+      s === this.seat ? this.human : new Paced(new RuleBot(...castAt(s, this.seat), LEVELS[this.opts.level].skill, `${opts.seed}:${s}`), this),
     );
     this.names = namesFor(this.seat, this.opts.humanName);
     this.done = this.run(match, saved).catch((e) => {
@@ -269,7 +273,7 @@ export class GameSession {
     this.peek = stopPeek(this.peek);
     this.stopClock();
     this.send = send;
-    send({ type: 'session', id: this.id, seat: this.seat, names: this.names, botDelayMs: this.opts.botDelayMs, skill: this.opts.skill, playerId: this.opts.playerId });
+    send({ type: 'session', id: this.id, seat: this.seat, names: this.names, botDelayMs: this.opts.botDelayMs, skill: this.opts.skill, level: this.opts.level, playerId: this.opts.playerId });
     for (const text of this.logTail) send({ type: 'log', text });
     if (this.lastView) send(this.lastView);
     this.sendGaze();
@@ -394,14 +398,14 @@ export class GameSession {
 
   /** 봇이 action 을 버리려는 참. 가끔 그 전에 손을 움직이고, 안 들키면 버리려던 패를 다른 봇의 패와 바꾼다 */
   async sneak(view: PlayerView, legal: Action[], action: Action): Promise<Action> {
-    const { seat } = view, ms = this.opts.moveMs;
+    const { seat } = view, level = LEVELS[this.opts.level], ms = Math.round(this.opts.moveMs * level.moveTime);
     const again = this.swappedNow === seat;
     this.swappedNow = null;
     // 보는 사람이 없을 때는 하지 않는다
     if (again || ms === 0 || !this.connected || action.type !== 'discard' || action.riichi || view.riichi[seat] || !isSkillTime(view.tilesLeft)) return action;
     const swaps = legal.filter((a) => a.type === 'swap' && a.tile === action.tile && a.target !== this.seat);
     const canCheat = swaps.length > 0 && !this.accused.some((a) => a.right && a.seat === seat);
-    const move = rollMove(MOVE_PROFILES[(seat - this.seat + 3) % 4], canCheat, this.moveRng);
+    const move = rollMove(movesAt(level, MOVE_PROFILES[(seat - this.seat + 3) % 4]), canCheat, this.moveRng);
     if (!move) return action;
     const mine = { seat, move, caught: false };
     this.move = mine;
@@ -522,7 +526,7 @@ export class GameSession {
   private updateTells(e: GameEvent, s: RoundState): void {
     if (e.type === 'start') this.tells = [];
     if (e.type !== 'discard' || e.seat === this.seat) return;
-    const profile = TELL_PROFILES[(e.seat - this.seat + 3) % 4]; // 하가부터 0, 1, 2
+    const profile = tellsAt(LEVELS[this.opts.level], TELL_PROFILES[(e.seat - this.seat + 3) % 4]); // 하가부터 0, 1, 2
     const hand = { shanten: handShanten(s.hands[e.seat]), riichi: s.seats[e.seat].riichi !== null };
     this.tells = nextTells(this.tells, e.seat, hand, profile, this.tellRng);
   }

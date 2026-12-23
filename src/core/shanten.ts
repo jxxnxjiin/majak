@@ -13,13 +13,18 @@ import { NUM_KINDS, TERMINALS_AND_HONORS, type Kind } from './tiles.ts';
 
 type Opt = readonly [m: number, t: number, p: number];
 
-const suitMemo = new Map<string, Opt[]>();
+/** 열쇠: 개수를 5진수로 이어 붙인 수. 자패는 음수 */
+const suitMemo = new Map<number, Opt[]>();
 
-function suitOptions(c: number[], honor: boolean): Opt[] {
-  const key = (honor ? 'z' : 'n') + c.join('');
+function suitOptions(counts: readonly number[], start: number, honor: boolean): Opt[] {
+  const end = honor ? start + 7 : start + 9;
+  let key = 1;
+  for (let i = start; i < end; i++) key = key * 5 + counts[i];
+  if (honor) key = -key;
   const hit = suitMemo.get(key);
   if (hit) return hit;
 
+  const c = counts.slice(start, end);
   const n = c.length;
   const found: Opt[] = [];
   const dfs = (i: number, m: number, t: number, p: number): void => {
@@ -68,10 +73,10 @@ function suitOptions(c: number[], honor: boolean): Opt[] {
 
 export function regularShanten(counts: readonly number[], meldCount = 0): number {
   const groups = [
-    suitOptions(counts.slice(0, 9), false),
-    suitOptions(counts.slice(9, 18), false),
-    suitOptions(counts.slice(18, 27), false),
-    suitOptions(counts.slice(27, 34), true),
+    suitOptions(counts, 0, false),
+    suitOptions(counts, 9, false),
+    suitOptions(counts, 18, false),
+    suitOptions(counts, 27, true),
   ];
   let best = 8;
   for (const a of groups[0])

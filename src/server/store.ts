@@ -10,6 +10,7 @@ import type { LoggedAction } from '../game/playRound.ts';
 import type { MatchLength } from '../core/match.ts';
 import type { PeekState } from '../game/peek.ts';
 import type { Accusation } from '../game/cheat.ts';
+import type { Level } from '../game/level.ts';
 import type { Seat } from '../core/hand.ts';
 import type { Account, PlayerStats, Skill } from './protocol.ts';
 
@@ -18,6 +19,7 @@ export interface SavedOptions {
   seed: string;
   length: MatchLength;
   skill: Skill;
+  level: Level;
   humanSeat: Seat;
 }
 
@@ -75,7 +77,7 @@ export interface Store {
   close(): Promise<void>;
 }
 
-// ponytail: 표가 하나의 버전뿐이라 IF NOT EXISTS 로 충분. 열을 바꾸게 되면 마이그레이션 도구로
+// ponytail: 열을 더하기만 해서 IF NOT EXISTS 로 충분. 열을 바꾸거나 지우게 되면 마이그레이션 도구로
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS matches (
     id uuid PRIMARY KEY,
@@ -89,6 +91,7 @@ const SCHEMA = `
     final_rank smallint,
     final_score integer
   );
+  ALTER TABLE matches ADD COLUMN IF NOT EXISTS level text NOT NULL DEFAULT 'normal';
   CREATE INDEX IF NOT EXISTS matches_player ON matches (player_id, ended_at DESC);
   CREATE TABLE IF NOT EXISTS rounds (
     match_id uuid NOT NULL REFERENCES matches ON DELETE CASCADE,
@@ -138,8 +141,8 @@ export async function openStore(url: string): Promise<Store> {
 
   const write = async (id: string, o: SavedOptions, r: RoundSave): Promise<void> => {
     await pool.query(
-      `INSERT INTO matches (id, player_id, seed, length, skill, human_seat) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`,
-      [id, o.playerId, o.seed, o.length, o.skill, o.humanSeat],
+      `INSERT INTO matches (id, player_id, seed, length, skill, level, human_seat) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`,
+      [id, o.playerId, o.seed, o.length, o.skill, o.level, o.humanSeat],
     );
     await pool.query(
       `INSERT INTO rounds (match_id, index, log, peek, won, dealt_in, riichi, called, win_points) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -185,7 +188,7 @@ export async function openStore(url: string): Promise<Store> {
     const { rows } = await pool.query('SELECT index, log, peek FROM rounds WHERE match_id = $1 ORDER BY index', [m.id]);
     if (rows.length === 0 || rows.some((r, i) => r.index !== i)) return null;
     return {
-      options: { playerId: m.player_id, seed: m.seed, length: m.length, skill: m.skill, humanSeat: m.human_seat },
+      options: { playerId: m.player_id, seed: m.seed, length: m.length, skill: m.skill, level: m.level, humanSeat: m.human_seat },
       rounds: rows.map((r) => ({ log: r.log, peek: r.peek })),
     };
   };
@@ -228,7 +231,7 @@ export async function openStore(url: string): Promise<Store> {
              avg(riichi::int)::float8 AS "riichiRate", avg(called::int)::float8 AS "callRate", avg(win_points)::float8 AS "avgWinPoints"
            FROM rounds JOIN matches ON id = match_id WHERE player_id = $1 AND ended_at IS NOT NULL`, [playerId]),
         pool.query(
-          `SELECT id, ended_at AS "endedAt", length, final_rank AS rank, final_score AS score
+          `SELECT id, ended_at AS "endedAt", length, level, final_rank AS rank, final_score AS score
            FROM matches WHERE player_id = $1 AND ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT ${RECENT}`, [playerId]),
       ]);
       return { ...total.rows[0], ...rounds.rows[0], recent: recent.rows.map((r) => ({ ...r, endedAt: r.endedAt.toISOString() })) };

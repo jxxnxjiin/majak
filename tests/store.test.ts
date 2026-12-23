@@ -185,7 +185,7 @@ dbTest('DB: 끝까지 친 대국만 전적에 들어간다', async (dbUrl) => {
   const store = await openStore(dbUrl);
   try {
     const me = randomUUID(), id = randomUUID();
-    const s = new GameSession(id, { seed: 'stats', length: 'east', botDelayMs: 0, playerId: me, onSave: (o, r) => store.save(id, o, r) });
+    const s = new GameSession(id, { seed: 'stats', length: 'east', level: 'easy', botDelayMs: 0, playerId: me, onSave: (o, r) => store.save(id, o, r) });
     const msgs = await autoplay(s, (m) => m.type === 'matchEnd');
     const other = randomUUID();
     const quit = new GameSession(other, { seed: 'quit', botDelayMs: 0, playerId: me, onSave: (o, r) => store.save(other, o, r) });
@@ -204,6 +204,8 @@ dbTest('DB: 끝까지 친 대국만 전적에 들어간다', async (dbUrl) => {
     assert.equal(st.rounds, ends.length);
     assert.equal(st.winRate, ends.filter((e) => e.wins.some((w) => w.winner === 0)).length / ends.length);
     assert.equal(st.dealInRate, ends.filter((e) => e.wins.some((w) => w.from === 0)).length / ends.length);
+    assert.equal(st.recent[0].level, 'easy');
+    assert.equal((await store.load(other))!.options.level, 'normal');
     assert.equal(st.recent[0].score, ends.at(-1)!.scoresAfter[0]);
     assert.equal((await store.stats(randomUUID())).matches, 0);
 

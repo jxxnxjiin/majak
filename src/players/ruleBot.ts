@@ -6,12 +6,14 @@
  *   텐파이면 밀고, 멀면 가장 안전한 패를 버린다
  * - 깡: 손이 나빠지지 않는 안깡만
  * - 성격(STYLES): 언제 울고, 얼마나 밀고, 무엇을 노리는지만 다르다
+ * - 실력(SKILLS): 성격은 그대로 두고 실수와 수비만 다르다. 어느 실력도 숨은 패를 보지 않는다
  */
 import { discardOptions, shanten, ukeire } from '../core/shanten.ts';
 import { countsFromTiles, doraFromIndicator, isDragon, isHonor, isRed, isTerminal, isTerminalOrHonor, kindOf, type Kind, type TileId } from '../core/tiles.ts';
 import { visibleCounts, type Action, type PlayerView } from '../core/round.ts';
 import { kuikaeForbidden } from '../core/calls.ts';
 import { isClosed, type Hand, type Meld } from '../core/hand.ts';
+import { createRng } from '../core/rng.ts';
 import type { Player } from './types.ts';
 
 type DiscardAction = Extract<Action, { type: 'discard' }>;
@@ -42,6 +44,23 @@ export const STYLES = {
   /** 싼 손으로는 울지 않고 도라와 혼일색을 기다린다: 드물지만 크게 이긴다 */
   greedy: { push: [Infinity, 6, 0], call: 'big', threatMelds: 3, flush: true },
 } as const satisfies Record<string, BotStyle>;
+
+export interface BotSkill {
+  /** 패를 버릴 때 가장 좋은 수 대신 그다음 몇 가지에서 아무거나 고를 확률 */
+  mistake: number;
+  /** 남의 리치와 울기를 보고 수비하는가 */
+  defend: boolean;
+}
+
+/** 1샹텐에서 한 수 더 읽거나 밀고 접는 기준을 바꾸는 것은 재 봤지만 순위 차이가 오차 안이었다. hard 를 더 올리려면 M9 의 기대값 판단이 필요하다 */
+export const SKILLS = {
+  easy: { mistake: 0.65, defend: false },
+  normal: { mistake: 0.25, defend: true },
+  hard: { mistake: 0, defend: true },
+} as const satisfies Record<string, BotSkill>;
+
+/** 실수할 때 고르는 폭 */
+const MISTAKE_WIDTH = 4;
 
 /** 이 길로 갈 때 손에 남겨도 되는 패 */
 type Plan = (k: Kind) => boolean;
@@ -134,15 +153,20 @@ export function dangerOf(v: PlayerView, k: Kind, known: readonly number[], threa
 export class RuleBot implements Player {
   readonly name: string;
   private readonly style: BotStyle;
-  constructor(name = 'RuleBot', style: BotStyle = STYLES.balanced) {
+  private readonly skill: BotSkill;
+  private readonly seed: string | number;
+  /** seed: 실수를 정하는 난수. 같은 시드면 같은 수를 둔다 */
+  constructor(name = 'RuleBot', style: BotStyle = STYLES.balanced, skill: BotSkill = SKILLS.hard, seed: string | number = 0) {
     this.name = name;
     this.style = style;
+    this.skill = skill;
+    this.seed = seed;
   }
 
   decide(v: PlayerView, legal: Action[]): Action {
     const win = legal.find((a) => a.type === 'tsumo' || a.type === 'ron');
     if (win) return win;
-    const threatened = v.riichi.some((r, s) => s !== v.seat && (r || v.melds[s].length >= this.style.threatMelds));
+    const threatened = this.skill.defend && v.riichi.some((r, s) => s !== v.seat && (r || v.melds[s].length >= this.style.threatMelds));
     const discards = legal.filter((a): a is DiscardAction => a.type === 'discard');
     if (discards.length === 0) return this.call(v, legal, threatened) ?? legal.find((a) => a.type === 'pass') ?? legal[0];
     return this.kan(v, legal, threatened) ?? this.discard(v, discards, threatened);
@@ -150,12 +174,21 @@ export class RuleBot implements Player {
 
   private discard(v: PlayerView, discards: DiscardAction[], threatened: boolean): DiscardAction {
     const ranked = rankDiscards(v, new Set(discards.map((d) => kindOf(d.tile))), this.style.flush ? flushPlan(v) : undefined);
-    const kind = threatened && !v.riichi[v.seat] ? this.defend(v, ranked) : ranked[0].kind;
+    const kind = threatened && !v.riichi[v.seat] ? this.defend(v, ranked) : this.slip(v, ranked).kind;
     // 같은 종류면 리치 → 적도라 아닌 것 → 쯔모기리 순
     return discards.filter((d) => kindOf(d.tile) === kind).sort((a, b) =>
       Number(b.riichi === true) - Number(a.riichi === true) ||
       Number(isRed(a.tile)) - Number(isRed(b.tile)) ||
       Number(b.tile === v.drawnTile) - Number(a.tile === v.drawnTile))[0];
+  }
+
+  /** 가끔 실수한다. 텐파이는 초보도 알아본다 */
+  private slip(v: PlayerView, ranked: Choice[]): Choice {
+    if (this.skill.mistake === 0 || ranked[0].shanten <= 0) return ranked[0];
+    // 난수를 국과 순에서 새로 뽑아야 껐다 켜서 이어 해도 같은 수를 둔다
+    const rng = createRng(['rule-bot', this.seed, v.roundWind, v.roundNumber, v.honba, v.tilesLeft, v.discards[v.seat].length].join(':'));
+    if (rng.next() >= this.skill.mistake) return ranked[0];
+    return ranked[rng.int(Math.min(MISTAKE_WIDTH, ranked.length))];
   }
 
   private defend(v: PlayerView, ranked: Choice[]): Kind {

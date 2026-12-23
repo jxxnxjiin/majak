@@ -233,6 +233,7 @@ export function showGuide() {
 
 const percent = (x) => (x === null ? '-' : `${(x * 100).toFixed(1)}%`);
 const LENGTH = { east: '동풍전', south: '반장전' };
+export const LEVEL_NAMES = { easy: '쉬움', normal: '보통', hard: '어려움' };
 
 /** 전적 창을 먼저 열고, 답이 오면 fillStats 가 채운다. watch(대국 id): 다시 보기 */
 let watchMatch;
@@ -257,7 +258,7 @@ export function fillStats(s) {
       ['평균 화료 점수', s.avgWinPoints === null ? '-' : `${Math.round(s.avgWinPoints).toLocaleString()}점`],
     ]),
     el('h3', '', '최근 대국'),
-    table(s.recent.map((m) => [new Date(m.endedAt).toLocaleDateString('ko-KR'), LENGTH[m.length], `${m.rank}위`, m.score.toLocaleString(), button('small', () => watchMatch(m.id), '다시 보기')])),
+    table(s.recent.map((m) => [new Date(m.endedAt).toLocaleDateString('ko-KR'), LENGTH[m.length], LEVEL_NAMES[m.level], `${m.rank}위`, m.score.toLocaleString(), button('small', () => watchMatch(m.id), '다시 보기')])),
   );
 }
 

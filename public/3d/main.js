@@ -167,7 +167,7 @@ function onView({ view, tenpai, tells, skillOpen, swapped }) {
   if (!continues) {
     sendSpeed();
     sendLimit();
-    localStorage.setItem('majak3d.where', `${'東南西北'[view.roundWind - 27]}${view.roundNumber}국 · ${view.scores[view.seat].toLocaleString()}점`); // 메인 화면의 이어서 하기에
+    localStorage.setItem('majak3d.where', `${hud.LEVEL_NAMES[state.level]} · ${'東南西北'[view.roundWind - 27]}${view.roundNumber}국 · ${view.scores[view.seat].toLocaleString()}점`); // 메인 화면의 이어서 하기에
   }
   if (said) perform(said);
 }
@@ -329,10 +329,10 @@ const lobby = createLobby({
     refreshLobby();
   },
   resume: () => { send({ type: 'hello', sessionId: sessionId() }); },
-  play(length, skill) {
+  play(length, skill, level) {
     // 주소 뒤에 ?seed=abc 를 붙이면 같은 패산으로 다시 칠 수 있다
     const seed = new URLSearchParams(location.search).get('seed');
-    const start = () => send({ type: 'new', length, skill, playerId: playerId(), sessionId: sessionId(), ...(seed ? { seed } : {}) });
+    const start = () => send({ type: 'new', length, skill, level, playerId: playerId(), sessionId: sessionId(), ...(seed ? { seed } : {}) });
     if (sessionId()) hud.confirmNew(start);
     else start();
   },
@@ -388,7 +388,7 @@ const send = connect({
         cancelInput();
         hud.closeDialog(); // 다시 접속했을 때 남아 있던 지난 국 결과창
         showFaces(msg.skill);
-        state = { ...state, ...NO_ASK, view: null, peek: null, accused: [], swapped: false, skill: msg.skill, seat: msg.seat, names: msg.names };
+        state = { ...state, ...NO_ASK, view: null, peek: null, accused: [], swapped: false, skill: msg.skill, level: msg.level, seat: msg.seat, names: msg.names };
         speed = msg.botDelayMs === BOT_DELAY.fast ? 'fast' : 'normal';
         break;
       case 'view': onView(msg); break;

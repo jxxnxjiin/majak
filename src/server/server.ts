@@ -17,6 +17,7 @@ import { GameSession, type Send, type SessionOptions } from './session.ts';
 import { openStore, type Store } from './store.ts';
 import { buildReplay } from './replay.ts';
 import { createAccounts } from './accounts.ts';
+import { isLevel } from '../game/level.ts';
 import type { Seat } from '../core/hand.ts';
 import type { ClientMsg, ServerMsg } from './protocol.ts';
 
@@ -243,6 +244,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
           seed: typeof msg.seed === 'string' && msg.seed ? msg.seed : randomUUID(),
           length: msg.length === 'east' ? 'east' : 'south',
           skill: msg.skill === 'swap' ? 'swap' : 'peek',
+          level: isLevel(msg.level) ? msg.level : 'normal',
           // 첫 친이 누구일지는 운. 시드를 정해 준 판은 그대로 재현되게 늘 동가
           humanSeat: typeof msg.seed === 'string' && msg.seed ? 0 : (randomInt(4) as Seat),
           playerId: isUuid(msg.playerId) ? msg.playerId : randomUUID(),

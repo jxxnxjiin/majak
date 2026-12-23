@@ -7,6 +7,7 @@
  *   npm run sim -- --rounds 2000       국 단위 통계
  *   --bots simple,simple,random,simple   좌석별 봇 (기본: 전원 simple)
  *       simple, random, tsumogiri, rule(=balanced), aggressive, timid, greedy
+ *       성격 뒤에 실력: aggressive:easy, timid:normal, greedy:hard (안 쓰면 hard)
  *   --east                              동풍전
  */
 import { parseArgs } from 'node:util';
@@ -16,7 +17,7 @@ import { formatEvent, formatMatchEnd, formatRoundSummary } from '../src/game/tex
 import { ranking } from '../src/core/match.ts';
 import { YAKU_NAMES, type YakuId } from '../src/core/scoring/score.ts';
 import { SimpleBot } from '../src/players/simpleBot.ts';
-import { RuleBot, STYLES } from '../src/players/ruleBot.ts';
+import { RuleBot, SKILLS, STYLES } from '../src/players/ruleBot.ts';
 import { RandomBot, TsumogiriBot } from '../src/players/testBots.ts';
 import type { Player } from '../src/players/types.ts';
 import type { Seat } from '../src/core/hand.ts';
@@ -34,10 +35,13 @@ const { values } = parseArgs({
 const length = values.east ? 'east' : 'south';
 
 function makePlayers(seed: string | number): Player[] {
-  return values.bots!.split(',').map((b, i) => {
+  return values.bots!.split(',').map((spec, i) => {
+    const [b, skill = 'hard'] = spec.split(':');
+    if (!Object.hasOwn(SKILLS, skill)) throw new Error(`모르는 실력: ${skill}`);
+    const level = SKILLS[skill as keyof typeof SKILLS];
     if (b === 'simple') return new SimpleBot(`Simple${i}`);
-    if (b === 'rule') return new RuleBot(`Rule${i}`);
-    if (Object.hasOwn(STYLES, b)) return new RuleBot(`${b}${i}`, STYLES[b as keyof typeof STYLES]);
+    if (b === 'rule') return new RuleBot(`Rule${i}`, STYLES.balanced, level, `${seed}:${i}`);
+    if (Object.hasOwn(STYLES, b)) return new RuleBot(`${b}${i}`, STYLES[b as keyof typeof STYLES], level, `${seed}:${i}`);
     if (b === 'random') return new RandomBot(`${seed}:${i}`, `Random${i}`);
     if (b === 'tsumogiri') return new TsumogiriBot();
     throw new Error(`모르는 봇: ${b}`);
