@@ -53,7 +53,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .plate.rel0 .score { font-size: 24px; }
 
 /* 오른쪽 위: 줄에 걸린 나무패 */
-#menu { position: fixed; right: 18px; top: 0; display: flex; align-items: flex-start; gap: 10px; }
+#menu { position: fixed; right: 18px; top: 0; display: flex; align-items: flex-start; gap: 10px; z-index: 1; }
 .tag { position: relative; display: flex; align-items: center; gap: 7px; height: 38px; margin-top: 16px; padding: 0 13px; font-size: 13px; white-space: nowrap; cursor: pointer; color: #dcc7a4; background: var(--grain), var(--wood); border: 1px solid #1a0d06; border-radius: 4px; box-shadow: inset 0 1px 0 rgb(255 200 140 / .3), 0 5px 12px rgb(0 0 0 / .7); transform-origin: 50% -16px; transition: transform .25s, color .15s; list-style: none; }
 .tag::before { content: ''; position: absolute; left: 50%; bottom: 100%; width: 1px; height: 17px; background: #8d6a3c; }
 .tag::-webkit-details-marker { display: none; }
@@ -125,7 +125,7 @@ body:has(#peekBar.on) :is(#actions, #helper, .plate) { visibility: hidden !impor
 #net[hidden] { display: none; }
 
 /* 외침: 먹으로 그은 띠 위에 */
-#shout { position: fixed; left: 0; right: 0; top: 34%; text-align: center; pointer-events: none; opacity: 0; transition: opacity .3s; }
+#shout { position: fixed; left: 0; right: 0; top: 34%; text-align: center; pointer-events: none; z-index: 2; opacity: 0; transition: opacity .3s; }
 #shout.show { opacity: 1; transition: none; }
 #shout span { display: block; padding: .28em 8vw .34em; font-size: clamp(26px, 4.6vw, 58px); font-weight: 900; line-height: 1.2; color: #fff3dd; text-shadow: 0 0 10px var(--red), 0 0 34px var(--red), 0 3px 8px #000; background: linear-gradient(90deg, transparent, rgb(12 4 3 / .88) 22% 78%, transparent); }
 #shout.show span { animation: slam .22s cubic-bezier(.2, 1.4, .5, 1); }

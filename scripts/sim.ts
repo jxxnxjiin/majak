@@ -6,6 +6,7 @@
  *   npm run sim -- --matches 200       반장전 여러 판 통계
  *   npm run sim -- --rounds 2000       국 단위 통계
  *   --bots simple,simple,random,simple   좌석별 봇 (기본: 전원 simple)
+ *       simple, random, tsumogiri, rule(=balanced), aggressive, timid, greedy
  *   --east                              동풍전
  */
 import { parseArgs } from 'node:util';
@@ -15,7 +16,7 @@ import { formatEvent, formatMatchEnd, formatRoundSummary } from '../src/game/tex
 import { ranking } from '../src/core/match.ts';
 import { YAKU_NAMES, type YakuId } from '../src/core/scoring/score.ts';
 import { SimpleBot } from '../src/players/simpleBot.ts';
-import { RuleBot } from '../src/players/ruleBot.ts';
+import { RuleBot, STYLES } from '../src/players/ruleBot.ts';
 import { RandomBot, TsumogiriBot } from '../src/players/testBots.ts';
 import type { Player } from '../src/players/types.ts';
 import type { Seat } from '../src/core/hand.ts';
@@ -36,6 +37,7 @@ function makePlayers(seed: string | number): Player[] {
   return values.bots!.split(',').map((b, i) => {
     if (b === 'simple') return new SimpleBot(`Simple${i}`);
     if (b === 'rule') return new RuleBot(`Rule${i}`);
+    if (Object.hasOwn(STYLES, b)) return new RuleBot(`${b}${i}`, STYLES[b as keyof typeof STYLES]);
     if (b === 'random') return new RandomBot(`${seed}:${i}`, `Random${i}`);
     if (b === 'tsumogiri') return new TsumogiriBot();
     throw new Error(`모르는 봇: ${b}`);
@@ -45,7 +47,7 @@ function makePlayers(seed: string | number): Player[] {
 /** 국 단위 통계 누적 */
 class Stats {
   rounds = 0; tsumo = 0; ron = 0; draw = 0; abort = 0; riichi = 0; calls = 0;
-  wins = [0, 0, 0, 0]; dealIns = [0, 0, 0, 0]; winPoints = 0; winCount = 0;
+  wins = [0, 0, 0, 0]; seatPoints = [0, 0, 0, 0]; seatMelds = [0, 0, 0, 0]; dealIns = [0, 0, 0, 0]; winPoints = 0; winCount = 0;
   yaku = new Map<YakuId, number>();
   add(rec: RoundRecord) {
     this.rounds++;
@@ -55,13 +57,16 @@ class Stats {
         this.wins[w.winner]++;
         this.winCount++;
         if (w.from !== null) this.dealIns[w.from]++;
-        this.winPoints += rec.final.phase.kind === 'ended' ? rec.final.phase.settlement.deltas[w.winner] : 0;
+        const points = rec.final.phase.kind === 'ended' ? rec.final.phase.settlement.deltas[w.winner] : 0;
+        this.winPoints += points;
+        this.seatPoints[w.winner] += points;
         for (const y of w.score.yaku) this.yaku.set(y.id, (this.yaku.get(y.id) ?? 0) + 1);
       }
       if (r.wins[0].from === null) this.tsumo++; else this.ron++;
     } else if (r.reason === 'exhaustive') this.draw++;
     else this.abort++;
     this.riichi += rec.final.seats.filter((st) => st.riichi).length;
+    rec.final.hands.forEach((h, s) => { this.seatMelds[s] += h.melds.length; });
     this.calls += rec.final.hands.reduce((a, h) => a + h.melds.length, 0);
   }
   print() {
@@ -69,6 +74,7 @@ class Stats {
     const pct = (x: number) => `${((x / n) * 100).toFixed(1)}%`;
     console.log(`  국 ${n}개: 쯔모 ${pct(this.tsumo)}  론 ${pct(this.ron)}  황패유국 ${pct(this.draw)}  도중유국 ${pct(this.abort)}`);
     console.log(`  좌석별 화료율: ${this.wins.map(pct).join(' / ')}   방총률: ${this.dealIns.map(pct).join(' / ')}`);
+    console.log(`  좌석별 국당 부로: ${this.seatMelds.map((m) => (m / n).toFixed(2)).join(' / ')}   평균 화료 수입: ${this.seatPoints.map((p, s) => Math.round(p / Math.max(1, this.wins[s]))).join(' / ')}`);
     console.log(`  평균 화료 수입 ${Math.round(this.winPoints / Math.max(1, this.winCount))}점  국당 리치 ${(this.riichi / n).toFixed(2)}  국당 부로 ${(this.calls / n).toFixed(2)}`);
     const top = [...this.yaku.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
     console.log(`  역 빈도(화료당): ${top.map(([id, c]) => `${YAKU_NAMES[id]} ${((c / this.winCount) * 100).toFixed(0)}%`).join(', ')}`);

@@ -64,10 +64,10 @@ M8~M9(봇)와 M7·M10(인프라)은 서로 독립이라 병행할 수 있다.
 판단 로직을 강화하기 전에 프로필, 시드 RNG, 평가 도구를 먼저 깐다. 그래야 M9에서 기능을 하나 넣을 때마다 sim으로 효과를 숫자로 비교할 수 있다.
 
 - [ ] 봇 전용 시드 RNG: `createRng(매치시드 + 좌석)`. `Math.random` 금지 (CONTRIBUTING 규칙), 같은 시드면 같은 대국
-- [ ] `BotProfile` 정의: `temperature`(실수율), `callAggression`, `riichiPreference`, `defenseSkill`, 기능별 on/off
+- [ ] 실수율(`temperature`)과 리치 성향. 울기·밀기·노리는 손은 `BotStyle`로 넣음 (`src/players/ruleBot.ts`)
 - [ ] 타패 후보 점수화 + softmax 샘플링: 온도 0이면 지금의 SimpleBot과 같은 수
 - [ ] 프리셋: 쉬움 / 보통 / 어려움. 쉬움은 실수율보다 수비 기능을 꺼서 "초보다운" 플레이로
-- [ ] `sim.ts`: `--bots hard,easy,easy,easy`처럼 프로필 지정, 프로필별 화료율 · 방총률 · 평균 순위 · 울기율 · 리치율 · 평균 타점 집계
+- [x] `sim.ts`: `--bots aggressive,timid,greedy,rule`처럼 성격 지정, 좌석별 화료율 · 방총률 · 평균 순위 · 부로 수 · 평균 타점 집계
 - [ ] 서버: `new` 메시지로 좌석별 프로필 선택 (지금은 `session.ts`에서 SimpleBot 고정)
 - [ ] 디버그 로그에 봇 판단 근거 한 줄 ("현물 없어서 공격" 등)
 

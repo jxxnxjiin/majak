@@ -103,19 +103,22 @@ function discardSelected() {
 // ---------- 서버 메시지 ----------
 
 const sameRound = (a, b) => a && ['roundWind', 'roundNumber', 'honba', 'dealer'].every((k) => a[k] === b[k]) && a.tilesLeft >= b.tilesLeft;
-const CALLS = { chi: '치!', pon: '퐁!', minkan: '깡!', ankan: '깡!', kakan: '깡!' };
+const CALLS = { chi: '치! 吃', pon: '퐁! 碰', minkan: '깡! 槓', ankan: '깡! 槓', kakan: '깡! 槓' };
+
+/** 내가 외칠 때는 이름 없이 ("나 치!"는 이상하다) */
+const cry = (seat, word) => (seat === state.seat ? word : `${state.names[seat]} ${word}`);
 
 /** 이전 시점과 비교해서 방금 외칠 만한 일이 있었나 */
 function announce(prev, next) {
   for (let s = 0; s < 4; s++) {
-    if (next.riichi[s] && !prev.riichi[s]) return `${state.names[s]} 리치!`;
+    if (next.riichi[s] && !prev.riichi[s]) return cry(s, '리치! 立直');
     const m = next.melds[s].find((x, i) => x.type !== prev.melds[s][i]?.type);
-    if (m) return `${state.names[s]} ${CALLS[m.type]}`;
+    if (m) return cry(s, CALLS[m.type]);
   }
   if (next.phase.kind !== 'ended' || prev.phase.kind === 'ended') return null;
   const r = next.phase.result;
-  if (r.type !== 'win') return '유국';
-  return r.wins.map((w) => `${state.names[w.winner]} ${w.from === null ? '쯔모!' : '론!'}`).join(' ');
+  if (r.type !== 'win') return '유국 流局';
+  return r.wins.map((w) => cry(w.winner, w.from === null ? '쯔모! 自摸' : '론! 榮')).join(' ');
 }
 
 /** 방금 강에 놓인 패. 새로 버린 게 없으면 이전 값 유지 */

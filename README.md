@@ -10,7 +10,7 @@ npm test          # node:test
 npm run typecheck # tsc
 npm run sim -- --seed 7          # 봇 4명의 한 국을 텍스트로 관전
 npm run sim -- --match 1         # 반장전 한 판 (국별 결과/점수)
-npm run sim -- --matches 300     # 반장전 통계 (--east 동풍전, --bots rule,simple,... 좌석별 봇)
+npm run sim -- --matches 300     # 반장전 통계 (--east 동풍전, --bots aggressive,timid,greedy,rule,simple,... 좌석별 봇)
 npm run serve                    # http://localhost:8787 (3D 게임) 에서 봇 3명이랑 직접 치기
 ```
 
@@ -70,7 +70,7 @@ src/core/       순수 로직 (네트워크, 화면, AI를 모름)
   rules.ts      룰 옵션 (적도라, 쿠이탄, 더블론 ...)
   waitAnalysis.ts 텐파이 분석: 대기패별 역/점수/남은 장수, 후리텐 (화면 도움말용)
   scenario.ts   테스트용: 배패/쯔모 순서를 지정한 패산
-src/players/    Player 인터페이스, RuleBot(게임에 나오는 봇: 울기, 위험도 수비), SimpleBot(유효패 최대, 비교 기준), 테스트용 Random/Tsumogiri 봇
+src/players/    Player 인터페이스, RuleBot(게임에 나오는 봇: 울기, 위험도 수비, 성격 STYLES), SimpleBot(유효패 최대, 비교 기준), 테스트용 Random/Tsumogiri 봇
 src/game/       playRound / playMatch 드라이버 (+ 리플레이), 텍스트 로그, tells.ts(봇 버릇), peek.ts(손패 훔쳐보기)
 src/server/     protocol.ts (클라이언트↔서버 JSON 메시지), session.ts (사람 1 + 봇 3 대국, 재접속),
                 server.ts (정적 파일 + WebSocket /ws), store.ts (Postgres 저장, 전적)
