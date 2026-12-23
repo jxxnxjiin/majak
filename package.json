@@ -10,6 +10,7 @@
     "sim": "node scripts/sim.ts",
     "oracle": "node scripts/oracle/gen.ts 20000 $RANDOM | .venv/bin/python scripts/oracle/check.py && node scripts/oracle/fromGames.ts 1000 | .venv/bin/python scripts/oracle/check.py",
     "db": "docker compose up -d --wait db",
+    "members": "node --env-file-if-exists=.env scripts/members.ts",
     "serve": "node --env-file-if-exists=.env src/server/server.ts"
   },
   "devDependencies": {

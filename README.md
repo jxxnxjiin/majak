@@ -24,6 +24,7 @@ Docker 가 있으면 판과 전적을 저장할 수 있다. 없어도 게임은 
 ```bash
 cp .env.example .env   # 처음 한 번. 안의 비밀번호 두 곳을 같은 값으로 바꾼다
 npm run db             # Postgres 컨테이너 켜기 (127.0.0.1:5433)
+npm run members        # 회원 목록. 뒤에 -- password <아이디> (임시 비밀번호), -- delete <아이디>
 npm run serve          # .env 의 DATABASE_URL 로 접속. 표는 알아서 만든다
 ```
 

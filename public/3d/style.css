@@ -156,20 +156,6 @@ dialog .guide-row div { color: var(--muted); font-size: 15px; line-height: 1.55;
 dialog h3:not(:first-of-type) { margin-top: 22px; }
 dialog h3 { margin: 0; font-size: 16px; color: var(--brass); }
 dialog p { text-align: center; color: var(--muted); }
-dialog .neon { text-align: center; font-size: 60px; font-weight: 900; line-height: 1.15; color: #ffd9cf; text-shadow: 0 0 6px var(--red), 0 0 24px var(--red), 0 0 60px var(--red); }
-/* 캐릭터 고르기 */
-dialog .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-dialog .card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 16px 14px; text-align: center; cursor: pointer; background: rgb(0 0 0 / .35); border: 1px solid var(--brass-dark); border-radius: 5px; transition: box-shadow .15s, transform .15s; }
-dialog .card:hover { transform: translateY(-3px); }
-dialog .card:has(:checked) { border-color: #ffd98a; box-shadow: 0 0 0 1px var(--brass), 0 0 26px rgb(217 164 65 / .5); background: rgb(90 40 15 / .4); }
-dialog .card:has(:focus-visible) { outline: 2px solid var(--brass); outline-offset: 3px; }
-dialog .card input { position: absolute; opacity: 0; }
-dialog .face { width: 62px; height: 62px; display: grid; place-items: center; margin-bottom: 4px; font-size: 34px; font-weight: 900; border-radius: 50%; color: #fff3dd; background: #7c1a14; box-shadow: inset 0 0 0 2px rgb(255 233 216 / .3); }
-dialog .card b { font-size: 20px; font-weight: 900; }
-dialog .card .title { color: var(--brass); font-weight: 900; }
-dialog .card small { color: var(--muted); font-size: 13px; }
-dialog p.fine { font-size: 13px; }
-
 dialog .win-box { border-top: 1px solid rgb(217 164 65 / .35); padding: 14px 0 6px; }
 dialog .winner { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; color: var(--muted); }
 dialog .winner b { font-size: 20px; font-weight: 900; color: var(--bone); }
@@ -225,10 +211,88 @@ dialog button:active { transform: translateY(3px); box-shadow: 0 1px 0 #160b05; 
 }
 @media (max-height: 520px) {
   dialog { padding-top: 18px; }
-  dialog .neon { font-size: 34px; }
-  dialog .face { width: 40px; height: 40px; font-size: 22px; }
-  dialog .card { padding: 8px 10px; }
+    dialog .face { width: 40px; height: 40px; font-size: 22px; }
   dialog p { margin: 4px 0; }
   #helper .t { width: 19px; height: 26px; }
 }
 @media (prefers-reduced-motion: reduce) { .sign, #shout.show span { animation: none; } .tag { transition: none; } }
+
+/* 어느 화면에서 무엇을 보일지 (main.js 의 setMode) */
+[data-mode=lobby] :is(#board, #plates, #helper, #actions, #clock, #skill, #leave, #scores),
+[data-mode=lobby] .tag:has(#skip),
+[data-mode=play] :is(#stats, #lobby, #replayBar),
+[data-mode=replay] :is(#stats, #scores, #guide, #lobby, #skill, #helper, #actions, #clock, .catch),
+[data-mode=replay] .tag:has(#skip),
+[data-mode=lobby] #replayBar { display: none; }
+
+/* 메인 화면: 왼쪽은 간판과 시작, 오른쪽은 나 */
+#lobby { position: fixed; inset: 0; overflow: auto; display: grid; grid-template: "title me" auto "go cards" 1fr / minmax(260px, 340px) minmax(300px, 420px); justify-content: space-between; align-content: center; gap: 26px 40px; padding: 84px 6vw 40px; background: linear-gradient(90deg, rgb(5 3 3 / .82), transparent 42% 55%, rgb(5 3 3 / .82)); }
+#lobby header { grid-area: title; align-self: end; }
+#lobby .neon { font-size: clamp(56px, 9vw, 104px); font-weight: 900; line-height: 1; color: #ffd9cf; text-shadow: 0 0 6px var(--red), 0 0 24px var(--red), 0 0 60px var(--red); }
+#lobby h1 { margin: 8px 0 0; font-size: 22px; letter-spacing: .3em; color: #dcc7a4; }
+#lobby nav { grid-area: go; display: flex; flex-direction: column; gap: 12px; }
+.go { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 15px 20px; font-size: 21px; font-weight: 900; text-align: left; color: #dcc7a4; background: var(--grain), var(--wood); border: 1px solid var(--brass-dark); border-radius: 4px; box-shadow: inset 0 1px 0 rgb(255 200 140 / .3), 0 4px 0 #160b05, 0 10px 18px rgb(0 0 0 / .6); transition: transform .12s, filter .12s; }
+.go[hidden] { display: none; }
+.go small { font-size: 13px; opacity: .8; }
+.go.primary { color: #2a1705; background: linear-gradient(180deg, #ffe2a0, #d9a441 45%, #a8741f); border-color: #ffe9b8; }
+.go:hover { filter: brightness(1.12); transform: translateX(5px); }
+.go:disabled, #replayBar button:disabled { opacity: .45; cursor: default; transform: none; filter: none; }
+#lobby .me { grid-area: me; align-self: end; display: grid; grid-template-columns: auto 1fr; gap: 0 16px; align-items: center; padding: 16px 18px; background: var(--grain), var(--wood); border: 1px solid #1a0d06; border-radius: 5px; box-shadow: inset 0 1px 0 rgb(255 200 140 / .3), 0 8px 20px rgb(0 0 0 / .7); }
+#lobby .me .face { grid-row: span 2; margin: 0; }
+.nickname { min-width: 0; width: 100%; padding: 2px 4px; font: inherit; font-size: 22px; font-weight: 900; color: var(--bone); background: none; border: 0; border-bottom: 1px dashed rgb(240 228 204 / .4); -webkit-user-select: text; user-select: text; }
+.nickname::placeholder { color: rgb(240 228 204 / .55); }
+#lobby .record { margin-top: 5px; padding: 0 4px; font-size: 14px; color: #dcc7a4; }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+#lobby .cards { grid-area: cards; align-self: start; }
+.card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 16px 14px; text-align: center; cursor: pointer; background: rgb(12 5 4 / .8); border: 1px solid var(--brass-dark); border-radius: 5px; transition: box-shadow .15s, transform .15s; }
+.card:hover { transform: translateY(-3px); }
+.card:has(:checked) { border-color: #ffd98a; box-shadow: 0 0 0 1px var(--brass), 0 0 26px rgb(217 164 65 / .5); background: rgb(70 30 14 / .88); }
+.card:has(:focus-visible) { outline: 2px solid var(--brass); outline-offset: 3px; }
+.card input { position: absolute; opacity: 0; }
+.face { width: 62px; height: 62px; display: grid; place-items: center; margin-bottom: 4px; font-size: 34px; font-weight: 900; border-radius: 50%; color: #fff3dd; background: #7c1a14; box-shadow: inset 0 0 0 2px rgb(255 233 216 / .3); }
+.card b { font-size: 20px; font-weight: 900; }
+.card .title { color: var(--brass); font-weight: 900; }
+.card small { color: #cdbb9b; font-size: 13px; }
+.cards .fine { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--muted); }
+
+/* 다시 보기 조작판 */
+#replayBar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(620px, 94vw); padding: 10px 16px 14px; text-align: center; background: var(--lacquer); border: 1px solid var(--brass-dark); border-radius: 6px; box-shadow: 0 8px 24px rgb(0 0 0 / .7); }
+#replayBar input { width: 100%; accent-color: var(--brass); }
+#replayBar .keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+#replayBar .tag { margin: 4px 0 0; }
+#replayBar .tag::before { display: none; }
+[data-mode=replay] .plate.rel0 { bottom: 150px; }
+[data-mode=replay] #vignette { opacity: .5; }
+
+/* 전적의 다시 보기, 점수표 */
+dialog button.small { min-width: 0; padding: 5px 10px; font-size: 13px; box-shadow: none; }
+dialog .scores td { white-space: nowrap; }
+dialog .scores .mine { background: rgb(217 164 65 / .13); }
+dialog .scores .total td { border-top: 2px solid var(--brass-dark); font-weight: 900; }
+
+@media (max-width: 900px) {
+  #lobby { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 16px; padding: 62px 14px 24px; background: rgb(5 3 3 / .5); }
+  #lobby > * { width: min(440px, 100%); align-self: center !important; flex: none; }
+  #lobby header { text-align: center; }
+  #lobby .neon { font-size: 54px; }
+  #lobby h1 { font-size: 16px; margin-top: 2px; }
+  #lobby nav { gap: 9px; }
+  .go { padding: 12px 16px; font-size: 18px; }
+  [data-mode=lobby] #menu { top: 0; left: 8px; justify-content: center; }
+}
+@media (max-width: 600px) { dialog .scores { font-size: 12px; } }
+
+/* 동물 초상화, 로그인 */
+.face { overflow: hidden; }
+.face img, .portrait { width: 100%; height: 100%; display: block; }
+.card .face { width: 92px; height: 92px; }
+#lobby .me .face { width: 84px; height: 84px; grid-row: span 3; }
+.portrait { width: 58px; height: 58px; border-radius: 50%; box-shadow: 0 0 0 2px var(--brass); }
+#lobby .who { display: flex; justify-content: space-between; gap: 10px; margin-top: 4px; padding: 0 4px; font-size: 13px; color: #cdbb9b; }
+.link { padding: 0; color: #ffd98a; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; }
+dialog form { display: grid; gap: 12px; }
+dialog form label { display: grid; gap: 4px; color: #dcc7a4; }
+dialog form input { padding: 11px 12px; font: inherit; font-size: 17px; color: var(--bone); background: rgb(0 0 0 / .45); border: 1px solid var(--brass-dark); border-radius: 4px; -webkit-user-select: text; user-select: text; }
+dialog form p { min-height: 1.5em; margin: 0; }
+dialog form .row { position: static; margin: 0; padding: 0; background: none; box-shadow: none; }
+#settings .paper input[type=range] { flex: 1; min-width: 90px; height: auto; }

@@ -31,10 +31,20 @@ export type TimeLimit = keyof typeof TIME_LIMITS;
 export type ClientMsg =
   /** 접속 직후. 예전 세션 id 가 있으면 이어서 */
   | { type: 'hello'; sessionId?: string }
-  /** 새 대국 */
-  | { type: 'new'; seed?: string; length?: MatchLength; skill?: Skill; playerId?: string }
+  /** 새 대국. sessionId 는 메인 화면에서 그만두기로 한 하던 판 */
+  | { type: 'new'; seed?: string; length?: MatchLength; skill?: Skill; playerId?: string; sessionId?: string }
+  /** 메인 화면으로. 판은 그대로 두고 연결만 뗀다. hello 로 다시 이어 한다 */
+  | { type: 'leave' }
+  /** 회원 가입: 지금 브라우저의 전적(playerId)을 그대로 가져간다 */
+  | { type: 'register'; loginId: string; password: string; name?: string; playerId?: string }
+  | { type: 'login'; loginId: string; password: string }
+  /** 이 playerId 의 회원 정보 */
+  | { type: 'me'; playerId: string }
+  | { type: 'rename'; playerId: string; name: string }
   /** 전적. playerId 는 session 메시지로 받은 것 */
   | { type: 'stats'; playerId: string }
+  /** 다시 보기: 내가 끝까지 친 대국의 round 번째 국 (0부터) */
+  | { type: 'replay'; playerId: string; matchId: string; round: number }
   /** ask 에 대한 답. legal 중 하나여야 함 */
   | { type: 'action'; action: Action }
   /** 국 결과 화면에서 다음 국으로 */
@@ -113,7 +123,31 @@ export interface PlayerStats {
   callRate: number | null;
   avgWinPoints: number | null;
   /** 최근 대국부터 */
-  recent: Array<{ endedAt: string; length: MatchLength; rank: number; score: number }>;
+  recent: Array<{ id: string; endedAt: string; length: MatchLength; rank: number; score: number }>;
+}
+
+export interface Account {
+  playerId: string;
+  loginId: string;
+  name: string;
+  /** 어느 기기에서든 이어 할 수 있는 하던 판 */
+  sessionId: string | null;
+}
+
+/** 지난 국 하나의 점수 변화 */
+export type ScoreRow = Pick<RoundEndInfo, 'title' | 'deltas' | 'scoresAfter'>;
+
+/** 끝난 대국의 한 국. 이미 끝난 판이라 네 명의 손패가 다 들어 있다 */
+export interface Replay {
+  matchId: string;
+  round: number;
+  /** 이 대국의 국 수 */
+  rounds: number;
+  seat: Seat;
+  skill: Skill;
+  names: string[];
+  frames: Array<{ view: PlayerView; hands: Hand[] }>;
+  info: RoundEndInfo;
 }
 
 export type ServerMsg =
@@ -138,8 +172,14 @@ export type ServerMsg =
   /** 사람이 읽을 로그 한 줄 */
   | { type: 'log'; text: string }
   | { type: 'roundEnd'; info: RoundEndInfo }
+  /** 이 대국에서 끝난 국들 (붙었을 때와 국이 끝날 때마다) */
+  | { type: 'history'; rounds: ScoreRow[] }
   | { type: 'matchEnd'; ranking: Array<{ seat: Seat; name: string; score: number }> }
   /** 저장소 없이 켠 서버거나 읽지 못했으면 null */
   | { type: 'stats'; stats: PlayerStats | null }
+  /** register / login / me / rename 의 답. 회원이 아니면 account 가 null, 실패했으면 error 에 사람이 읽을 이유 */
+  | { type: 'account'; account: Account | null; error?: string }
+  /** 내 대국이 아니거나, 끝나지 않았거나, 룰이 바뀌어 재생할 수 없으면 null */
+  | { type: 'replay'; replay: Replay | null }
   /** message 가 'no-session' 이면 이어 할 세션이 없음, 'load-failed' 면 저장된 판을 못 읽음 (지워진 것은 아님), 'taken-over' 면 다른 탭이 조작권을 가져감, 'server-full' 이면 새 판 자리가 없음 */
   | { type: 'error'; message: string };

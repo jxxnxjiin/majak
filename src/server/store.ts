@@ -11,7 +11,7 @@ import type { MatchLength } from '../core/match.ts';
 import type { PeekState } from '../game/peek.ts';
 import type { Accusation } from '../game/cheat.ts';
 import type { Seat } from '../core/hand.ts';
-import type { PlayerStats, Skill } from './protocol.ts';
+import type { Account, PlayerStats, Skill } from './protocol.ts';
 
 export interface SavedOptions {
   playerId: string;
@@ -57,9 +57,20 @@ export interface Store {
   save(id: string, options: SavedOptions, round: RoundSave): void;
   /** 진행 중인 판. 없거나 이미 끝났으면 null */
   load(id: string): Promise<SavedMatch | null>;
+  /** 이 사람이 끝까지 친 판 (다시 보기). 없으면 null */
+  loadEnded(id: string, playerId: string): Promise<SavedMatch | null>;
   /** 그만둔 판을 지운다. 끝난 판은 전적이라 남긴다 */
   discard(id: string): Promise<void>;
   stats(playerId: string): Promise<PlayerStats>;
+  /** 새 회원. 'id-taken' 아이디가 이미 있음, 'already' 이 전적은 이미 다른 회원 것 */
+  addMember(m: { playerId: string; loginId: string; name: string; passwordHash: string }): Promise<'ok' | 'id-taken' | 'already'>;
+  passwordOf(loginId: string): Promise<{ playerId: string; passwordHash: string } | null>;
+  account(playerId: string): Promise<Account | null>;
+  rename(playerId: string, name: string): Promise<void>;
+  /** 여기부터는 관리용 (scripts/members.ts) */
+  members(): Promise<Array<{ loginId: string; name: string; joinedAt: Date; matches: number }>>;
+  setPassword(loginId: string, passwordHash: string): Promise<boolean>;
+  deleteMember(loginId: string): Promise<boolean>;
   /** 밀린 저장을 마치고 닫는다 */
   close(): Promise<void>;
 }
@@ -90,6 +101,13 @@ const SCHEMA = `
     called boolean,
     win_points integer,
     PRIMARY KEY (match_id, index)
+  );
+  CREATE TABLE IF NOT EXISTS members (
+    player_id uuid PRIMARY KEY,
+    login_id text NOT NULL CONSTRAINT members_login_id UNIQUE,
+    password_hash text NOT NULL,
+    name text NOT NULL,
+    joined_at timestamptz NOT NULL DEFAULT now()
   );
 `;
 
@@ -162,6 +180,16 @@ export async function openStore(url: string): Promise<Store> {
     await Promise.race([p.done, timeout]).finally(() => clearTimeout(timer));
   };
 
+  const withRounds = async (m: pg.QueryResultRow | undefined): Promise<SavedMatch | null> => {
+    if (!m) return null;
+    const { rows } = await pool.query('SELECT index, log, peek FROM rounds WHERE match_id = $1 ORDER BY index', [m.id]);
+    if (rows.length === 0 || rows.some((r, i) => r.index !== i)) return null;
+    return {
+      options: { playerId: m.player_id, seed: m.seed, length: m.length, skill: m.skill, humanSeat: m.human_seat },
+      rounds: rows.map((r) => ({ log: r.log, peek: r.peek })),
+    };
+  };
+
   return {
     save(id, options, round) {
       const p = pending.get(id);
@@ -176,14 +204,11 @@ export async function openStore(url: string): Promise<Store> {
 
     async load(id) {
       await settled(id);
-      const m = (await pool.query('SELECT * FROM matches WHERE id = $1 AND ended_at IS NULL', [id])).rows[0];
-      if (!m) return null;
-      const { rows } = await pool.query('SELECT index, log, peek FROM rounds WHERE match_id = $1 ORDER BY index', [id]);
-      if (rows.length === 0 || rows.some((r, i) => r.index !== i)) return null;
-      return {
-        options: { playerId: m.player_id, seed: m.seed, length: m.length, skill: m.skill, humanSeat: m.human_seat },
-        rounds: rows.map((r) => ({ log: r.log, peek: r.peek })),
-      };
+      return withRounds((await pool.query('SELECT * FROM matches WHERE id = $1 AND ended_at IS NULL', [id])).rows[0]);
+    },
+
+    async loadEnded(id, playerId) {
+      return withRounds((await pool.query('SELECT * FROM matches WHERE id = $1 AND player_id = $2 AND ended_at IS NOT NULL', [id, playerId])).rows[0]);
     },
 
     async discard(id) {
@@ -203,10 +228,55 @@ export async function openStore(url: string): Promise<Store> {
              avg(riichi::int)::float8 AS "riichiRate", avg(called::int)::float8 AS "callRate", avg(win_points)::float8 AS "avgWinPoints"
            FROM rounds JOIN matches ON id = match_id WHERE player_id = $1 AND ended_at IS NOT NULL`, [playerId]),
         pool.query(
-          `SELECT ended_at AS "endedAt", length, final_rank AS rank, final_score AS score
+          `SELECT id, ended_at AS "endedAt", length, final_rank AS rank, final_score AS score
            FROM matches WHERE player_id = $1 AND ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT ${RECENT}`, [playerId]),
       ]);
       return { ...total.rows[0], ...rounds.rows[0], recent: recent.rows.map((r) => ({ ...r, endedAt: r.endedAt.toISOString() })) };
+    },
+
+    async addMember(m) {
+      try {
+        await pool.query('INSERT INTO members (player_id, login_id, password_hash, name) VALUES ($1, $2, $3, $4)', [m.playerId, m.loginId, m.passwordHash, m.name]);
+        return 'ok';
+      } catch (e) {
+        const { code, constraint } = e as pg.DatabaseError;
+        if (code !== '23505') throw e; // 중복이 아닌 진짜 오류
+        return constraint === 'members_login_id' ? 'id-taken' : 'already';
+      }
+    },
+
+    async passwordOf(loginId) {
+      return (await pool.query('SELECT player_id AS "playerId", password_hash AS "passwordHash" FROM members WHERE login_id = $1', [loginId])).rows[0] ?? null;
+    },
+
+    async account(playerId) {
+      return (await pool.query(
+        `SELECT player_id AS "playerId", login_id AS "loginId", name,
+           (SELECT id FROM matches WHERE player_id = $1 AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1) AS "sessionId"
+         FROM members WHERE player_id = $1`, [playerId])).rows[0] ?? null;
+    },
+
+    async rename(playerId, name) {
+      await pool.query('UPDATE members SET name = $2 WHERE player_id = $1', [playerId, name]);
+    },
+
+    async members() {
+      return (await pool.query(
+        `SELECT login_id AS "loginId", name, joined_at AS "joinedAt",
+           (SELECT count(*)::int FROM matches m WHERE m.player_id = members.player_id AND ended_at IS NOT NULL) AS matches
+         FROM members ORDER BY joined_at`)).rows;
+    },
+
+    async setPassword(loginId, passwordHash) {
+      return (await pool.query('UPDATE members SET password_hash = $2 WHERE login_id = $1', [loginId, passwordHash])).rowCount === 1;
+    },
+
+    async deleteMember(loginId) {
+      const { rowCount } = await pool.query(
+        `WITH gone AS (DELETE FROM members WHERE login_id = $1 RETURNING player_id),
+              played AS (DELETE FROM matches WHERE player_id IN (SELECT player_id FROM gone))
+         SELECT 1 FROM gone`, [loginId]);
+      return rowCount === 1;
     },
 
     async close() {

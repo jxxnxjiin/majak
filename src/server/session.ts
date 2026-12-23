@@ -23,7 +23,7 @@ import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
 import { RuleBot, STYLES, type BotStyle } from '../players/ruleBot.ts';
 import type { Player } from '../players/types.ts';
 import type { RoundOutcome, RoundSave, SavedOptions, SavedPeek, SavedRound } from './store.ts';
-import { TIME_LIMITS, type ClientMsg, type DiscardHint, type RoundEndInfo, type ServerMsg, type Skill, type TimeLimit } from './protocol.ts';
+import { TIME_LIMITS, type ClientMsg, type DiscardHint, type RoundEndInfo, type ScoreRow, type ServerMsg, type Skill, type TimeLimit } from './protocol.ts';
 
 export type Send = (msg: ServerMsg) => void;
 
@@ -156,13 +156,29 @@ function settle(match: MatchState, ended: RoundState, peek: Pick<SavedPeek, 'cau
   return applyRoundResult({ ...match, scores: match.scores.map((x, i) => x + penalty[i]) }, ended);
 }
 
-/** 저장해 둔 끝난 국들을 재생해서 다음 국 직전의 상태로. 룰이 바뀌어 재생할 수 없으면 예외 */
-export function replayMatch(o: Pick<SavedOptions, 'seed' | 'length' | 'skill' | 'humanSeat'>, rounds: readonly SavedRound[]): MatchState {
-  return rounds.reduce(
-    (m, r) => settle(m, replayRound(roundConfig(m, o.skill, o.humanSeat), r.log), r.peek, o.humanSeat),
-    startMatch({ seed: o.seed, length: o.length, rules: RULES }),
-  );
+type ReplayOptions = Pick<SavedOptions, 'seed' | 'length' | 'skill' | 'humanSeat'>;
+
+/** 저장해 둔 끝난 국들을 차례로 재생한다. 룰이 바뀌어 재생할 수 없으면 예외 */
+export function replayRounds(o: ReplayOptions, rounds: readonly SavedRound[]) {
+  let match = startMatch({ seed: o.seed, length: o.length, rules: RULES });
+  const names = namesFor(o.humanSeat);
+  const played = rounds.map((r) => {
+    const before = match, config = roundConfig(match, o.skill, o.humanSeat), final = replayRound(config, r.log);
+    match = settle(match, final, r.peek, o.humanSeat);
+    return { config, info: roundEndInfo(before, match, final, names, r.peek, o.humanSeat) };
+  });
+  return { match, played };
 }
+
+/** 다음 국 직전의 상태 */
+export const replayMatch = (o: ReplayOptions, rounds: readonly SavedRound[]): MatchState => replayRounds(o, rounds).match;
+
+const scoreRow = ({ title, deltas, scoresAfter }: RoundEndInfo): ScoreRow => ({ title, deltas, scoresAfter });
+
+/** 하가, 대면, 상가. 내 자리가 바뀌어도 같은 캐릭터가 같은 곳에 앉는다 (버릇도 이 순서: 솔직함, 포커페이스, 허세꾼) */
+const CAST: [string, BotStyle][] = [['냥봇', STYLES.aggressive], ['멍봇', STYLES.timid], ['삐봇', STYLES.greedy]];
+const castAt = (s: Seat, me: Seat) => CAST[(s - me + 3) % 4];
+export const namesFor = (me: Seat, human = '나'): string[] => ([0, 1, 2, 3] as Seat[]).map((s) => (s === me ? human : castAt(s, me)[0]));
 
 export class GameSession {
   readonly id: string;
@@ -192,6 +208,7 @@ export class GameSession {
   private bankFor: TimeLimit = 'none';
   /** 지금 재고 있는 시계 */
   private clock: { at: number; timer: NodeJS.Timeout } | null = null;
+  private history: ScoreRow[];
   private lastRoundEnd: RoundEndInfo | null = null;
   private waitNext: (() => void) | null = null;
   private finalRanking: Extract<ServerMsg, { type: 'matchEnd' }>['ranking'] | null = null;
@@ -220,7 +237,8 @@ export class GameSession {
     this.seat = this.opts.humanSeat;
     this.onSave = opts.onSave;
     const saved = opts.resume?.at(-1);
-    const match = replayMatch(this.opts, opts.resume?.slice(0, -1) ?? []);
+    const { match, played } = replayRounds(this.opts, opts.resume?.slice(0, -1) ?? []);
+    this.history = played.map((p) => scoreRow(p.info));
     // 하던 국도 재생되는지 미리 본다. 안 되면 여기서 예외가 나고 세션은 만들어지지 않는다
     if (saved) replayRound(roundConfig(match, this.opts.skill, this.seat), saved.log);
     this.tellRng = createRng(`${opts.seed}:tells`);
@@ -231,12 +249,10 @@ export class GameSession {
       if (this.connected && this.liveHands) this.setPeek(tickPeek(this.peek, PEEK_TICK_MS, this.liveHands, this.peekRng));
     }, PEEK_TICK_MS).unref();
     this.human = new RemotePlayer(this.opts.humanName, this);
-    // 하가, 대면, 상가. 내 자리가 바뀌어도 같은 캐릭터가 같은 곳에 앉는다 (버릇도 이 순서: 솔직함, 포커페이스, 허세꾼)
-    const cast: [string, BotStyle][] = [['냥봇', STYLES.aggressive], ['멍봇', STYLES.timid], ['삐봇', STYLES.greedy]];
     this.players = ([0, 1, 2, 3] as Seat[]).map((s) =>
-      s === this.seat ? this.human : new Paced(new RuleBot(...cast[(s - this.seat + 3) % 4]), this),
+      s === this.seat ? this.human : new Paced(new RuleBot(...castAt(s, this.seat)), this),
     );
-    this.names = this.players.map((p) => p.name);
+    this.names = namesFor(this.seat, this.opts.humanName);
     this.done = this.run(match, saved).catch((e) => {
       if (!(e instanceof SessionClosedError)) {
         console.error(`[session ${id}]`, e);
@@ -259,6 +275,7 @@ export class GameSession {
     this.sendGaze();
     this.sendPeek();
     this.sendAccused();
+    send({ type: 'history', rounds: this.history });
     if (this.finalRanking) send({ type: 'matchEnd', ranking: this.finalRanking });
     else if (this.waitNext && this.lastRoundEnd) send({ type: 'roundEnd', info: this.lastRoundEnd });
     else this.sendAsk();
@@ -484,7 +501,9 @@ export class GameSession {
       this.setPeek(stopPeek(this.peek));
       const before = match;
       match = settle(match, rec.final, { caughtBy: this.peek.caughtBy, accused: this.accused }, this.seat);
-      this.lastRoundEnd = { ...roundEndInfo(before, match, rec.final, this.names), caughtBy: this.peek.caughtBy, accused: [...this.accused], missed: rec.final.swapped.filter((s) => s !== this.seat) };
+      this.lastRoundEnd = roundEndInfo(before, match, rec.final, this.names, { caughtBy: this.peek.caughtBy, accused: this.accused }, this.seat);
+      this.history = [...this.history, scoreRow(this.lastRoundEnd)];
+      this.emit({ type: 'history', rounds: this.history });
       this.save(outcomeOf(this.lastRoundEnd, rec.final, this.seat),
         match.ended ? { rank: ranking(match.scores).indexOf(this.seat) + 1, score: match.scores[this.seat] } : null);
       // 다음 국 버튼을 누를 때까지 기다림
@@ -547,7 +566,7 @@ function outcomeOf(info: RoundEndInfo, s: RoundState, seat: Seat): RoundOutcome 
   };
 }
 
-function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, names: string[]): RoundEndInfo {
+function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, names: string[], peek: Pick<SavedPeek, 'caughtBy' | 'accused'>, me: Seat): RoundEndInfo {
   if (s.phase.kind !== 'ended') throw new Error('끝나지 않은 국');
   const { result } = s.phase;
   const title = `${WIND[Math.floor(before.roundIndex / 4)]}${(before.roundIndex % 4) + 1}국 ${before.honba}본장`;
@@ -559,9 +578,9 @@ function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, name
     tenpaiHands: [],
     // 실제 점수 차이: 벌점과 종국 때 받는 남은 공탁까지 들어간다
     deltas: after.scores.map((x, i) => x - before.scores[i]),
-    caughtBy: null,
-    accused: [],
-    missed: [],
+    caughtBy: peek.caughtBy,
+    accused: [...(peek.accused ?? [])],
+    missed: s.swapped.filter((seat) => seat !== me),
     scoresAfter: [...after.scores],
     matchEnded: after.ended,
   };

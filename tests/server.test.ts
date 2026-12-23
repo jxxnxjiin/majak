@@ -509,3 +509,30 @@ test('서버: 새 대국의 자리는 무작위, 시드를 주면 늘 동가', a
     await srv.close();
   }
 });
+
+test('메인 화면: 나갔다가 이어 하고, 새 대국을 시작하면 하던 판은 다른 탭에서도 끝난다', async () => {
+  const srv = await startServer({ port: 0, botDelayMs: 0 });
+  try {
+    const a = new Client(srv.port);
+    await a.opened;
+    a.send({ type: 'new', length: 'east' });
+    const { id } = await a.next('session');
+    const ask = await a.next('ask');
+    a.send({ type: 'leave' });
+    a.send({ type: 'action', action: ask.legal[0] }); // 나간 뒤에는 둘 수 없다
+    assert.match((await a.next('error')).message, /세션 없음/);
+    assert.equal(srv.sessions.get(id)!.connected, false);
+    a.send({ type: 'hello', sessionId: id });
+    assert.equal((await a.next('session')).id, id);
+    assert.deepEqual((await a.next('ask')).legal, ask.legal);
+
+    const b = new Client(srv.port);
+    await b.opened;
+    b.send({ type: 'new', length: 'east', sessionId: id });
+    assert.notEqual((await b.next('session')).id, id);
+    assert.equal((await a.next('error')).message, 'taken-over');
+    assert.equal(srv.sessions.has(id), false);
+  } finally {
+    await srv.close();
+  }
+});

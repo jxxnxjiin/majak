@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GameSession, type Send, type SessionOptions } from './session.ts';
 import { openStore, type Store } from './store.ts';
+import { buildReplay } from './replay.ts';
+import { createAccounts } from './accounts.ts';
 import type { Seat } from '../core/hand.ts';
 import type { ClientMsg, ServerMsg } from './protocol.ts';
 
@@ -69,6 +71,7 @@ export interface RunningServer {
 export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const sessions = new Map<string, GameSession>();
   const { store } = opts;
+  const accounts = createAccounts(store, isUuid);
   const idleTimers = new Map<string, NodeJS.Timeout>();
 
   const http = createServer(async (req, res) => {
@@ -194,6 +197,29 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
       }
     };
 
+    let readingReplay = false;
+    const sendReplay = async (playerId: unknown, matchId: unknown, round: number) => {
+      if (readingReplay) return;
+      readingReplay = true;
+      try {
+        const saved = store && isUuid(playerId) && isUuid(matchId) ? await store.loadEnded(matchId, playerId) : null;
+        send({ type: 'replay', replay: saved && buildReplay(matchId as string, saved, round) });
+      } catch (e) {
+        console.warn(`[db] 다시 보기 실패 (${matchId}):`, (e as Error).message);
+        send({ type: 'replay', replay: null });
+      } finally {
+        readingReplay = false;
+      }
+    };
+
+    /** 하던 판을 그만둔다. 다른 탭이 치고 있었으면 그 탭에도 알린다 */
+    const abandon = (id: string) => {
+      const s = sessions.get(id);
+      if (s && !s.heldBy(send)) s.attach(() => {});
+      dropSession(id);
+      store?.discard(id).catch((e: Error) => console.warn(`[db] 그만둔 판을 지우지 못함 (${id}):`, e.message));
+    };
+
     const receive = (msg: ClientMsg) => {
       // 다른 탭이 이어받은 판은 더 이상 이 연결의 것이 아니다
       if (session && !session.heldBy(send)) session = null;
@@ -205,11 +231,8 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         } else send({ type: 'error', message: 'no-session' });
       } else if (msg.type === 'new') {
         loading = null;
-        if (session) {
-          const old = session.id;
-          dropSession(old);
-          store?.discard(old).catch((e: Error) => console.warn(`[db] 그만둔 판을 지우지 못함 (${old}):`, e.message));
-        }
+        if (session) abandon(session.id);
+        else if (isUuid(msg.sessionId)) abandon(msg.sessionId);
         session = null;
         if (!makeRoom()) {
           send({ type: 'error', message: 'server-full' });
@@ -224,6 +247,14 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
           humanSeat: typeof msg.seed === 'string' && msg.seed ? 0 : (randomInt(4) as Seat),
           playerId: isUuid(msg.playerId) ? msg.playerId : randomUUID(),
         }));
+      } else if (msg.type === 'register' || msg.type === 'login' || msg.type === 'me' || msg.type === 'rename') {
+        void accounts(msg).then(send);
+      } else if (msg.type === 'leave') {
+        loading = null;
+        if (session) release(session, send);
+        session = null;
+      } else if (msg.type === 'replay') {
+        void sendReplay(msg.playerId, msg.matchId, msg.round);
       } else if (msg.type === 'stats') {
         void sendStats(msg.playerId);
       } else if (session) {

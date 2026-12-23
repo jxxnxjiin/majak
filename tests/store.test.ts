@@ -10,6 +10,7 @@ import pg from 'pg';
 import { GameSession, replayMatch } from '../src/server/session.ts';
 import { openStore, type RoundSave, type SavedOptions } from '../src/server/store.ts';
 import { startServer } from '../src/server/server.ts';
+import { buildReplay } from '../src/server/replay.ts';
 import type { ServerMsg } from '../src/server/protocol.ts';
 import { SimpleBot } from '../src/players/simpleBot.ts';
 
@@ -62,6 +63,19 @@ test('이어 하기: 저장한 기록으로 되살린 판은 같은 결과로 �
   const replayed = replayMatch(options, [...saves.values()]);
   assert.equal(replayed.ended, true);
   assert.deepEqual([...replayed.scores], ends(full).at(-1)!.scoresAfter);
+
+  // 다시 보기: 국마다 결과가 실제와 같고, 첫 장면은 배패, 마지막 장면은 끝난 판이다
+  const saved = { options, rounds: [...saves.values()] };
+  for (const [i, info] of ends(full).entries()) {
+    const r = buildReplay('a', saved, i)!;
+    assert.deepEqual(r.info, info);
+    assert.equal(r.frames[0].view.tilesLeft, 69);
+    assert.equal(r.frames.at(-1)!.view.phase.kind, 'ended');
+  }
+  assert.equal(buildReplay('a', saved, saved.rounds.length), null);
+  // 이어 한 판의 점수표에도 앞 국이 들어 있다
+  const rows = resumed.filter((m) => m.type === 'history').at(-1);
+  assert.deepEqual(rows?.rounds.map((r) => r.scoresAfter), ends(full).map((e) => e.scoresAfter));
   const last = [...saves.values()].at(-1)!;
   assert.equal(last.final?.score, replayed.scores[0]);
 });
@@ -192,7 +206,59 @@ dbTest('DB: 끝까지 친 대국만 전적에 들어간다', async (dbUrl) => {
     assert.equal(st.dealInRate, ends.filter((e) => e.wins.some((w) => w.from === 0)).length / ends.length);
     assert.equal(st.recent[0].score, ends.at(-1)!.scoresAfter[0]);
     assert.equal((await store.stats(randomUUID())).matches, 0);
+
+    // 다시 보기는 내가 끝까지 친 판만
+    assert.equal(st.recent[0].id, id);
+    assert.equal((await store.loadEnded(id, me))?.rounds.length, ends.length);
+    assert.equal(await store.loadEnded(id, randomUUID()), null);
+    assert.equal(await store.loadEnded(other, me), null);
+    const srv = await startServer({ port: 0, store });
+    const c = await dial(srv.port);
+    const ask = async (playerId: string, round: number) => { c.send({ type: 'replay', playerId, matchId: id, round }); return (await c.next('replay')).replay; };
+    assert.deepEqual((await ask(me, 1))?.info, ends[1]);
+    assert.equal(await ask(me, 99), null);
+    assert.equal(await ask(randomUUID(), 0), null);
+    await srv.close();
   } finally {
+    await store.close();
+  }
+});
+
+dbTest('회원: 가입하면 전적을 가져가고, 다른 기기에서 로그인하면 하던 판까지 이어진다', async (dbUrl, admin) => {
+  const store = await openStore(dbUrl);
+  const srv = await startServer({ port: 0, botDelayMs: 0, store });
+  try {
+    const c = await dial(srv.port);
+    const ask = async (m: object) => { c.send(m); return c.next('account'); };
+    c.send({ type: 'new', length: 'east' });
+    const { id, playerId } = await c.next('session');
+    await c.next('ask');
+    assert.equal((await ask({ type: 'me', playerId })).account, null); // 아직 손님
+
+    assert.match((await ask({ type: 'register', loginId: 'a', password: 'password1' })).error!, /4~16자/);
+    assert.match((await ask({ type: 'register', loginId: 'tester', password: 'short' })).error!, /8자/);
+    assert.ok((await ask({ type: 'register', loginId: 7, password: null })).error);
+    const joined = await ask({ type: 'register', loginId: 'Tester', password: 'password1', name: ' 고양이 ', playerId });
+    assert.deepEqual(joined.account, { playerId, loginId: 'tester', name: '고양이', sessionId: id });
+    assert.match((await ask({ type: 'register', loginId: 'tester', password: 'password1' })).error!, /이미 있는/);
+    assert.match((await ask({ type: 'register', loginId: 'other', password: 'password1', playerId })).error!, /이미 가입/);
+    assert.doesNotMatch(JSON.stringify((await admin.query('SELECT * FROM members')).rows), /password1/);
+
+    const d = await dial(srv.port);
+    d.send({ type: 'login', loginId: 'tester', password: 'password1' });
+    assert.equal((await d.next('account')).account?.sessionId, id);
+    assert.equal((await ask({ type: 'rename', playerId, name: '부엉이' })).account?.name, '부엉이');
+
+    // 계속 틀리면 맞는 비밀번호도 잠시 막는다
+    for (let i = 0; i < 5; i++) assert.match((await ask({ type: 'login', loginId: 'tester', password: 'wrong' })).error!, /맞지 않/);
+    assert.match((await ask({ type: 'login', loginId: 'tester', password: 'password1' })).error!, /1분 뒤/);
+
+    assert.equal((await store.members())[0].loginId, 'tester');
+    assert.equal(await store.deleteMember('tester'), true);
+    assert.equal(await store.deleteMember('tester'), false);
+    assert.equal((await admin.query('SELECT 1 FROM matches')).rowCount, 0);
+  } finally {
+    await srv.close();
     await store.close();
   }
 });

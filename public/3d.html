@@ -15,7 +15,7 @@
     } }
   </script>
 </head>
-<body>
+<body data-mode="lobby">
   <p id="loading">자리를 준비하는 중…</p>
   <script>
     // 스크립트를 못 받거나 3D(WebGL)를 못 켜면 검은 화면만 남는다. 그럴 때 이유를 보여준다
@@ -36,7 +36,8 @@
         <label><input type="checkbox" id="autoWin">자동 화료</label>
         <label><input type="checkbox" id="noCalls">울기 안 함</label>
         <label><input type="checkbox" id="fast">빨리 감기</label>
-        <label><input type="checkbox" id="sound" checked>소리</label>
+        <label>효과음 <input type="range" id="sound" min="0" max="100" value="80"></label>
+        <label>배경 음악 <input type="range" id="music" min="0" max="100" value="40"></label>
         <label>제한 시간
           <select id="timeLimit">
             <option value="normal">5초 + 여유 20초</option>
@@ -48,7 +49,8 @@
     </details>
     <button id="guide" class="tag">게임 안내</button>
     <button id="stats" class="tag">전적</button>
-    <button id="newGame" class="tag">새 대국</button>
+    <button id="scores" class="tag">점수표</button>
+    <button id="leave" class="tag">나가기</button>
   </div>
   <div id="peekBar"></div>
   <div id="net" role="status" hidden>연결이 끊겼습니다. 다시 연결하는 중…</div>
@@ -56,6 +58,8 @@
   <aside id="helper" class="paper" aria-label="손 도움말"></aside>
   <div id="clock" role="timer" aria-label="남은 시간" hidden></div>
   <div id="actions"></div>
+  <div id="replayBar" aria-label="다시 보기"></div>
+  <main id="lobby"></main>
   <dialog id="dialog"></dialog>
   <script type="module" src="3d/main.js"></script>
 </body>

@@ -52,7 +52,7 @@ export function createRiichiSticks(scene) {
     scene.add(g);
     return g;
   });
-  return (riichi) => sticks.forEach((s, rel) => { s.visible = riichi[rel]; });
+  return (riichi) => sticks.forEach((s, rel) => { s.visible = !!riichi[rel]; });
 }
 
 export function createRoom(scene) {

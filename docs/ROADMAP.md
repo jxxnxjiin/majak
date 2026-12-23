@@ -40,7 +40,7 @@ M8~M9(봇)와 M7·M10(인프라)은 서로 독립이라 병행할 수 있다.
 - [x] `playRound` / `GameSession`에서 행동을 기록
 - [x] 패보 → 상태 복원 함수 (`replayRound`, `replayMatch`)
 - [x] 세션을 Postgres에 저장하고 서버 재시작 시 복원 (`src/server/store.ts`)
-- [ ] 디버그 화면: 패보 불러오기, 한 수씩 앞뒤로 이동
+- [x] 패보 불러오기, 한 수씩 앞뒤로 이동 (3D 화면의 다시 보기, `buildReplay`)
 - [ ] 패보로 버그 재현 테스트를 만드는 헬퍼 (`tests/helpers.ts`)
 - [ ] (선택) mjai 형식 내보내기: 외부 AI와 대전해서 봇 실력 측정
 

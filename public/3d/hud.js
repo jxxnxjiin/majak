@@ -8,13 +8,13 @@ const $ = (sel) => document.querySelector(sel);
 const WIND = ['東', '南', '西', '北'];
 const SUIT = ['만', '통', '삭'];
 
-function el(tag, cls, ...children) {
+export function el(tag, cls, ...children) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   e.append(...children);
   return e;
 }
-const button = (cls, onClick, ...children) => {
+export const button = (cls, onClick, ...children) => {
   const b = el('button', cls, ...children);
   b.addEventListener('click', onClick);
   return b;
@@ -207,12 +207,6 @@ function open(closable, ...nodes) {
 }
 export const closeDialog = () => dialog.close();
 
-const CHARACTERS = [
-  { skill: 'peek', name: '눈치꾼', hanja: '眼', title: '훔쳐보기', text: '상대를 1.5초 꾹 누르고 있으면 손패 한 장을 알아낸다. 한 국에 3번. 눈이 빨간 상대에게 들키면 1000점.' },
-  { skill: 'swap', name: '타짜', hanja: '換', title: '바꿔치기', text: '내 패 한 장을 골라 상대의 손패 한 장과 바꾼다. 무엇이 올지는 모른다. 한 국에 1번.' },
-];
-let picked = localStorage.getItem('majak3d.skill') === 'swap' ? 'swap' : 'peek';
-
 /** 역 목록. 판수는 멘젠 / 울었을 때 */
 function yakuList() {
   const label = (y) => (typeof y.han === 'string' ? y.han : `${y.han}판`) + (y.open === 0 ? ' · 울면 안 됨' : y.open === y.han ? '' : ` · 울면 ${y.open}판`);
@@ -222,8 +216,8 @@ function yakuList() {
   return [el('p', '', '화료하려면 역이 하나는 있어야 합니다. 도라는 점수만 올리고 역이 아닙니다.'), ...groups];
 }
 
-/** 게임 안내: 이 게임의 기능과 역을 한곳에. back: 닫을 때 돌아갈 곳 */
-export function showGuide(back = closeDialog) {
+/** 게임 안내: 이 게임의 기능과 역을 한곳에 */
+export function showGuide() {
   const pages = [...GUIDE.map(([title, rows]) => [title, () => rows.map(([name, text]) => el('div', 'guide-row', el('b', '', name), el('div', '', text)))]), ['역 목록', yakuList]];
   const body = el('div', 'guide-body'), tabs = el('div', 'tabs');
   tabs.setAttribute('role', 'tablist');
@@ -233,17 +227,19 @@ export function showGuide(back = closeDialog) {
     dialog.scrollTop = 0;
   };
   tabs.append(...pages.map(([title], i) => { const t = button('', () => show(i), title); t.setAttribute('role', 'tab'); return t; }));
-  open(back === closeDialog, el('h2', '', '게임 안내'), tabs, body, el('div', 'row', button('primary', back, '닫기')));
+  open(true, el('h2', '', '게임 안내'), tabs, body, el('div', 'row', button('primary', closeDialog, '닫기')));
   show(0);
 }
 
 const percent = (x) => (x === null ? '-' : `${(x * 100).toFixed(1)}%`);
 const LENGTH = { east: '동풍전', south: '반장전' };
 
-/** 전적 창을 먼저 열고, 답이 오면 fillStats 가 채운다. back: 닫을 때 돌아갈 곳 */
-export function showStats(back) {
-  open(back === closeDialog, el('h2', '', '전적'), el('div', 'stats', el('p', '', '불러오는 중…')),
-    el('div', 'row', button('primary', back, '닫기')));
+/** 전적 창을 먼저 열고, 답이 오면 fillStats 가 채운다. watch(대국 id): 다시 보기 */
+let watchMatch;
+export function showStats(watch) {
+  watchMatch = watch;
+  open(true, el('h2', '', '전적'), el('div', 'stats', el('p', '', '불러오는 중…')),
+    el('div', 'row', button('primary', closeDialog, '닫기')));
   dialog.dataset.view = 'stats';
 }
 
@@ -261,22 +257,53 @@ export function fillStats(s) {
       ['평균 화료 점수', s.avgWinPoints === null ? '-' : `${Math.round(s.avgWinPoints).toLocaleString()}점`],
     ]),
     el('h3', '', '최근 대국'),
-    table(s.recent.map((m) => [new Date(m.endedAt).toLocaleDateString('ko-KR'), LENGTH[m.length], `${m.rank}위`, m.score.toLocaleString()])),
+    table(s.recent.map((m) => [new Date(m.endedAt).toLocaleDateString('ko-KR'), LENGTH[m.length], `${m.rank}위`, m.score.toLocaleString(), button('small', () => watchMatch(m.id), '다시 보기')])),
   );
 }
 
-export function showStart(start, closable, stats, guide) {
-  const pick = (length) => () => { closeDialog(); start(length, picked); };
-  const cards = CHARACTERS.map((c) => {
-    const input = el('input');
-    Object.assign(input, { type: 'radio', name: 'character', checked: c.skill === picked });
-    input.addEventListener('change', () => { picked = c.skill; localStorage.setItem('majak3d.skill', picked); });
-    return el('label', 'card', input, el('span', 'face', c.hanja), el('b', '', c.name), el('span', 'title', c.title), el('small', '', c.text));
+/** 하던 판을 버리고 새로 시작할지 */
+export function confirmNew(go) {
+  open(true, el('h2', '', '새로 시작할까요?'), el('p', '', '하던 판은 사라지고 전적에도 남지 않습니다.'),
+    el('div', 'row', button('', closeDialog, '취소'), button('primary', () => { closeDialog(); go(); }, '새로 시작')));
+}
+
+/** 로그인 / 회원 가입 창. submit('login' | 'register', 아이디, 비밀번호) */
+export function showLogin(submit) {
+  const id = el('input'), password = el('input'), note = el('p', 'minus');
+  Object.assign(id, { name: 'username', autocomplete: 'username', maxLength: 16, required: true, autocapitalize: 'none', spellcheck: false });
+  Object.assign(password, { name: 'password', type: 'password', autocomplete: 'current-password', maxLength: 128, required: true });
+  note.id = 'loginNote';
+  note.setAttribute('role', 'alert');
+  const join = button('', () => {}, '회원 가입'), enter = button('primary', () => {}, '로그인'), cancel = button('', closeDialog, '취소');
+  cancel.type = 'button';
+  // 엔터는 첫 번째 제출 버튼을 누른 것과 같다: 로그인이 먼저 오게 둔다
+  const form = el('form', '', el('label', '', '아이디', id), el('label', '', '비밀번호', password), note, el('div', 'row', enter, join, cancel));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    note.textContent = '';
+    submit(e.submitter === join ? 'register' : 'login', id.value, password.value);
   });
-  const row = el('div', 'row', button('', pick('east'), '동풍전 (짧게)'), button('primary', pick('south'), '반장전'));
-  row.prepend(...(closable ? [button('', closeDialog, '취소')] : []), ...(stats ? [button('', stats, '전적')] : []), button('', guide, '게임 안내'));
-  open(closable, el('div', 'neon', '麻雀'), el('p', '', closable ? '진행 중인 대국은 사라집니다.' : '누구로 자리에 앉으시겠습니까?'),
-    el('div', 'cards', ...cards), el('p', 'fine', '필살기는 12순까지, 초중반에만 쓸 수 있습니다.'), row);
+  open(true, el('h2', '', '로그인'), el('p', '', '가입하면 다른 기기에서도 전적과 하던 판이 이어집니다. 지금까지의 전적도 그대로 가져갑니다.'), form,
+    el('p', 'fine', '아이디는 영어 소문자·숫자 4~16자, 비밀번호는 8자 이상'));
+  dialog.dataset.view = 'login';
+  id.focus();
+}
+export const loginOpen = () => dialog.open && dialog.dataset.view === 'login';
+export const loginFailed = (text) => { document.getElementById('loginNote').textContent = text; };
+
+const signed = (d) => `${d > 0 ? '+' : ''}${d.toLocaleString()}`;
+const tone = (d) => (d > 0 ? 'plus' : d < 0 ? 'minus' : '');
+
+/** 점수표: 이 대국에서 지난 국마다 점수가 어떻게 움직였나 */
+export function showScores(rounds, names, me) {
+  const cells = (cls, first, rest) => el('tr', cls, el('td', '', first), ...rest);
+  const mine = (s) => (s === me ? 'mine' : '');
+  const body = rounds.length ? [el('table', 'scores',
+    cells('', '', names.map((n, s) => el('td', mine(s), n))),
+    ...rounds.map((r) => cells('', r.title, r.deltas.map((d, s) => el('td', `${mine(s)} ${tone(d)}`, d ? signed(d) : '·')))),
+    cells('total', '지금', rounds.at(-1).scoresAfter.map((x, s) => el('td', mine(s), x.toLocaleString()))))]
+    : [el('p', '', '아직 끝난 국이 없습니다.')];
+  open(true, el('h2', '', '점수표'), ...body, el('div', 'row', button('primary', closeDialog, '닫기')));
 }
 
 export function showServerFull(retry) {
@@ -302,12 +329,18 @@ function handRow(hand, winTile) {
   return row;
 }
 
-function winBox(w, names, doraIndicators) {
+/** 자리(나 기준)별 얼굴 그림. main.js 가 채운다 */
+export const faces = [];
+
+function winBox(w, names, doraIndicators, me) {
+  const face = el('img', 'portrait');
+  face.src = faces[(w.winner - me + 4) % 4];
+  face.alt = '';
   const yaku = w.yaku.map((y) => (y.yakuman ? y.name : `${y.name} ${y.han}판`));
   for (const [label, n] of [['도라', w.dora], ['적도라', w.aka], ['뒷도라', w.ura]]) if (n) yaku.push(`${label} ${n}`);
   const isYakuman = w.yaku.some((y) => y.yakuman);
   const box = el('div', 'win-box',
-    el('div', 'winner', el('span', 'seal', w.from === null ? '自摸' : '榮'), el('b', '', names[w.winner]),
+    el('div', 'winner', face, el('span', 'seal', w.from === null ? '自摸' : '榮'), el('b', '', names[w.winner]),
       w.from === null ? '쯔모' : `론 · ${names[w.from]} 방총`),
     handRow(w.hand, w.tile),
     el('div', 'yaku', yaku.join(' · ')),
@@ -320,21 +353,21 @@ function winBox(w, names, doraIndicators) {
   return box;
 }
 
-export function showRoundEnd(info, names, me, doraIndicators, next) {
+export function showRoundEnd(info, names, me, doraIndicators, next, nextLabel = info.matchEnded ? '최종 결과' : '다음 국') {
   const table = el('table', '', ...names.map((name, s) => {
     const d = info.deltas[s];
-    return el('tr', s === me ? 'me' : '', el('td', '', name), el('td', d > 0 ? 'plus' : d < 0 ? 'minus' : '', `${d > 0 ? '+' : ''}${d.toLocaleString()}`),
+    return el('tr', s === me ? 'me' : '', el('td', '', name), el('td', tone(d), signed(d)),
       el('td', '', info.scoresAfter[s].toLocaleString()));
   }));
-  open(false, el('h2', '', info.title), ...info.wins.map((w) => winBox(w, names, doraIndicators)), ...(info.draw ? [el('p', '', info.draw)] : []),
+  open(false, el('h2', '', info.title), ...info.wins.map((w) => winBox(w, names, doraIndicators, me)), ...(info.draw ? [el('p', '', info.draw)] : []),
     ...(info.caughtBy === null ? [] : [el('p', 'minus', `훔쳐보다 ${names[info.caughtBy]}에게 들켜 벌점 1000점 (아래 점수에 포함)`)]),
     ...info.accused.map((a) => el('p', a.right ? 'plus' : 'minus', a.right ? `${names[a.seat]}의 속임수를 잡아 1000점 (아래 점수에 포함)` : `${names[a.seat]}을 잘못 지목해 벌점 1000점 (아래 점수에 포함)`)),
     ...(info.missed.length ? [el('p', '', `놓친 속임수: ${info.missed.map((s) => names[s]).join(', ')}이 몰래 패를 바꿔치기했다`)] : []),
-    table, el('div', 'row', button('primary', () => { closeDialog(); next(); }, info.matchEnded ? '최종 결과' : '다음 국')));
+    table, el('div', 'row', button('primary', () => { closeDialog(); next(); }, nextLabel)));
 }
 
-export function showMatchEnd(ranking, again) {
+export function showMatchEnd(ranking, home) {
   open(false, el('h2', '', '종국'),
     el('table', '', ...ranking.map((r, i) => el('tr', '', el('td', '', `${i + 1}위  ${r.name}`), el('td', '', r.score.toLocaleString())))),
-    el('div', 'row', button('primary', again, '한 판 더')));
+    el('div', 'row', button('primary', home, '메인으로')));
 }

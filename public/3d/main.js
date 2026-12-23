@@ -7,8 +7,11 @@ import { layoutTable, relOf } from './layout.js';
 import { createTableView } from './tableView.js';
 import { createRiichiSticks, createRoom } from './room.js';
 import { createCharacter, EYE } from './characters.js';
-import { connect, playerId } from './connection.js';
-import { clack, drum, gong, say, slam, tick, unlockAudio } from './sound.js';
+import { becomePlayer, connect, forgetSession, playerId, sessionId } from './connection.js';
+import { animalOf, createLobby } from './lobby.js';
+import { createReplay } from './replay.js';
+import { cheer, chime, clack, click, drum, gong, say, setVolume, sigh, slam, tick, unlockAudio } from './sound.js';
+import { drawPortraits } from './animals.js';
 import * as hud from './hud.js';
 
 // 패 그림을 그리기 전에 글꼴을 받아 둔다. 늦으면 있는 글꼴로 그린다
@@ -36,6 +39,8 @@ const homeFov = () => 2 * THREE.MathUtils.radToDeg(Math.atan(Math.max(Math.tan(M
 const camera = new THREE.PerspectiveCamera(homeFov(), 1, 0.1, 60);
 camera.rotation.order = 'YXZ';
 const HOME = { yaw: 0, pitch: -0.47 };
+const OVERHEAD = { yaw: 0, pitch: -1.1 }; // 다시 보기: 위에서 네 명의 패를 다 내려다본다
+const homeLook = () => (mode === 'replay' ? OVERHEAD : HOME);
 const look = { ...HOME };      // 바라보려는 방향
 const lookNow = { ...HOME };   // 실제 방향 (부드럽게 따라감)
 
@@ -45,22 +50,25 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
+const portraits = drawPortraits(renderer);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 resize();
 
 const updateRoom = createRoom(scene);
 const setRiichiSticks = createRiichiSticks(scene);
+setRiichiSticks([]);
 export const bots = [1, 2, 3].map(createCharacter); // bots[rel - 1]
 bots.forEach((b) => scene.add(b.root));
 export const table = createTableView(scene, {
   onDiscard: (rel, point) => bots[rel - 1]?.reach(point, 0.75),
-  onLand: () => { if (checked('sound')) clack(); },
+  onLand: clack,
 });
 
 // ---------- 상태 ----------
 
 // swap: null 안 쓰는 중 / 'pick' 내줄 패를 고르는 중 / 패 번호 = 바꿀 상대를 고르는 중
 const NO_ASK = { ask: null, clock: null, riichiMode: false, selected: null, swap: null };
-export let state = { ...NO_ASK, view: null, tenpai: null, last: null, names: [], revealed: {}, peek: null, accused: [], clock: null };
+export let state = { ...NO_ASK, view: null, tenpai: null, last: null, names: [], revealed: {}, peek: null, accused: [], history: [] };
 const update = (patch, opts) => { state = { ...state, ...patch }; render(opts); };
 
 /** 지금 패를 눌러서 할 수 있는 행동들: 타패 (리치 모드면 리치 선언만), 바꿔치기 중이면 내줄 패 */
@@ -75,6 +83,11 @@ function render(opts) {
   const callable = ask && view.phase.kind === 'response' ? view.phase.tile : null;
   const same = selected === null ? undefined : selected >> 2;
   table.sync(layoutTable(view, { revealed, lift, callable, last, same }), opts);
+  const won = view.phase.kind === 'ended' && view.phase.result.type === 'win' ? view.phase.result.wins : [];
+  for (const b of bots) {
+    const isMe = (s) => s !== null && relOf(s, view.seat) === b.seat;
+    b.mood(won.some((w) => isMe(w.winner)) ? 'happy' : won.some((w) => isMe(w.from)) ? 'sad' : null);
+  }
   setRiichiSticks([0, 1, 2, 3].map((rel) => view.riichi[(view.seat + rel) % 4]));
   hud.showInfo(view, names, tenpai, state.peek);
   hud.showActions(ask, view, names, {
@@ -151,7 +164,11 @@ function onView({ view, tenpai, tells, skillOpen, swapped }) {
   const last = continues ? lastDiscard(state.view, view) : null;
   update({ view, tenpai, last, skillOpen, swapped, revealed: {}, ...NO_ASK }, { snap: !continues });
   if (!continues) document.getElementById('skip').checked = false; // 스킵은 그 국까지만
-  if (!continues) { sendSpeed(); sendLimit(); }
+  if (!continues) {
+    sendSpeed();
+    sendLimit();
+    localStorage.setItem('majak3d.where', `${'東南西北'[view.roundWind - 27]}${view.roundNumber}국 · ${view.scores[view.seat].toLocaleString()}점`); // 메인 화면의 이어서 하기에
+  }
   if (said) perform(said);
 }
 
@@ -160,7 +177,6 @@ const SOUNDS = { drum, gong, ron: () => { slam(); gong(); }, slam };
 function perform({ text, voice, sound }) {
   hud.shout(text);
   if (sound === 'ron' || sound === 'slam') shake = 1;
-  if (!checked('sound')) return;
   SOUNDS[sound]?.();
   if (voice) say(...voice);
 }
@@ -181,13 +197,26 @@ function onAccused(accused) {
   update({ accused });
   if (!added) return;
   const name = state.names[added.seat];
-  if (added.right) bots[relOf(added.seat, state.seat) - 1].move(null);
+  if (added.right) {
+    const bot = bots[relOf(added.seat, state.seat) - 1];
+    bot.move(null);
+    bot.mood('sad'); // 다음 장면까지 시무룩
+  }
   perform({ text: added.right ? `잡았다! 捕 ${name}의 속임수 +1000` : `헛짚었다! ${name}에게 벌점 1000`, sound: added.right ? 'slam' : 'drum' });
 }
 
 const checked = (id) => document.getElementById(id).checked;
 // 설정은 다음에 와도 그대로
-for (const id of ['autoWin', 'noCalls', 'sound', 'fast']) {
+for (const id of ['sound', 'music']) {
+  const slider = document.getElementById(id), saved = localStorage.getItem(`majak3d.volume.${id}`);
+  if (saved !== null) slider.value = saved;
+  setVolume(id, slider.value / 100);
+  slider.addEventListener('input', () => { setVolume(id, slider.value / 100); localStorage.setItem(`majak3d.volume.${id}`, slider.value); });
+}
+// 어디를 누르든 첫 입력에서 소리를 켠다
+for (const type of ['pointerup', 'keydown']) addEventListener(type, () => unlockAudio(), { capture: true });
+addEventListener('click', (e) => { if (e.target.closest?.('button, summary, .tag, .card')) click(); }, true);
+for (const id of ['autoWin', 'noCalls', 'fast']) {
   const box = document.getElementById(id), saved = localStorage.getItem(`majak3d.${id}`);
   if (saved) box.checked = saved === '1';
   box.addEventListener('change', () => localStorage.setItem(`majak3d.${id}`, box.checked ? '1' : '0'));
@@ -198,12 +227,13 @@ if (!timeLimit.value) timeLimit.value = 'normal';
 timeLimit.addEventListener('change', () => { localStorage.setItem('majak3d.timeLimit', timeLimit.value); sendLimit(); });
 
 /** 창을 보는 동안에는 시간이 가지 않는다 */
-const sendLimit = () => { if (state.view) send({ type: 'config', timeLimit: document.getElementById('dialog').open ? 'none' : timeLimit.value }); };
+const sendLimit = () => { if (mode === 'play' && state.view) send({ type: 'config', timeLimit: document.getElementById('dialog').open ? 'none' : timeLimit.value }); };
 document.getElementById('dialog').addEventListener('close', () => sendLimit());
 
 const BOT_DELAY = { normal: 1000, fast: 200 };
 let speed = 'normal'; // 서버가 알고 있는 빠르기
 function sendSpeed() {
+  if (mode !== 'play') return;
   const next = checked('fast') || checked('skip') ? 'fast' : 'normal';
   if (next === speed) return;
   speed = next;
@@ -214,6 +244,7 @@ document.getElementById('skip').addEventListener('change', () => { sendSpeed(); 
 
 function onAsk({ time, ...ask }) {
   update({ ...NO_ASK, ask, clock: time && { at: performance.now(), ...time } });
+  if (!checked('skip')) chime();
   autoAct(ask);
 }
 
@@ -237,6 +268,8 @@ function onRoundEnd(info) {
   const open = [...info.wins.map((w) => [w.winner, w.hand]), ...info.tenpaiHands.map((t) => [t.seat, t.hand])];
   update({ ...NO_ASK, tenpai: null, revealed: Object.fromEntries(open) });
   // 손패가 펼쳐지는 걸 잠깐 보여준 뒤 결과창
+  if (info.wins.some((w) => w.winner === state.seat)) setTimeout(cheer, 700);
+  else if (info.wins.some((w) => w.from === state.seat)) setTimeout(sigh, 700);
   resultTimer = setTimeout(() => hud.showRoundEnd(info, state.names, state.seat, state.view.doraIndicators, () => { clearTimeout(resultTimer); send({ type: 'next' }); }), 1600);
 }
 
@@ -247,36 +280,114 @@ function pause() {
   update(NO_ASK);
 }
 
-const newGame = (length, skill) => {
-  clearTimeout(resultTimer);
-  state = { ...state, ...NO_ASK, view: null, revealed: {} };
-  // 주소 뒤에 ?seed=abc 를 붙이면 같은 패산으로 다시 칠 수 있다
-  const seed = new URLSearchParams(location.search).get('seed');
-  send({ type: 'new', length, skill, playerId: playerId(), ...(seed ? { seed } : {}) });
-};
+// ---------- 메인 화면 / 대국 / 다시 보기 ----------
 
-/** 시작 창과 전적 창을 오간다. 한 판도 안 쳤으면 볼 전적이 없다 */
-const showStart = (closable) => { hud.showStart(newGame, closable, playerId() && (() => openStats(() => showStart(closable))), () => hud.showGuide(() => showStart(closable))); sendLimit(); };
-function openStats(back) {
-  hud.showStats(back);
-  sendLimit();
-  send({ type: 'stats', playerId: playerId() });
+/** 'lobby' 메인 화면, 'play' 대국 중, 'replay' 다시 보기. 무엇을 보일지는 style.css 가 data-mode 로 정한다 */
+let mode = 'lobby';
+function setMode(next) {
+  mode = next;
+  document.body.dataset.mode = next;
+}
+
+/** 결과창에 나올 얼굴 */
+const showFaces = (skill) => Object.assign(hud.faces, [animalOf(skill), 'cat', 'dog', 'chick'].map((a) => portraits[a]));
+
+/** 탁자를 치우고 상대를 가만히 앉혀 둔다 */
+function clearTable() {
+  pause();
+  hud.closeDialog();
+  state = { ...state, ...NO_ASK, view: null, tenpai: null, last: null, revealed: {}, peek: null, accused: [], history: [], skillOpen: false, swapped: false };
+  table.sync([], { snap: true });
+  setRiichiSticks([]);
+  bots.forEach((b) => { b.tell = false; b.gaze = 'away'; b.move(null); b.mood(null); });
+  Object.assign(look, homeLook());
+}
+
+function toLobby() {
+  if (mode === 'play') send({ type: 'leave' });
+  replay.close();
+  watching = null;
+  setMode('lobby');
+  clearTable();
+  refreshLobby();
+}
+
+function refreshLobby() {
+  lobby.show(sessionId() !== undefined);
+  if (playerId()) send({ type: 'stats', playerId: playerId() });
+  else lobby.setStats(null);
+}
+
+const lobby = createLobby({
+  portraits,
+  rename: (name) => send({ type: 'rename', playerId: playerId(), name }),
+  login: () => hud.showLogin((type, loginId, password) => send({ type, loginId, password, name: localStorage.getItem('majak3d.name') ?? '', playerId: playerId() })),
+  logout() {
+    becomePlayer(null);
+    lobby.clearName();
+    lobby.setAccount(null);
+    refreshLobby();
+  },
+  resume: () => { send({ type: 'hello', sessionId: sessionId() }); },
+  play(length, skill) {
+    // 주소 뒤에 ?seed=abc 를 붙이면 같은 패산으로 다시 칠 수 있다
+    const seed = new URLSearchParams(location.search).get('seed');
+    const start = () => send({ type: 'new', length, skill, playerId: playerId(), sessionId: sessionId(), ...(seed ? { seed } : {}) });
+    if (sessionId()) hud.confirmNew(start);
+    else start();
+  },
+});
+
+lobby.setAccount(null);
+function onAccount({ account, error }) {
+  if (error) { if (hud.loginOpen()) hud.loginFailed(error); else console.warn(error); return; }
+  if (mode !== 'lobby') return;
+  if (account) becomePlayer(account);
+  lobby.setAccount(account);
+  if (hud.loginOpen() && account) hud.closeDialog();
+  refreshLobby();
+}
+
+let watching = null; // 보려고 하는 대국 id
+const watch = (matchId, round = 0) => { watching = matchId; send({ type: 'replay', playerId: playerId(), matchId, round }); };
+const replay = createReplay({
+  load: watch,
+  show({ view, hands }, step) {
+    const prev = step ? state.view : null;
+    const said = prev && announce(prev, view);
+    update({ view, last: prev && lastDiscard(prev, view), revealed: { ...hands } }, { snap: !step });
+    if (said) perform(said);
+  },
+  finish: (info, next) => hud.showRoundEnd(info, state.names, state.seat, state.view.doraIndicators, next ?? toLobby, next ? '다음 국' : '메인으로'),
+});
+function onReplay(r) {
+  if (!watching) return; // 그 사이 나갔다
+  if (!r) { hud.shout('이 대국은 다시 볼 수 없습니다'); if (mode !== 'replay') watching = null; return; }
+  if (r.matchId !== watching) return;
+  setMode('replay');
+  clearTable();
+  showFaces(r.skill);
+  state = { ...state, seat: r.seat, names: r.names };
+  replay.open(r);
 }
 
 const send = connect({
-  onStatus: (ok) => { document.getElementById('net').hidden = ok; if (!ok) pause(); },
-  onNoSession: () => {
-    // 처음 온 사람에게는 안내부터
-    if (localStorage.getItem('majak3d.guided')) { showStart(false); return; }
-    localStorage.setItem('majak3d.guided', '1');
-    hud.showGuide(() => showStart(false));
+  onStatus: (ok) => { document.getElementById('net').hidden = ok; lobby.setOnline(ok); if (!ok && mode === 'play') pause(); },
+  onOpen() {
+    if (mode === 'lobby') refreshLobby();
+    if (mode === 'lobby' && playerId()) send({ type: 'me', playerId: playerId() });
+    else if (mode === 'play' && sessionId()) send({ type: 'hello', sessionId: sessionId() });
   },
   onMessage(msg) {
+    // 나온 뒤에 도착한 대국 소식은 버린다
+    if (mode !== 'play' && !['session', 'stats', 'replay', 'account', 'error'].includes(msg.type)) return;
     switch (msg.type) {
       case 'session':
+        setMode('play');
         clearTimeout(resultTimer);
         cancelInput();
         hud.closeDialog(); // 다시 접속했을 때 남아 있던 지난 국 결과창
+        showFaces(msg.skill);
         state = { ...state, ...NO_ASK, view: null, peek: null, accused: [], swapped: false, skill: msg.skill, seat: msg.seat, names: msg.names };
         speed = msg.botDelayMs === BOT_DELAY.fast ? 'fast' : 'normal';
         break;
@@ -287,9 +398,13 @@ const send = connect({
       case 'accused': onAccused(msg.accused); break;
       case 'ask': onAsk({ legal: msg.legal, hints: msg.hints, time: msg.time }); break;
       case 'roundEnd': onRoundEnd(msg.info); break;
-      case 'stats': hud.fillStats(msg.stats); break;
-      case 'matchEnd': hud.showMatchEnd(msg.ranking, () => showStart(false)); break;
+      case 'history': state = { ...state, history: msg.rounds }; break;
+      case 'stats': lobby.setStats(msg.stats); hud.fillStats(msg.stats); break;
+      case 'account': onAccount(msg); break;
+      case 'replay': onReplay(msg.replay); break;
+      case 'matchEnd': forgetSession(); hud.showMatchEnd(msg.ranking, toLobby); break;
       case 'error':
+        if (msg.message === 'no-session') { toLobby(); hud.shout('하던 판이 남아 있지 않습니다'); break; }
         if (msg.message === 'server-full') { hud.showServerFull(() => location.reload()); break; }
         if (msg.message === 'load-failed') { hud.showLoadFailed(() => location.reload()); break; }
         if (msg.message === 'taken-over') { pause(); hud.showTakenOver(() => location.reload()); break; }
@@ -297,9 +412,12 @@ const send = connect({
     }
   },
 });
-document.getElementById('newGame').addEventListener('click', () => { cancelInput(); showStart(true); });
+document.getElementById('leave').addEventListener('click', toLobby);
+document.getElementById('scores').addEventListener('click', () => { cancelInput(); hud.showScores(state.history, state.names, state.seat); sendLimit(); });
 document.getElementById('guide').addEventListener('click', () => { cancelInput(); hud.showGuide(); sendLimit(); });
-document.getElementById('stats').addEventListener('click', () => { cancelInput(); openStats(hud.closeDialog); });
+document.getElementById('stats').addEventListener('click', () => { hud.showStats(watch); send({ type: 'stats', playerId: playerId() }); });
+// 처음 온 사람에게는 안내부터
+if (!localStorage.getItem('majak3d.guided')) { localStorage.setItem('majak3d.guided', '1'); hud.showGuide(); }
 
 // ---------- 입력 ----------
 
@@ -366,7 +484,6 @@ addEventListener('keyup', (e) => { if (e.code === peekKey) cancelInput(); });
 addEventListener('blur', cancelInput);
 
 canvas.addEventListener('pointerdown', (e) => {
-  unlockAudio();
   if (press || peekKey || e.button !== 0) return;
   const tile = tileAt(e), bot = tile === null ? botAt(e) : undefined;
   const mine = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: look.yaw, pitch: look.pitch, mode: 'press', ask: state.ask, tile, bot };
@@ -406,9 +523,8 @@ for (const type of ['pointercancel', 'lostpointercapture']) {
 canvas.addEventListener('contextmenu', (e) => e.preventDefault()); // 터치로 꾹 누를 때 메뉴가 뜨지 않게
 
 addEventListener('keydown', (e) => {
-  unlockAudio();
-  if (e.target.closest?.('button, dialog, summary, select')) return; // 버튼에 포커스가 있으면 버튼이 처리
-  if (e.code === 'Space' && !lookBefore) { turnHead(HOME.yaw, HOME.pitch); e.preventDefault(); }
+  if (e.target.closest?.('button, dialog, summary, select, input')) return; // 버튼에 포커스가 있으면 버튼이 처리
+  if (e.code === 'Space' && !lookBefore) { turnHead(homeLook().yaw, homeLook().pitch); e.preventDefault(); }
   if (e.code === 'Enter') discardSelected();
   if (e.code === 'Escape') { const pass = state.ask?.legal.find((a) => a.type === 'pass'); if (pass) act(pass); }
   if (PEEK_KEYS[e.code] && !e.repeat && !peekKey && !press) { peekKey = e.code; startPeek(bots[PEEK_KEYS[e.code] - 1]); }
@@ -428,11 +544,12 @@ function placePlates() {
   for (const b of bots) {
     const plate = hud.plates[b.seat];
     platePoint.copy(b.headPosition());
-    platePoint.y -= 1.25;
+    platePoint.y -= 1.6;
     platePoint.project(camera);
     const w = plate.offsetWidth / 2 + 8;
     const x = THREE.MathUtils.clamp((platePoint.x + 1) / 2 * innerWidth, w, innerWidth - w);
-    plate.style.transform = `translate(${x}px, ${(1 - platePoint.y) / 2 * innerHeight}px) translate(-50%, -50%)`;
+    const y = Math.max(plate.offsetHeight / 2 + 6, (1 - platePoint.y) / 2 * innerHeight);
+    plate.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
     plate.style.visibility = platePoint.z < 1 && Math.abs(platePoint.x) < 1.25 ? '' : 'hidden';
   }
 }
@@ -456,8 +573,10 @@ renderer.setAnimationLoop((now) => {
   }
   camera.rotation.set(lookNow.pitch, lookNow.yaw, 0);
   shake = calmMotion.matches ? 0 : Math.max(0, shake - dt * 2.2);
-  camera.position.set(EYE.x + Math.sin(t * 71) * 0.06 * shake ** 2, EYE.y + Math.sin(t * 1.3) * 0.012 + Math.sin(t * 97) * 0.09 * shake ** 2, EYE.z);
-  if (hud.showClock(state.clock, now) && checked('sound')) tick();
+  if (mode === 'replay') camera.position.set(0, 8.4, 6.1);
+  else if (mode === 'lobby') camera.position.set(Math.sin(t * 0.16) * 1.6, 4.4, 9.6); // 문가에서 탁자를 바라본다
+  else camera.position.set(EYE.x + Math.sin(t * 71) * 0.06 * shake ** 2, EYE.y + Math.sin(t * 1.3) * 0.012 + Math.sin(t * 97) * 0.09 * shake ** 2, EYE.z);
+  if (hud.showClock(state.clock, now)) tick();
   renderer.render(scene, camera);
   placePlates();
 });
