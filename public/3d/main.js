@@ -8,7 +8,7 @@ import { createTableView } from './tableView.js';
 import { createRiichiSticks, createRoom } from './room.js';
 import { createCharacter, EYE } from './characters.js';
 import { connect, playerId } from './connection.js';
-import { clack, unlockAudio } from './sound.js';
+import { clack, drum, gong, say, slam, tick, unlockAudio } from './sound.js';
 import * as hud from './hud.js';
 
 // 패 그림을 그리기 전에 글꼴을 받아 둔다. 늦으면 있는 글꼴로 그린다
@@ -59,8 +59,8 @@ export const table = createTableView(scene, {
 // ---------- 상태 ----------
 
 // swap: null 안 쓰는 중 / 'pick' 내줄 패를 고르는 중 / 패 번호 = 바꿀 상대를 고르는 중
-const NO_ASK = { ask: null, riichiMode: false, selected: null, swap: null };
-export let state = { ...NO_ASK, view: null, tenpai: null, last: null, names: [], revealed: {}, peek: null, accused: [] };
+const NO_ASK = { ask: null, clock: null, riichiMode: false, selected: null, swap: null };
+export let state = { ...NO_ASK, view: null, tenpai: null, last: null, names: [], revealed: {}, peek: null, accused: [], clock: null };
 const update = (patch, opts) => { state = { ...state, ...patch }; render(opts); };
 
 /** 지금 패를 눌러서 할 수 있는 행동들: 타패 (리치 모드면 리치 선언만), 바꿔치기 중이면 내줄 패 */
@@ -112,6 +112,8 @@ function discardSelected() {
 
 const sameRound = (a, b) => a && ['roundWind', 'roundNumber', 'honba', 'dealer'].every((k) => a[k] === b[k]) && a.tilesLeft >= b.tilesLeft;
 const CALLS = { chi: '치! 吃', pon: '퐁! 碰', minkan: '깡! 槓', ankan: '깡! 槓', kakan: '깡! 槓' };
+/** 외침 하나: 띄울 글, 외친 자리, 소리 */
+const shoutOf = (seat, word, sound) => ({ text: cry(seat, word), voice: [word.split('!')[0], relOf(seat, state.seat)], sound });
 
 /** 내가 외칠 때는 이름 없이 ("나 치!"는 이상하다) */
 const cry = (seat, word) => (seat === state.seat ? word : `${state.names[seat]} ${word}`);
@@ -119,14 +121,15 @@ const cry = (seat, word) => (seat === state.seat ? word : `${state.names[seat]} 
 /** 이전 시점과 비교해서 방금 외칠 만한 일이 있었나 */
 function announce(prev, next) {
   for (let s = 0; s < 4; s++) {
-    if (next.riichi[s] && !prev.riichi[s]) return cry(s, '리치! 立直');
+    if (next.riichi[s] && !prev.riichi[s]) return shoutOf(s, '리치! 立直', 'drum');
     const m = next.melds[s].find((x, i) => x.type !== prev.melds[s][i]?.type);
-    if (m) return cry(s, CALLS[m.type]);
+    if (m) return shoutOf(s, CALLS[m.type], 'drum');
   }
   if (next.phase.kind !== 'ended' || prev.phase.kind === 'ended') return null;
   const r = next.phase.result;
-  if (r.type !== 'win') return '유국 流局';
-  return r.wins.map((w) => cry(w.winner, w.from === null ? '쯔모! 自摸' : '론! 榮')).join(' ');
+  if (r.type !== 'win') return { text: '유국 流局' };
+  const [first] = r.wins, one = shoutOf(first.winner, first.from === null ? '쯔모!' : '론!', first.from === null ? 'gong' : 'ron');
+  return { ...one, text: r.wins.map((w) => cry(w.winner, w.from === null ? '쯔모! 自摸' : '론! 榮')).join(' ') };
 }
 
 /** 방금 강에 놓인 패. 새로 버린 게 없으면 이전 값 유지 */
@@ -144,10 +147,22 @@ function onView({ view, tenpai, tells, skillOpen, swapped }) {
   bots.forEach((b) => { b.tell = tells.some((s) => relOf(s, view.seat) === b.seat); });
   const continues = sameRound(state.view, view);
   const got = continues && swapped && !state.swapped ? swappedIn(state.view, view) : null;
-  const text = !continues ? null : got !== null ? `바꿔치기! ${hud.kindName(got >> 2)}` : announce(state.view, view);
+  const said = !continues ? null : got !== null ? { text: `바꿔치기! ${hud.kindName(got >> 2)}` } : announce(state.view, view);
   const last = continues ? lastDiscard(state.view, view) : null;
   update({ view, tenpai, last, skillOpen, swapped, revealed: {}, ...NO_ASK }, { snap: !continues });
-  if (text) hud.shout(text);
+  if (!continues) document.getElementById('skip').checked = false; // 스킵은 그 국까지만
+  if (!continues) { sendSpeed(); sendLimit(); }
+  if (said) perform(said);
+}
+
+const SOUNDS = { drum, gong, ron: () => { slam(); gong(); }, slam };
+/** 외침을 글과 소리와 흔들림으로 */
+function perform({ text, voice, sound }) {
+  hud.shout(text);
+  if (sound === 'ron' || sound === 'slam') shake = 1;
+  if (!checked('sound')) return;
+  SOUNDS[sound]?.();
+  if (voice) say(...voice);
 }
 
 function onPeek(peek) {
@@ -167,31 +182,53 @@ function onAccused(accused) {
   if (!added) return;
   const name = state.names[added.seat];
   if (added.right) bots[relOf(added.seat, state.seat) - 1].move(null);
-  hud.shout(added.right ? `잡았다! 捕 ${name}의 속임수 +1000` : `헛짚었다! ${name}에게 벌점 1000`);
+  perform({ text: added.right ? `잡았다! 捕 ${name}의 속임수 +1000` : `헛짚었다! ${name}에게 벌점 1000`, sound: added.right ? 'slam' : 'drum' });
 }
 
 const checked = (id) => document.getElementById(id).checked;
 // 설정은 다음에 와도 그대로
-for (const id of ['autoWin', 'noCalls', 'sound']) {
+for (const id of ['autoWin', 'noCalls', 'sound', 'fast']) {
   const box = document.getElementById(id), saved = localStorage.getItem(`majak3d.${id}`);
   if (saved) box.checked = saved === '1';
   box.addEventListener('change', () => localStorage.setItem(`majak3d.${id}`, box.checked ? '1' : '0'));
 }
-// 처음 온 사람에게는 조작법을 펼쳐 둔다. 한 번 접으면 다시 펼치지 않는다
-const guide = document.getElementById('guide');
-guide.open = !localStorage.getItem('majak3d.guided');
-guide.addEventListener('toggle', () => { if (!guide.open) localStorage.setItem('majak3d.guided', '1'); });
+const timeLimit = document.getElementById('timeLimit');
+timeLimit.value = localStorage.getItem('majak3d.timeLimit') ?? 'normal';
+if (!timeLimit.value) timeLimit.value = 'normal';
+timeLimit.addEventListener('change', () => { localStorage.setItem('majak3d.timeLimit', timeLimit.value); sendLimit(); });
 
-function onAsk(ask) {
+/** 창을 보는 동안에는 시간이 가지 않는다 */
+const sendLimit = () => { if (state.view) send({ type: 'config', timeLimit: document.getElementById('dialog').open ? 'none' : timeLimit.value }); };
+document.getElementById('dialog').addEventListener('close', () => sendLimit());
+
+const BOT_DELAY = { normal: 1000, fast: 200 };
+let speed = 'normal'; // 서버가 알고 있는 빠르기
+function sendSpeed() {
+  const next = checked('fast') || checked('skip') ? 'fast' : 'normal';
+  if (next === speed) return;
+  speed = next;
+  send({ type: 'config', botDelayMs: BOT_DELAY[next] });
+}
+document.getElementById('fast').addEventListener('change', sendSpeed);
+document.getElementById('skip').addEventListener('change', () => { sendSpeed(); if (state.ask) autoAct(state.ask); });
+
+function onAsk({ time, ...ask }) {
+  update({ ...NO_ASK, ask, clock: time && { at: performance.now(), ...time } });
+  autoAct(ask);
+}
+
+/** 설정대로 대신 해 준다: 자동 화료, 울기 안 함, 스킵, 리치 후 쯔모기리 */
+function autoAct(ask) {
   const win = ask.legal.find((a) => a.type === 'tsumo' || a.type === 'ron');
   const pass = ask.legal.find((a) => a.type === 'pass');
-  if (!win && pass && checked('noCalls')) { send({ type: 'action', action: pass }); return; }
-  update({ ...NO_ASK, ask });
-  if (win && checked('autoWin')) setTimeout(() => { if (state.ask === ask) act(win); }, 500);
-  // 리치 후에 쯔모기리밖에 할 게 없으면 알아서 버린다
-  if (ask.legal.length === 1 && state.view.riichi[state.view.seat]) {
-    setTimeout(() => { if (state.ask === ask) act(ask.legal[0]); }, 700);
-  }
+  const later = (action, ms) => setTimeout(() => { if (state.ask === ask) act(action); }, ms);
+  if (win) { if (checked('autoWin')) later(win, 500); return; }
+  if (pass) { if (checked('noCalls') || checked('skip')) act(pass); return; }
+  if (ask.legal.length === 1 && state.view.riichi[state.view.seat]) { later(ask.legal[0], 700); return; }
+  if (!checked('skip')) return;
+  const discards = ask.legal.filter((a) => a.type === 'discard' && !a.riichi);
+  const drawn = discards.find((a) => a.tile === state.view.drawnTile) ?? discards.at(-1);
+  if (drawn) later(drawn, 250);
 }
 
 let resultTimer;
@@ -219,15 +256,21 @@ const newGame = (length, skill) => {
 };
 
 /** 시작 창과 전적 창을 오간다. 한 판도 안 쳤으면 볼 전적이 없다 */
-const showStart = (closable) => hud.showStart(newGame, closable, playerId() && (() => openStats(() => showStart(closable))));
+const showStart = (closable) => { hud.showStart(newGame, closable, playerId() && (() => openStats(() => showStart(closable))), () => hud.showGuide(() => showStart(closable))); sendLimit(); };
 function openStats(back) {
   hud.showStats(back);
+  sendLimit();
   send({ type: 'stats', playerId: playerId() });
 }
 
 const send = connect({
   onStatus: (ok) => { document.getElementById('net').hidden = ok; if (!ok) pause(); },
-  onNoSession: () => showStart(false),
+  onNoSession: () => {
+    // 처음 온 사람에게는 안내부터
+    if (localStorage.getItem('majak3d.guided')) { showStart(false); return; }
+    localStorage.setItem('majak3d.guided', '1');
+    hud.showGuide(() => showStart(false));
+  },
   onMessage(msg) {
     switch (msg.type) {
       case 'session':
@@ -235,13 +278,14 @@ const send = connect({
         cancelInput();
         hud.closeDialog(); // 다시 접속했을 때 남아 있던 지난 국 결과창
         state = { ...state, ...NO_ASK, view: null, peek: null, accused: [], swapped: false, skill: msg.skill, seat: msg.seat, names: msg.names };
+        speed = msg.botDelayMs === BOT_DELAY.fast ? 'fast' : 'normal';
         break;
       case 'view': onView(msg); break;
       case 'gaze': bots.forEach((b) => { b.gaze = msg.gaze.find((g) => relOf(g.seat, state.seat) === b.seat).gaze; }); break;
       case 'peek': onPeek(msg); break;
       case 'move': bots[relOf(msg.seat, state.seat) - 1].move(msg.move, msg.ms / 1000); break;
       case 'accused': onAccused(msg.accused); break;
-      case 'ask': onAsk({ legal: msg.legal, hints: msg.hints }); break;
+      case 'ask': onAsk({ legal: msg.legal, hints: msg.hints, time: msg.time }); break;
       case 'roundEnd': onRoundEnd(msg.info); break;
       case 'stats': hud.fillStats(msg.stats); break;
       case 'matchEnd': hud.showMatchEnd(msg.ranking, () => showStart(false)); break;
@@ -254,7 +298,7 @@ const send = connect({
   },
 });
 document.getElementById('newGame').addEventListener('click', () => { cancelInput(); showStart(true); });
-document.getElementById('yaku').addEventListener('click', () => { cancelInput(); hud.showYaku(); });
+document.getElementById('guide').addEventListener('click', () => { cancelInput(); hud.showGuide(); sendLimit(); });
 document.getElementById('stats').addEventListener('click', () => { cancelInput(); openStats(hud.closeDialog); });
 
 // ---------- 입력 ----------
@@ -363,9 +407,10 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault()); // 터치로 
 
 addEventListener('keydown', (e) => {
   unlockAudio();
-  if (e.target.closest?.('button, dialog, summary')) return; // 버튼에 포커스가 있으면 버튼이 처리
+  if (e.target.closest?.('button, dialog, summary, select')) return; // 버튼에 포커스가 있으면 버튼이 처리
   if (e.code === 'Space' && !lookBefore) { turnHead(HOME.yaw, HOME.pitch); e.preventDefault(); }
   if (e.code === 'Enter') discardSelected();
+  if (e.code === 'Escape') { const pass = state.ask?.legal.find((a) => a.type === 'pass'); if (pass) act(pass); }
   if (PEEK_KEYS[e.code] && !e.repeat && !peekKey && !press) { peekKey = e.code; startPeek(bots[PEEK_KEYS[e.code] - 1]); }
   if (e.code !== 'ArrowLeft' && e.code !== 'ArrowRight') return;
   const legal = new Set(tileActions().map((a) => a.tile));
@@ -392,6 +437,8 @@ function placePlates() {
   }
 }
 
+const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let shake = 0; // 탁자를 내리친 뒤 화면이 흔들리는 정도 (1 → 0)
 let last = performance.now();
 renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - last) / 1000), t = now / 1000;
@@ -408,7 +455,9 @@ renderer.setAnimationLoop((now) => {
     camera.updateProjectionMatrix();
   }
   camera.rotation.set(lookNow.pitch, lookNow.yaw, 0);
-  camera.position.set(EYE.x, EYE.y + Math.sin(t * 1.3) * 0.012, EYE.z);
+  shake = calmMotion.matches ? 0 : Math.max(0, shake - dt * 2.2);
+  camera.position.set(EYE.x + Math.sin(t * 71) * 0.06 * shake ** 2, EYE.y + Math.sin(t * 1.3) * 0.012 + Math.sin(t * 97) * 0.09 * shake ** 2, EYE.z);
+  if (hud.showClock(state.clock, now) && checked('sound')) tick();
   renderer.render(scene, camera);
   placePlates();
 });

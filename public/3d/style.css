@@ -74,10 +74,14 @@ input:checked + .lamp { background: #ffd873; box-shadow: 0 0 0 1px #ffe9b0, 0 0 
 .eye { width: 17px; height: 11px; border-radius: 50% / 60%; background: radial-gradient(circle, #14100c 0 2.4px, #ffcf6b 2.8px 5px, #fff0cf 5.4px); box-shadow: 0 0 7px rgb(255 190 70 / .6); }
 .eye.shut { height: 2px; background: #8d6a3c; box-shadow: none; }
 #menu details { position: relative; }
-#menu dl { position: absolute; right: 0; top: 66px; width: 290px; margin: 0; padding: 16px 18px; z-index: 2; font-size: 13px; }
-#menu dt { font-weight: 900; }
-#menu dd { margin: 0 0 7px; }
-.key { display: inline-block; width: 10px; height: 13px; border: 2px solid var(--c); border-radius: 2px; margin-right: 3px; vertical-align: -1px; background: #6b5a44; }
+#settings .paper { position: absolute; right: 0; top: 66px; width: 230px; padding: 14px 18px; z-index: 2; font-size: 14px; font-weight: 900; }
+#settings .paper label { display: flex; align-items: center; gap: 8px; min-height: 34px; cursor: pointer; flex-wrap: wrap; }
+#settings .paper input { width: 17px; height: 17px; accent-color: #7c1a14; }
+#settings select { font: inherit; font-weight: 600; padding: 4px 6px; color: var(--ink); background: #efe0bd; border: 1px solid #8d6a3c; border-radius: 3px; }
+/* 남은 시간: 기본 시간은 크게, 여유는 작게 */
+#clock { position: fixed; right: 20px; bottom: 22px; font-size: 32px; font-weight: 900; line-height: 1; color: var(--bone); text-shadow: 0 2px 8px #000; font-variant-numeric: tabular-nums; pointer-events: none; }
+#clock small { font-size: 17px; color: var(--brass); }
+#clock.hurry { color: #ff6a4d; text-shadow: 0 0 18px var(--red); }
 
 /* 낡은 쪽지 */
 .paper { color: var(--ink); background: radial-gradient(ellipse at 20% 10%, rgb(255 250 225 / .5), transparent 55%), radial-gradient(circle at 88% 85%, rgb(120 70 20 / .35), transparent 38%), #d8c39a; box-shadow: 0 8px 22px rgb(0 0 0 / .7), inset 0 0 26px rgb(110 65 20 / .35); clip-path: polygon(0 1%, 18% 0, 46% 1%, 78% 0, 100% 1%, 99.4% 34%, 100% 70%, 99% 99%, 62% 100%, 30% 99%, 1% 100%, 0 62%, .7% 30%); }
@@ -144,6 +148,11 @@ dialog .yaku-row { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px
 dialog .yaku-row .han { color: var(--brass); }
 dialog .yaku-row > div, dialog .yaku-row > .tiles { grid-column: 1 / -1; }
 dialog .yaku-row > div { color: var(--muted); font-size: 14px; }
+dialog .tabs { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 4px 0 12px; }
+dialog .tabs button { min-width: 0; padding: 8px 13px; font-size: 14px; box-shadow: none; }
+dialog .tabs button[aria-selected=true] { color: #2a1705; background: var(--brass); }
+dialog .guide-row { padding: 10px 0; border-top: 1px solid rgb(217 164 65 / .2); }
+dialog .guide-row div { color: var(--muted); font-size: 15px; line-height: 1.55; }
 dialog h3:not(:first-of-type) { margin-top: 22px; }
 dialog h3 { margin: 0; font-size: 16px; color: var(--brass); }
 dialog p { text-align: center; color: var(--muted); }
@@ -176,7 +185,7 @@ dialog .plus { color: #8fe39a; }
 dialog .minus, dialog p.minus { color: #ff9c80; }
 dialog .row-left { display: flex; gap: 10px; align-items: center; margin: 6px 0; color: var(--brass); font-size: 14px; }
 /* 내용이 길어도 다음으로 가는 버튼은 항상 보이게 */
-dialog .row { position: sticky; bottom: -30px; display: flex; gap: 12px; justify-content: center; margin: 8px -38px -30px; padding: 12px 38px 26px; background: linear-gradient(transparent, #170908 30%); }
+dialog .row { position: sticky; bottom: -30px; display: flex; gap: 12px; justify-content: center; margin: 8px -38px -30px; padding: 12px 38px 26px; background: linear-gradient(transparent, #170908 30%); box-shadow: 0 30px 0 #170908; }
 dialog tr.me td { background: rgb(217 164 65 / .13); }
 /* 놋쇠 버튼 */
 dialog button { min-width: 122px; padding: 12px 24px; font-weight: 900; color: #dcc7a4; background: var(--grain), var(--wood); border: 1px solid var(--brass-dark); border-radius: 4px; box-shadow: inset 0 1px 0 rgb(255 200 140 / .3), 0 4px 0 #160b05, 0 8px 14px rgb(0 0 0 / .5); transition: filter .12s; }
@@ -206,8 +215,6 @@ dialog button:active { transform: translateY(3px); box-shadow: 0 1px 0 #160b05; 
   #menu { top: 112px; left: 8px; justify-content: flex-start; }
   .tag { margin-top: 6px; }
   .tag::before { display: none; }
-  #menu details { position: static; }
-  #menu dl { top: 82px; left: 0; right: 0; width: auto; }
   /* 행동은 손패 위 탁자에, 도움말은 손패 아래 빈 곳에 */
   #actions { left: 8px; right: 8px; bottom: 41vh; max-width: none; gap: 8px; justify-content: center; }
   #helper { right: 8px; bottom: 62px; width: auto; max-height: 24vh; }

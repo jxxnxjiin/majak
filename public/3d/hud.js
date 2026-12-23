@@ -2,6 +2,7 @@
 import { faceCanvas } from './tiles.js';
 import { doraKind, isRed } from './layout.js';
 import { parseTiles, YAKU_GROUPS } from './yaku.js';
+import { GUIDE } from './guide.js';
 
 const $ = (sel) => document.querySelector(sel);
 const WIND = ['東', '南', '西', '北'];
@@ -165,6 +166,24 @@ export function showSkill({ skill, open, peek, swapped }) {
   $('#peekBar').classList.toggle('on', peek.target !== null);
 }
 
+/** 남은 시간. clock: { at, base, bank } (ms) 또는 null. 보여 준 초가 바뀌었고 급하면 참 */
+let clockText = '';
+export function showClock(clock, now) {
+  const box = $('#clock');
+  box.hidden = !clock;
+  if (!clock) { clockText = ''; return false; }
+  const over = now - clock.at - clock.base;
+  const base = Math.ceil(Math.max(0, -over) / 1000), bank = Math.ceil(Math.max(0, clock.bank - Math.max(0, over)) / 1000);
+  const text = `${base}+${bank}`;
+  if (text === clockText) return false;
+  const first = clockText === '';
+  clockText = text;
+  const hurry = base + bank <= 5;
+  box.classList.toggle('hurry', hurry);
+  box.replaceChildren(...(base ? [String(base), el('small', '', ` +${bank}`)] : [String(bank)]));
+  return hurry && !first;
+}
+
 let shoutTimer;
 export function shout(text) {
   const s = $('#shout');
@@ -195,14 +214,27 @@ const CHARACTERS = [
 let picked = localStorage.getItem('majak3d.skill') === 'swap' ? 'swap' : 'peek';
 
 /** 역 목록. 판수는 멘젠 / 울었을 때 */
-export function showYaku() {
+function yakuList() {
   const label = (y) => (typeof y.han === 'string' ? y.han : `${y.han}판`) + (y.open === 0 ? ' · 울면 안 됨' : y.open === y.han ? '' : ` · 울면 ${y.open}판`);
   const groups = YAKU_GROUPS.flatMap(([title, list]) => [el('h3', '', title), ...list.map((y) =>
     el('div', 'yaku-row', el('b', '', y.name), el('span', 'han', label(y)), el('div', '', y.text),
       ...(y.tiles ? [el('span', 'tiles', ...parseTiles(y.tiles).map((k) => kindImg(k)))] : [])))]);
-  open(true, el('h2', '', '역 목록'), el('p', '', '화료하려면 역이 하나는 있어야 합니다. 도라는 점수만 올리고 역이 아닙니다.'), ...groups,
-    el('div', 'row', button('primary', closeDialog, '닫기')));
-  dialog.scrollTop = 0;
+  return [el('p', '', '화료하려면 역이 하나는 있어야 합니다. 도라는 점수만 올리고 역이 아닙니다.'), ...groups];
+}
+
+/** 게임 안내: 이 게임의 기능과 역을 한곳에. back: 닫을 때 돌아갈 곳 */
+export function showGuide(back = closeDialog) {
+  const pages = [...GUIDE.map(([title, rows]) => [title, () => rows.map(([name, text]) => el('div', 'guide-row', el('b', '', name), el('div', '', text)))]), ['역 목록', yakuList]];
+  const body = el('div', 'guide-body'), tabs = el('div', 'tabs');
+  tabs.setAttribute('role', 'tablist');
+  const show = (i) => {
+    [...tabs.children].forEach((t, k) => t.setAttribute('aria-selected', String(k === i)));
+    body.replaceChildren(...pages[i][1]());
+    dialog.scrollTop = 0;
+  };
+  tabs.append(...pages.map(([title], i) => { const t = button('', () => show(i), title); t.setAttribute('role', 'tab'); return t; }));
+  open(back === closeDialog, el('h2', '', '게임 안내'), tabs, body, el('div', 'row', button('primary', back, '닫기')));
+  show(0);
 }
 
 const percent = (x) => (x === null ? '-' : `${(x * 100).toFixed(1)}%`);
@@ -233,7 +265,7 @@ export function fillStats(s) {
   );
 }
 
-export function showStart(start, closable, stats) {
+export function showStart(start, closable, stats, guide) {
   const pick = (length) => () => { closeDialog(); start(length, picked); };
   const cards = CHARACTERS.map((c) => {
     const input = el('input');
@@ -242,7 +274,7 @@ export function showStart(start, closable, stats) {
     return el('label', 'card', input, el('span', 'face', c.hanja), el('b', '', c.name), el('span', 'title', c.title), el('small', '', c.text));
   });
   const row = el('div', 'row', button('', pick('east'), '동풍전 (짧게)'), button('primary', pick('south'), '반장전'));
-  row.prepend(...(closable ? [button('', closeDialog, '취소')] : []), ...(stats ? [button('', stats, '전적')] : []));
+  row.prepend(...(closable ? [button('', closeDialog, '취소')] : []), ...(stats ? [button('', stats, '전적')] : []), button('', guide, '게임 안내'));
   open(closable, el('div', 'neon', '麻雀'), el('p', '', closable ? '진행 중인 대국은 사라집니다.' : '누구로 자리에 앉으시겠습니까?'),
     el('div', 'cards', ...cards), el('p', 'fine', '필살기는 12순까지, 초중반에만 쓸 수 있습니다.'), row);
 }

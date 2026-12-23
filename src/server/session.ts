@@ -23,7 +23,7 @@ import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
 import { RuleBot, STYLES, type BotStyle } from '../players/ruleBot.ts';
 import type { Player } from '../players/types.ts';
 import type { RoundOutcome, RoundSave, SavedOptions, SavedPeek, SavedRound } from './store.ts';
-import type { ClientMsg, DiscardHint, RoundEndInfo, ServerMsg, Skill } from './protocol.ts';
+import { TIME_LIMITS, type ClientMsg, type DiscardHint, type RoundEndInfo, type ServerMsg, type Skill, type TimeLimit } from './protocol.ts';
 
 export type Send = (msg: ServerMsg) => void;
 
@@ -51,7 +51,7 @@ const tileKo = (tile: number) => {
 class RemotePlayer implements Player {
   readonly name: string;
   private session: GameSession;
-  pending: { legal: Action[]; hints: DiscardHint[]; resolve: (a: Action) => void; reject: (e: Error) => void } | null = null;
+  pending: { legal: Action[]; hints: DiscardHint[]; fallback: Action; resolve: (a: Action) => void; reject: (e: Error) => void } | null = null;
 
   constructor(name: string, session: GameSession) {
     this.name = name;
@@ -62,7 +62,7 @@ class RemotePlayer implements Player {
     // 선택지가 패스뿐이면 묻지 않는다
     if (legal.length === 1 && legal[0].type === 'pass') return Promise.resolve(legal[0]);
     return new Promise((resolve, reject) => {
-      this.pending = { legal, hints: hintsFor(view, legal), resolve, reject };
+      this.pending = { legal, hints: hintsFor(view, legal), fallback: fallbackAction(view, legal), resolve, reject };
       this.session.sendAsk();
     });
   }
@@ -77,6 +77,12 @@ class RemotePlayer implements Player {
     p.resolve(chosen);
     return null;
   }
+}
+
+/** 시간이 다 됐을 때: 넘기거나 쯔모기리. 뽑은 패가 없으면(울거나 바꿔치기한 뒤) 맨 오른쪽 패 */
+function fallbackAction(view: PlayerView, legal: Action[]): Action {
+  const discards = legal.filter((a) => a.type === 'discard' && !a.riichi);
+  return legal.find((a) => a.type === 'pass') ?? discards.find((a) => a.type === 'discard' && a.tile === view.drawnTile) ?? discards.at(-1) ?? legal[0];
 }
 
 /** 봇이 너무 빨리 두면 화면에서 안 보이니까 타패 전에 잠깐 쉰다 (시간은 세션 설정을 매번 읽음) */
@@ -180,6 +186,12 @@ export class GameSession {
   /** 방금 바꿔치기를 끝낸 봇. 같은 차례에 또 움직이지 않게 */
   private swappedNow: Seat | null = null;
   private accused: readonly Accusation[] = [];
+  private timeLimit: TimeLimit = 'none';
+  /** 이번 국에 남은 여유 시간 */
+  private bank = 0;
+  private bankFor: TimeLimit = 'none';
+  /** 지금 재고 있는 시계 */
+  private clock: { at: number; timer: NodeJS.Timeout } | null = null;
   private lastRoundEnd: RoundEndInfo | null = null;
   private waitNext: (() => void) | null = null;
   private finalRanking: Extract<ServerMsg, { type: 'matchEnd' }>['ranking'] | null = null;
@@ -239,6 +251,7 @@ export class GameSession {
   attach(send: Send): void {
     if (this.send !== send) this.send?.({ type: 'error', message: 'taken-over' });
     this.peek = stopPeek(this.peek);
+    this.stopClock();
     this.send = send;
     send({ type: 'session', id: this.id, seat: this.seat, names: this.names, botDelayMs: this.opts.botDelayMs, skill: this.opts.skill, playerId: this.opts.playerId });
     for (const text of this.logTail) send({ type: 'log', text });
@@ -255,6 +268,7 @@ export class GameSession {
     if (this.send !== send) return;
     this.send = null;
     this.peek = stopPeek(this.peek);
+    this.stopClock(); // 끊겨 있는 동안에는 시간이 가지 않는다
   }
 
   heldBy(send: Send): boolean {
@@ -269,6 +283,7 @@ export class GameSession {
     if (this.closed) return;
     this.closed = true;
     clearInterval(this.peekTimer);
+    this.stopClock();
     this.send = null;
     this.human.pending?.reject(new SessionClosedError());
     this.human.pending = null;
@@ -288,6 +303,7 @@ export class GameSession {
     if (msg.type === 'action') {
       const err = this.human.answer(msg.action);
       if (err) this.emit({ type: 'error', message: err });
+      else this.stopClock();
     } else if (msg.type === 'next') {
       const w = this.waitNext;
       this.waitNext = null;
@@ -299,6 +315,11 @@ export class GameSession {
     } else if (msg.type === 'accuse') {
       this.accuse(msg.seat);
     } else if (msg.type === 'config') {
+      if (msg.timeLimit !== undefined) {
+        if (!Object.hasOwn(TIME_LIMITS, msg.timeLimit)) this.emit({ type: 'error', message: '모르는 제한 시간' });
+        else this.setTimeLimit(msg.timeLimit);
+        if (msg.botDelayMs === undefined) return;
+      }
       const ms = Number(msg.botDelayMs);
       if (!Number.isFinite(ms)) {
         this.emit({ type: 'error', message: `봇 생각 시간이 숫자가 아님: ${msg.botDelayMs}` });
@@ -312,7 +333,35 @@ export class GameSession {
 
   sendAsk(): void {
     const p = this.human.pending;
-    if (p) this.emit({ type: 'ask', legal: p.legal, hints: p.hints });
+    if (!p) return;
+    this.stopClock();
+    const limit = TIME_LIMITS[this.timeLimit];
+    this.emit({ type: 'ask', legal: p.legal, hints: p.hints, time: limit && { base: limit.base, bank: this.bank } });
+    if (!limit || !this.connected) return;
+    const timer = setTimeout(() => {
+      if (this.human.pending !== p) return;
+      this.stopClock();
+      this.human.answer(p.fallback);
+    }, limit.base + this.bank + GRACE_MS);
+    this.clock = { at: performance.now(), timer };
+  }
+
+  /** 시계를 멈추고, 기본 시간을 넘긴 만큼 여유에서 뺀다 */
+  private stopClock(): void {
+    if (!this.clock) return;
+    clearTimeout(this.clock.timer);
+    const over = performance.now() - this.clock.at - (TIME_LIMITS[this.timeLimit]?.base ?? Infinity);
+    this.bank = Math.round(Math.max(0, this.bank - Math.max(0, over)));
+    this.clock = null;
+  }
+
+  /** 'none' 으로 바꾸면 잠깐 멈춤이라 여유는 그대로 두고, 다른 제한으로 바꾸면 새로 채운다 */
+  private setTimeLimit(next: TimeLimit): void {
+    if (next === this.timeLimit) return;
+    this.stopClock();
+    this.timeLimit = next;
+    if (next !== 'none' && next !== this.bankFor) { this.bankFor = next; this.bank = TIME_LIMITS[next].bank; }
+    this.sendAsk();
   }
 
   /** 상태를 바꾸고, 화면에 보이는 부분이 달라졌을 때만 알린다 */
@@ -402,6 +451,7 @@ export class GameSession {
       this.accused = accused;
       this.peek = { ...startPeek(this.seat, this.peekRng), ...peek };
       this.sendAccused();
+      this.bank = TIME_LIMITS[this.bankFor]?.bank ?? 0;
       this.sendGaze();
       this.sendPeek();
       if (!resume) this.save(); // 첫 행동 전에 꺼져도 이 국부터 이어 하게

@@ -15,6 +15,17 @@ import type { MatchLength } from '../core/match.ts';
 /** 고른 캐릭터의 필살기. peek: 훔쳐보기(눈치꾼), swap: 바꿔치기(타짜) */
 export type Skill = 'peek' | 'swap';
 
+/**
+ * 내가 고르는 시간 (ms). base 는 매번 새로, bank 는 base 를 넘겼을 때 쓰는 여유로 국마다 새로 찬다.
+ * 다 쓰면 울기는 넘기고 타패는 쯔모기리한다.
+ */
+export const TIME_LIMITS = {
+  none: null,
+  normal: { base: 5000, bank: 20000 },
+  slow: { base: 10000, bank: 60000 },
+} as const;
+export type TimeLimit = keyof typeof TIME_LIMITS;
+
 // ---------- 클라이언트 → 서버 ----------
 
 export type ClientMsg =
@@ -33,8 +44,8 @@ export type ClientMsg =
   | { type: 'peekStop' }
   /** 현장 잡기: seat 가 지금 속임수를 쓰고 있다고 지목 (game/cheat.ts) */
   | { type: 'accuse'; seat: Seat }
-  /** 디버그 설정. botDelayMs = 봇 생각 시간 (0~5000ms) */
-  | { type: 'config'; botDelayMs: number };
+  /** 설정. botDelayMs = 봇 생각 시간 (0~5000ms), timeLimit = 내 제한 시간. 보낸 것만 바뀐다 */
+  | { type: 'config'; botDelayMs?: number; timeLimit?: TimeLimit };
 
 // ---------- 서버 → 클라이언트 ----------
 
@@ -122,8 +133,8 @@ export type ServerMsg =
   | { type: 'move'; seat: Seat; move: Move; ms: number }
   /** 이번 국의 지목 결과 (바뀔 때마다) */
   | { type: 'accused'; accused: Accusation[] }
-  /** 내가 결정할 차례. hints 는 타패 후보 분석 (디버그용 도움말) */
-  | { type: 'ask'; legal: Action[]; hints: DiscardHint[] }
+  /** 내가 결정할 차례. hints 는 타패 후보 분석 (디버그용 도움말), time 은 지금부터 남은 시간 (ms, 제한이 없으면 null) */
+  | { type: 'ask'; legal: Action[]; hints: DiscardHint[]; time: { base: number; bank: number } | null }
   /** 사람이 읽을 로그 한 줄 */
   | { type: 'log'; text: string }
   | { type: 'roundEnd'; info: RoundEndInfo }

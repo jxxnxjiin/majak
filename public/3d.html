@@ -28,24 +28,25 @@
   <section id="board" aria-label="국과 도라"></section>
   <div id="plates" aria-label="점수"></div>
   <div id="menu">
-    <label class="tag"><input type="checkbox" id="autoWin"><i class="lamp"></i>자동 화료</label>
-    <label class="tag"><input type="checkbox" id="noCalls"><i class="lamp"></i>울기 안 함</label>
-    <label class="tag"><input type="checkbox" id="sound" checked><i class="lamp"></i>소리</label>
+    <label class="tag"><input type="checkbox" id="skip"><i class="lamp"></i>이번 국 스킵</label>
     <div id="skill" aria-label="필살기"></div>
-    <details id="guide">
-      <summary class="tag">조작법</summary>
-      <dl class="paper">
-        <dt>패 클릭</dt><dd>버리기 (터치: 한 번 고르고, 한 번 더 누르면 버림)</dd>
-        <dt>드래그</dt><dd>둘러보기 (Space: 정면)</dd>
-        <dt>상대 클릭</dt><dd>바라보고 버릇 살피기</dd>
-        <dt>상대 성격</dt><dd>냥봇: 자주 울고 끝까지 밀어붙임<br>멍봇: 겁이 많아 금방 접음. 버리는 패가 안전해지면 눈치챈 것<br>삐봇: 큰 손만 노림. 울면 비싼 손</dd>
-        <dt>필살기 (12순까지)</dt><dd>눈치꾼: 상대를 꾹 누르기 / 1 2 3 키. 눈이 빨간 상대가 있으면 들킴<br>타짜: 내 차례에 바꿔치기 버튼</dd>
-        <dt>현장 잡기 捕</dt><dd>상대가 소매에 손을 넣으면 속임수! 그때 명패의 잡기를 누르면 +1000점. 모자만 만진 거면 벌점 1000점</dd>
-        <dt>← → Enter</dt><dd>키보드로 버리기</dd>
-        <dt>패 테두리</dt><dd><span class="key" style="--c:#e08a00"></span>도라 <span class="key" style="--c:#fff"></span>방금 버림 <span class="key" style="--c:#ff4a26"></span>울기·론 가능</dd>
-      </dl>
+    <details id="settings">
+      <summary class="tag">설정</summary>
+      <div class="paper">
+        <label><input type="checkbox" id="autoWin">자동 화료</label>
+        <label><input type="checkbox" id="noCalls">울기 안 함</label>
+        <label><input type="checkbox" id="fast">빨리 감기</label>
+        <label><input type="checkbox" id="sound" checked>소리</label>
+        <label>제한 시간
+          <select id="timeLimit">
+            <option value="normal">5초 + 여유 20초</option>
+            <option value="slow">10초 + 여유 60초</option>
+            <option value="none">없음</option>
+          </select>
+        </label>
+      </div>
     </details>
-    <button id="yaku" class="tag">역 목록</button>
+    <button id="guide" class="tag">게임 안내</button>
     <button id="stats" class="tag">전적</button>
     <button id="newGame" class="tag">새 대국</button>
   </div>
@@ -53,6 +54,7 @@
   <div id="net" role="status" hidden>연결이 끊겼습니다. 다시 연결하는 중…</div>
   <div id="shout" role="status"></div>
   <aside id="helper" class="paper" aria-label="손 도움말"></aside>
+  <div id="clock" role="timer" aria-label="남은 시간" hidden></div>
   <div id="actions"></div>
   <dialog id="dialog"></dialog>
   <script type="module" src="3d/main.js"></script>
