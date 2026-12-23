@@ -4,11 +4,11 @@
  * 열 때 국마다 "시작 직전 대국 상태"를 한 번 계산해 두고, 이동할 때는 그 국만
  * step 개 행동까지 다시 재생한다. 화면에 보내는 건 고른 좌석의 시점(viewFor)뿐.
  */
-import { applyRoundResult, nextRoundConfig, startMatch, type MatchState } from '../core/match.ts';
+import { nextRoundConfig, startMatch, type MatchState } from '../core/match.ts';
 import { applyAction, startRound, viewFor, type GameEvent, type RoundState } from '../core/round.ts';
 import type { Seat } from '../core/hand.ts';
 import { replayRound } from '../game/playRound.ts';
-import { KifuError, matchConfigOf, type Kifu } from '../game/kifu.ts';
+import { KifuError, matchConfigOf, settleRound, type Kifu } from '../game/kifu.ts';
 import { describeEvent } from './session.ts';
 import type { ReplayFrame, ReplayRoundInfo } from './protocol.ts';
 
@@ -25,11 +25,11 @@ export class Replay {
     this.kifu = kifu;
     this.names = kifu.players.map((p) => p.name);
     let match = startMatch(matchConfigOf(kifu));
-    this.rounds = kifu.rounds.map((log, i) => {
+    this.rounds = kifu.rounds.map(({ log, penalties }, i) => {
       this.before.push(match);
       const end = replayRound(nextRoundConfig(match), log);
       const title = `${WIND[Math.floor(match.roundIndex / 4)]}${(match.roundIndex % 4) + 1}국 ${match.honba}본장`;
-      if (end.phase.kind === 'ended') match = applyRoundResult(match, end);
+      if (end.phase.kind === 'ended') match = settleRound(match, end, penalties);
       else if (i < kifu.rounds.length - 1) throw new KifuError(`${i + 1}번째 국이 끝나지 않았는데 다음 국이 있음`);
       return { title, steps: log.length, ended: end.phase.kind === 'ended' };
     });
@@ -41,7 +41,7 @@ export class Replay {
     const r = clampInt(round, 0, this.rounds.length - 1);
     const st = clampInt(step, 0, this.rounds[r].steps);
     const cfg = nextRoundConfig(this.before[r]);
-    const actions = this.kifu.rounds[r];
+    const actions = this.kifu.rounds[r].log;
 
     // 처음부터 한 수씩 두면서 로그 문장을 모은다. caption = 마지막 수의 문장 (step 0 이면 배패)
     const lines = (events: GameEvent[]) => events.map((e) => describeEvent(e, this.names)).filter((x): x is string => x !== null);

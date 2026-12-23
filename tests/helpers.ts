@@ -78,5 +78,5 @@ export function loadKifu(path: string): Kifu {
 
 /** round 번째 국(0부터)의 처음 step 개 행동까지 재생. step 생략 = 그 국 끝까지 */
 export function kifuAt(kifu: Kifu, round: number, step?: number): KifuReplay {
-  return replayKifu(truncateKifu(kifu, round, step ?? kifu.rounds[round]?.length ?? 0));
+  return replayKifu(truncateKifu(kifu, round, step ?? kifu.rounds[round]?.log.length ?? 0));
 }

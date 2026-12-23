@@ -11,7 +11,7 @@
  * 저장된 패보를 opts.kifu 로 넘겨 같은 자리부터 이어서 친다.
  */
 import { randomUUID } from 'node:crypto';
-import { applyRoundResult, nextRoundConfig, ranking, startMatch, type MatchLength, type MatchState } from '../core/match.ts';
+import { nextRoundConfig, ranking, startMatch, type MatchLength, type MatchState } from '../core/match.ts';
 import { DEFAULT_RULES, type RuleConfig } from '../core/rules.ts';
 import { actingSeats, eventFor, sameAction, viewFor, visibleCounts, type Action, type GameEvent, type PlayerView, type RoundState } from '../core/round.ts';
 import { uraDoraIndicators } from '../core/wall.ts';
@@ -20,7 +20,7 @@ import { countsFromTiles } from '../core/tiles.ts';
 import { YAKU_NAMES } from '../core/scoring/score.ts';
 import type { Seat } from '../core/hand.ts';
 import { playRound, type LoggedAction } from '../game/playRound.ts';
-import { matchConfigOf, newKifu, replayKifu, type Kifu } from '../game/kifu.ts';
+import { matchConfigOf, newKifu, newKifuRound, replayKifu, settleRound, type Kifu } from '../game/kifu.ts';
 import { formatMeld, LIMIT_NAMES, t } from '../game/textLog.ts';
 import { RuleBot, type BotLevel } from '../players/ruleBot.ts';
 import type { Player } from '../players/types.ts';
@@ -394,7 +394,7 @@ export class GameSession {
       botDelayMs: this.opts.botDelayMs,
       ended: this.finalRanking !== null,
       updatedAt: this.updatedAt,
-      kifu: { ...this.kifu, players: this.kifu.players.map((p) => ({ ...p })), rounds: this.kifu.rounds.map((r) => [...r]) },
+      kifu: { ...this.kifu, players: this.kifu.players.map((p) => ({ ...p })), rounds: this.kifu.rounds.map((r) => ({ ...r, log: [...r.log], penalties: [...r.penalties] })) },
     };
   }
 
@@ -467,7 +467,7 @@ export class GameSession {
         for (const h of this.humans.values()) h.lastView = viewFor(restored.round, h.seat);
         await this.roundEnded(restored.matchBefore, match, restored.round);
       } else {
-        resume = this.kifu.rounds.at(-1)!;
+        resume = this.kifu.rounds.at(-1)!.log;
       }
     }
 
@@ -475,10 +475,10 @@ export class GameSession {
     while (!match.ended) {
       if (++guard > 200) throw new Error('국이 너무 많음');
       if (!resume) {
-        this.kifu.rounds.push([]);
+        this.kifu.rounds.push(newKifuRound());
         this.save();
       }
-      const log = this.kifu.rounds.at(-1)!;
+      const { log, penalties } = this.kifu.rounds.at(-1)!;
       const rec = await playRound(nextRoundConfig(match), this.players, {
         resume: resume ? [...resume] : undefined,
         onAction: (entry) => {
@@ -497,7 +497,7 @@ export class GameSession {
       });
       resume = undefined;
       const before = match;
-      match = applyRoundResult(match, rec.final);
+      match = settleRound(match, rec.final, penalties);
       await this.roundEnded(before, match, rec.final);
     }
     this.finalRanking = ranking(match.scores).map((seat) => ({ seat, name: this.names[seat], score: match.scores[seat] }));
