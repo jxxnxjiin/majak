@@ -101,4 +101,4 @@ scripts/oracle/ 점수 계산 교차검증 (랜덤 화료 생성기 + Python 비
 - [ ] **M10** 게임 편의 (제한시간, 자동 옵션, 디버그 모드)
 - [ ] 장기: 3D 클라이언트, 멀티플레이, 전적, 배포, ClaudeBot
 
-자세한 계획은 [docs/ROADMAP.md](docs/ROADMAP.md).
+자세한 계획은 [docs/ROADMAP.md](docs/ROADMAP.md). 저장 형식 초안은 [docs/DB.md](docs/DB.md).
