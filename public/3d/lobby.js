@@ -17,8 +17,8 @@ const stored = (key) => localStorage.getItem(`majak3d.${key}`);
 /** 고른 필살기의 동물 */
 export const animalOf = (skill) => CHARACTERS.find((c) => c.skill === skill).animal;
 
-/** play(길이, 필살기, 난이도), resume(), rename(이름), login() 창 열기, logout(). portraits: 동물별 그림 */
-export function createLobby({ play, resume, rename, login, logout, portraits }) {
+/** play(길이, 필살기, 난이도), learn() 첫판 연습, resume(), rename(이름), login() 창 열기, logout(). portraits: 동물별 그림 */
+export function createLobby({ play, learn, resume, rename, login, logout, portraits }) {
   const root = document.getElementById('lobby');
   let picked = stored('skill') === 'swap' ? 'swap' : 'peek';
 
@@ -57,9 +57,10 @@ export function createLobby({ play, resume, rename, login, logout, portraits }) 
   const go = button('go primary', resume, '이어서 하기', where);
   const south = button('go', () => play('south', picked, level), '반장전', el('small', '', '동·남 8국 · 제대로 한 판'));
   const east = button('go', () => play('east', picked, level), '동풍전', el('small', '', '동 4국 · 짧게'));
+  const lesson = button('go', learn, '첫판 연습', el('small', '', '마작이 처음이라면 · 5분'));
   root.append(
     el('header', '', el('div', 'neon', '麻雀'), el('h1', '', '뒷골목 마작')),
-    el('nav', '', go, levels, south, east),
+    el('nav', '', go, levels, south, east, lesson),
     el('section', 'me', face, name, record, who),
     el('section', 'cards', ...cards, el('p', 'fine', '필살기는 12순까지, 초중반에만 쓸 수 있습니다. 이어서 하는 판은 처음 고른 캐릭터와 난이도 그대로입니다.')),
   );
@@ -79,7 +80,7 @@ export function createLobby({ play, resume, rename, login, logout, portraits }) 
       who.replaceChildren(el('span', '', account ? `아이디 ${account.loginId}` : '손님'), loginButton);
     },
     clearName() { name.value = ''; store('name', ''); },
-    setOnline(ok) { for (const b of [go, south, east]) b.disabled = !ok; },
+    setOnline(ok) { for (const b of [go, south, east, lesson]) b.disabled = !ok; },
     /** 전적 요약. null 이면 아직 없거나 못 읽음 */
     setStats(s) {
       record.textContent = s?.matches ? `${s.matches}판 · 평균 ${s.avgRank.toFixed(2)}위 · 1위 ${s.ranks[0]}번` : '아직 끝까지 친 대국이 없습니다';

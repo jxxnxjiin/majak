@@ -262,6 +262,20 @@ export function fillStats(s) {
   );
 }
 
+/** 처음 온 사람에게 */
+export function showWelcome(learn) {
+  open(true, el('h2', '', '어서 오세요'), el('p', '', '마작이 처음이라면 짧은 연습 세 판으로 시작해 보세요. 5분이면 됩니다. 나중에 메인 화면에서도 할 수 있습니다.'),
+    el('div', 'row', button('primary', () => { closeDialog(); learn(); }, '연습하기'), button('', closeDialog, '마작을 할 줄 알아요')));
+}
+
+/** 연습을 다 마쳤을 때 */
+export function showLearned() {
+  open(true, el('h2', '', '연습을 마쳤습니다'),
+    el('p', '', '마지막 판에서 4삭을 버렸다면 내가 7,700점을 잃을 뻔했습니다. 대신 냥봇이 7삭을 버려 쏘였습니다.'),
+    el('p', '', '이제 난이도를 쉬움으로 두고 동풍전부터 해 보세요. 역의 종류는 게임 안내의 역 목록에 있습니다.'),
+    el('div', 'row', button('primary', closeDialog, '좋아요')));
+}
+
 /** 하던 판을 버리고 새로 시작할지 */
 export function confirmNew(go) {
   open(true, el('h2', '', '새로 시작할까요?'), el('p', '', '하던 판은 사라지고 전적에도 남지 않습니다.'),

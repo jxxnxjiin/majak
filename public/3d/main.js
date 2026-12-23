@@ -10,6 +10,7 @@ import { createCharacter, EYE } from './characters.js';
 import { becomePlayer, connect, forgetSession, playerId, sessionId } from './connection.js';
 import { animalOf, createLobby } from './lobby.js';
 import { createReplay } from './replay.js';
+import { createTutorial } from './tutorial.js';
 import { cheer, chime, clack, click, drum, gong, say, setVolume, sigh, slam, tick, unlockAudio } from './sound.js';
 import { drawPortraits } from './animals.js';
 import * as hud from './hud.js';
@@ -67,8 +68,11 @@ export const table = createTableView(scene, {
 // ---------- 상태 ----------
 
 // swap: null 안 쓰는 중 / 'pick' 내줄 패를 고르는 중 / 패 번호 = 바꿀 상대를 고르는 중
+/** 대국 중의 입력이 가는 곳. 연습에서는 서버 대신 연습판이 받는다 */
+const play = (msg) => { if (mode === 'tutorial') tutorial.handle(msg); else send(msg); };
+
 const NO_ASK = { ask: null, clock: null, riichiMode: false, selected: null, swap: null };
-export let state = { ...NO_ASK, view: null, tenpai: null, last: null, names: [], revealed: {}, peek: null, accused: [], history: [] };
+export let state = { ...NO_ASK, view: null, tenpai: null, last: null, names: [], revealed: {}, peek: null, accused: [], history: [], coached: null };
 const update = (patch, opts) => { state = { ...state, ...patch }; render(opts); };
 
 /** 지금 패를 눌러서 할 수 있는 행동들: 타패 (리치 모드면 리치 선언만), 바꿔치기 중이면 내줄 패 */
@@ -78,7 +82,7 @@ const tileActions = () => (state.ask?.legal ?? []).filter((a) =>
 function render(opts) {
   const { view, ask, riichiMode, selected, names, revealed, tenpai, last } = state;
   if (!view) return;
-  const riichiTiles = new Set(riichiMode || state.swap === 'pick' ? tileActions().map((a) => a.tile) : []);
+  const riichiTiles = new Set(riichiMode || state.swap === 'pick' ? tileActions().map((a) => a.tile) : state.coached ? [state.coached] : []);
   const lift = (id) => (id !== null && (id === selected || id === state.swap) ? 0.18 : riichiTiles.has(id) ? 0.09 : 0);
   const callable = ask && view.phase.kind === 'response' ? view.phase.tile : null;
   const same = selected === null ? undefined : selected >> 2;
@@ -103,14 +107,14 @@ function render(opts) {
   }
 }
 hud.catchButtons.forEach((btn, rel) => btn.addEventListener('click', () => {
-  send({ type: 'accuse', seat: (state.view.seat + rel) % 4 });
+  play({ type: 'accuse', seat: (state.view.seat + rel) % 4 });
   canvas.focus({ preventScroll: true });
 }));
 
 function act(action) {
   if (!state.ask) return;
   update(NO_ASK);
-  send({ type: 'action', action });
+  play({ type: 'action', action });
   canvas.focus({ preventScroll: true });
 }
 
@@ -263,14 +267,14 @@ function autoAct(ask) {
 }
 
 let resultTimer;
-function onRoundEnd(info) {
+function onRoundEnd(info, nextLabel) {
   cancelInput();
   const open = [...info.wins.map((w) => [w.winner, w.hand]), ...info.tenpaiHands.map((t) => [t.seat, t.hand])];
   update({ ...NO_ASK, tenpai: null, revealed: Object.fromEntries(open) });
   // 손패가 펼쳐지는 걸 잠깐 보여준 뒤 결과창
   if (info.wins.some((w) => w.winner === state.seat)) setTimeout(cheer, 700);
   else if (info.wins.some((w) => w.from === state.seat)) setTimeout(sigh, 700);
-  resultTimer = setTimeout(() => hud.showRoundEnd(info, state.names, state.seat, state.view.doraIndicators, () => { clearTimeout(resultTimer); send({ type: 'next' }); }), 1600);
+  resultTimer = setTimeout(() => hud.showRoundEnd(info, state.names, state.seat, state.view.doraIndicators, () => { clearTimeout(resultTimer); play({ type: 'next' }); }, nextLabel), 1600);
 }
 
 /** 연결이 끊기거나 판을 넘겼다. 옛 선택이 새 연결로 나가지 않게 비운다. 다시 붙으면 서버가 상태를 새로 보낸다 */
@@ -282,7 +286,7 @@ function pause() {
 
 // ---------- 메인 화면 / 대국 / 다시 보기 ----------
 
-/** 'lobby' 메인 화면, 'play' 대국 중, 'replay' 다시 보기. 무엇을 보일지는 style.css 가 data-mode 로 정한다 */
+/** 'lobby' 메인 화면, 'play' 대국 중, 'replay' 다시 보기, 'tutorial' 첫판 연습. 무엇을 보일지는 style.css 가 data-mode 로 정한다 */
 let mode = 'lobby';
 function setMode(next) {
   mode = next;
@@ -296,7 +300,7 @@ const showFaces = (skill) => Object.assign(hud.faces, [animalOf(skill), 'cat', '
 function clearTable() {
   pause();
   hud.closeDialog();
-  state = { ...state, ...NO_ASK, view: null, tenpai: null, last: null, revealed: {}, peek: null, accused: [], history: [], skillOpen: false, swapped: false };
+  state = { ...state, ...NO_ASK, view: null, tenpai: null, last: null, revealed: {}, peek: null, accused: [], history: [], skillOpen: false, swapped: false, coached: null };
   table.sync([], { snap: true });
   setRiichiSticks([]);
   bots.forEach((b) => { b.tell = false; b.gaze = 'away'; b.move(null); b.mood(null); });
@@ -306,6 +310,8 @@ function clearTable() {
 function toLobby() {
   if (mode === 'play') send({ type: 'leave' });
   replay.close();
+  tutorial.close();
+  clearInterval(cheating);
   watching = null;
   setMode('lobby');
   clearTable();
@@ -328,6 +334,7 @@ const lobby = createLobby({
     lobby.setAccount(null);
     refreshLobby();
   },
+  learn: () => send({ type: 'tutorial' }),
   resume: () => { send({ type: 'hello', sessionId: sessionId() }); },
   play(length, skill, level) {
     // 주소 뒤에 ?seed=abc 를 붙이면 같은 패산으로 다시 칠 수 있다
@@ -371,6 +378,39 @@ function onReplay(r) {
   replay.open(r);
 }
 
+let cheating; // 연습에서 속임수 동작을 되풀이하는 타이머
+const tutorial = createTutorial({
+  show(f, first) {
+    const prev = first ? null : state.view, said = prev && prev !== f.view && announce(prev, f.view);
+    const { want } = f, aside = want?.type === 'accuse' || want?.type === 'peek';
+    if (first) { clearTimeout(resultTimer); state = { ...state, peek: null, accused: [] }; }
+    bots.forEach((b) => { b.tell = f.tells.some((s) => relOf(s, f.view.seat) === b.seat); b.move(null); });
+    update({
+      ...NO_ASK, view: f.view, tenpai: f.tenpai, revealed: {}, skillOpen: aside, last: prev && lastDiscard(prev, f.view),
+      ask: f.legal.length ? { legal: f.legal, hints: f.hints } : null, coached: want?.type === 'discard' && !want.riichi ? want.tile : null,
+    }, { snap: first });
+    clearInterval(cheating);
+    if (want?.type === 'accuse') { // 잡을 때까지 실제와 같은 빠르기로 되풀이한다
+      const again = () => bots[relOf(want.seat, state.seat) - 1].move('cheat', 3);
+      again();
+      cheating = setInterval(again, 3200);
+    }
+    if (said) perform(said);
+  },
+  peek: onPeek,
+  caught(seat) { clearInterval(cheating); onAccused([{ seat, right: true }]); },
+  end: onRoundEnd,
+  finish: () => { toLobby(); hud.showLearned(); },
+});
+function onTutorial(lessons) {
+  if (mode !== 'lobby') return;
+  setMode('tutorial');
+  clearTable();
+  showFaces('peek');
+  state = { ...state, seat: 0, skill: 'peek', names: lessons[0].names };
+  tutorial.open(lessons);
+}
+
 const send = connect({
   onStatus: (ok) => { document.getElementById('net').hidden = ok; lobby.setOnline(ok); if (!ok && mode === 'play') pause(); },
   onOpen() {
@@ -380,7 +420,7 @@ const send = connect({
   },
   onMessage(msg) {
     // 나온 뒤에 도착한 대국 소식은 버린다
-    if (mode !== 'play' && !['session', 'stats', 'replay', 'account', 'error'].includes(msg.type)) return;
+    if (mode !== 'play' && !['session', 'stats', 'replay', 'tutorial', 'account', 'error'].includes(msg.type)) return;
     switch (msg.type) {
       case 'session':
         setMode('play');
@@ -401,6 +441,7 @@ const send = connect({
       case 'history': state = { ...state, history: msg.rounds }; break;
       case 'stats': lobby.setStats(msg.stats); hud.fillStats(msg.stats); break;
       case 'account': onAccount(msg); break;
+      case 'tutorial': onTutorial(msg.lessons); break;
       case 'replay': onReplay(msg.replay); break;
       case 'matchEnd': forgetSession(); hud.showMatchEnd(msg.ranking, toLobby); break;
       case 'error':
@@ -416,8 +457,8 @@ document.getElementById('leave').addEventListener('click', toLobby);
 document.getElementById('scores').addEventListener('click', () => { cancelInput(); hud.showScores(state.history, state.names, state.seat); sendLimit(); });
 document.getElementById('guide').addEventListener('click', () => { cancelInput(); hud.showGuide(); sendLimit(); });
 document.getElementById('stats').addEventListener('click', () => { hud.showStats(watch); send({ type: 'stats', playerId: playerId() }); });
-// 처음 온 사람에게는 안내부터
-if (!localStorage.getItem('majak3d.guided')) { localStorage.setItem('majak3d.guided', '1'); hud.showGuide(); }
+// 처음 온 사람에게는 연습부터 권한다
+if (!localStorage.getItem('majak3d.guided')) { localStorage.setItem('majak3d.guided', '1'); hud.showWelcome(() => send({ type: 'tutorial' })); }
 
 // ---------- 입력 ----------
 
@@ -464,11 +505,11 @@ function startPeek(bot) {
   lookBefore = { ...look };
   const d = bot.root.localToWorld(new THREE.Vector3(0, 0.7, 3.7)).sub(camera.position);
   turnHead(Math.atan2(-d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)));
-  send({ type: 'peek', seat: (state.view.seat + bot.seat) % 4 });
+  play({ type: 'peek', seat: (state.view.seat + bot.seat) % 4 });
 }
 function endPeek() {
   if (!lookBefore) return;
-  send({ type: 'peekStop' });
+  play({ type: 'peekStop' });
   turnHead(lookBefore.yaw, lookBefore.pitch);
   lookBefore = null;
 }

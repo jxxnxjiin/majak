@@ -121,7 +121,7 @@ export function hintsFor(view: PlayerView, legal: Action[]): DiscardHint[] {
 }
 
 /** 지금 내 대기. 쯔모한 패가 있으면 빼고 본다 */
-function currentTenpai(view: PlayerView) {
+export function currentTenpai(view: PlayerView) {
   if (view.hand.concealed.length % 3 === 2 && view.drawnTile === null) return null; // 치/퐁 직후
   return analyzeTenpai(view, view.drawnTile === null ? view.hand : removeTile(view.hand, view.drawnTile), RULES);
 }
@@ -153,7 +153,7 @@ const roundConfig = (match: MatchState, skill: Skill, seat: Seat) =>
   ({ ...nextRoundConfig(match), swapSeats: ([0, 1, 2, 3] as Seat[]).filter((s) => s !== seat || skill === 'swap') });
 
 /** 끝난 국을 벌점까지 정산한다 */
-function settle(match: MatchState, ended: RoundState, peek: Pick<SavedPeek, 'caughtBy' | 'accused'>, seat: Seat): MatchState {
+export function settle(match: MatchState, ended: RoundState, peek: Pick<SavedPeek, 'caughtBy' | 'accused'>, seat: Seat): MatchState {
   const accuse = accuseDeltas(peek.accused ?? [], seat);
   const penalty = penaltyDeltas(peek, seat).map((x, i) => x + accuse[i]);
   return applyRoundResult({ ...match, scores: match.scores.map((x, i) => x + penalty[i]) }, ended);
@@ -570,7 +570,7 @@ function outcomeOf(info: RoundEndInfo, s: RoundState, seat: Seat): RoundOutcome 
   };
 }
 
-function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, names: string[], peek: Pick<SavedPeek, 'caughtBy' | 'accused'>, me: Seat): RoundEndInfo {
+export function roundEndInfo(before: MatchState, after: MatchState, s: RoundState, names: string[], peek: Pick<SavedPeek, 'caughtBy' | 'accused'>, me: Seat): RoundEndInfo {
   if (s.phase.kind !== 'ended') throw new Error('끝나지 않은 국');
   const { result } = s.phase;
   const title = `${WIND[Math.floor(before.roundIndex / 4)]}${(before.roundIndex % 4) + 1}국 ${before.honba}본장`;

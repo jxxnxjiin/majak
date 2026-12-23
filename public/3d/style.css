@@ -223,7 +223,22 @@ dialog button:active { transform: translateY(3px); box-shadow: 0 1px 0 #160b05; 
 [data-mode=play] :is(#stats, #lobby, #replayBar),
 [data-mode=replay] :is(#stats, #scores, #guide, #lobby, #skill, #helper, #actions, #clock, .catch),
 [data-mode=replay] .tag:has(#skip),
-[data-mode=lobby] #replayBar { display: none; }
+[data-mode=lobby] #replayBar,
+[data-mode=tutorial] :is(#stats, #scores, #settings, #lobby, #replayBar, #clock, #skill),
+[data-mode=tutorial] .tag:has(#skip),
+[data-mode=tutorial]:not([data-want=accuse]) .catch { display: none; }
+
+/* 첫판 연습의 설명 쪽지 */
+#coach { position: fixed; left: 50%; top: 6px; transform: translateX(-50%); width: min(760px, 100vw - 420px); padding: 10px 22px 12px; z-index: 2; }
+#coach:empty { display: none; }
+#coach small { font-weight: 900; color: #7c1a14; }
+#coach p { margin: 4px 0 0; font-size: 17px; font-weight: 600; line-height: 1.5; word-break: keep-all; }
+#coach .nudge { font-weight: 900; color: #a01d14; }
+#coach button { display: block; margin: 10px 0 0 auto; padding: 9px 26px; font: inherit; font-weight: 900; color: #fff3dd; background: #7c1a14; border: 0; border-radius: 4px; cursor: pointer; }
+body:has(#peekBar.on) #coach { visibility: hidden; }
+@media (max-width: 900px) { #coach { top: 160px; width: 94vw; padding: 8px 14px 10px; } #coach p { font-size: 15px; line-height: 1.4; } }
+/* 세로 휴대폰: 상대를 꾹 눌러야 하니 비어 있는 아래에 둔다 */
+@media (max-width: 600px) { #coach { top: auto; bottom: 62px; } [data-mode=tutorial] #helper { display: none; } }
 
 /* 메인 화면: 왼쪽은 간판과 시작, 오른쪽은 나 */
 #lobby { position: fixed; inset: 0; overflow: auto; display: grid; grid-template: "title me" auto "go cards" 1fr / minmax(260px, 340px) minmax(300px, 420px); justify-content: space-between; align-content: center; gap: 26px 40px; padding: 84px 6vw 40px; background: linear-gradient(90deg, rgb(5 3 3 / .82), transparent 42% 55%, rgb(5 3 3 / .82)); }

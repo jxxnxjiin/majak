@@ -16,6 +16,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { GameSession, type Send, type SessionOptions } from './session.ts';
 import { openStore, type Store } from './store.ts';
 import { buildReplay } from './replay.ts';
+import { lessons } from './tutorial.ts';
 import { createAccounts } from './accounts.ts';
 import { isLevel } from '../game/level.ts';
 import type { Seat } from '../core/hand.ts';
@@ -255,6 +256,8 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         loading = null;
         if (session) release(session, send);
         session = null;
+      } else if (msg.type === 'tutorial') {
+        send({ type: 'tutorial', lessons: lessons() });
       } else if (msg.type === 'replay') {
         void sendReplay(msg.playerId, msg.matchId, msg.round);
       } else if (msg.type === 'stats') {

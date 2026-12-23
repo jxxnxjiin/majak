@@ -36,6 +36,8 @@ export type ClientMsg =
   | { type: 'new'; seed?: string; length?: MatchLength; skill?: Skill; level?: Level; playerId?: string; sessionId?: string }
   /** 메인 화면으로. 판은 그대로 두고 연결만 뗀다. hello 로 다시 이어 한다 */
   | { type: 'leave' }
+  /** 첫판 연습의 장면들을 달라 */
+  | { type: 'tutorial' }
   /** 회원 가입: 지금 브라우저의 전적(playerId)을 그대로 가져간다 */
   | { type: 'register'; loginId: string; password: string; name?: string; playerId?: string }
   | { type: 'login'; loginId: string; password: string }
@@ -151,7 +153,30 @@ export interface Replay {
   info: RoundEndInfo;
 }
 
+/** 연습에서 시키는 일. 행동이 아니면 화면 안에서만 일어난다 */
+export type LessonWant = Action | { type: 'next' } | { type: 'accuse'; seat: Seat } | { type: 'peek'; seat: Seat; tile: TileId };
+
+export interface LessonFrame {
+  view: PlayerView;
+  tenpai: TenpaiInfo | null;
+  tells: Seat[];
+  /** 설명과 시키는 일. 둘 다 null 이면 잠시 뒤 저절로 넘어간다 */
+  say: string | null;
+  want: LessonWant | null;
+  legal: Action[];
+  hints: DiscardHint[];
+}
+
+/** 첫판 연습 한 판 (tutorial.ts) */
+export interface Lesson {
+  title: string;
+  names: string[];
+  frames: LessonFrame[];
+  info: RoundEndInfo;
+}
+
 export type ServerMsg =
+  | { type: 'tutorial'; lessons: Lesson[] }
   | { type: 'session'; id: string; seat: Seat; names: string[]; botDelayMs: number; skill: Skill; level: Level; playerId: string }
   /**
    * 판 상태가 바뀔 때마다.
