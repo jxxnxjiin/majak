@@ -77,7 +77,8 @@ src/server/     protocol.ts (클라이언트↔서버 JSON 메시지), session.t
                 server.ts (정적 파일 + WebSocket /ws), store.ts (Postgres 저장, 전적)
 public/         디버그 클라이언트 (빌드 없는 HTML/JS). 3D 클라이언트도 같은 프로토콜을 쓰면 됨
 public/3d/      3D 클라이언트: layout.js(시점 → 패 배치, 순수 계산), tableView.js(3D 패 이동), hud.js(버튼/결과창),
-                room.js(방·조명), characters.js(임시 캐릭터), main.js(상태·입력)
+                room.js(방·조명), main.js(상태·입력),
+                characters/(캐릭터와 공통 움직임, 만드는 법은 그 안의 README, 미리 보기는 /characters.html)
 scripts/sim.ts  봇 시뮬레이션 CLI
 scripts/oracle/ 점수 계산 교차검증 (랜덤 화료 생성기 + Python 비교)
 ```

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>캐릭터 작업실</title>
+  <link rel="icon" href="data:," />
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+    } }
+  </script>
+  <style>
+    body { margin: 0; background: #0a0706; color: #f3e6d0; font: 15px/1.5 system-ui, sans-serif; overflow: hidden; }
+    canvas { position: fixed; inset: 0; }
+    #panel { position: fixed; left: 0; top: 0; bottom: 0; width: 230px; padding: 16px; box-sizing: border-box; overflow-y: auto; background: #1c1210e6; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    h2 { font-size: 13px; margin: 16px 0 6px; color: #d8b878; }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; }
+    button { font: inherit; padding: 5px 10px; color: inherit; background: #3a241c; border: 1px solid #6d4a30; border-radius: 6px; cursor: pointer; }
+    button[aria-pressed=true] { background: #a8452c; border-color: #f2c14e; }
+    #cast button { padding: 4px; width: 62px; font-size: 12px; }
+    #cast img { display: block; width: 100%; border-radius: 4px; }
+    #error { position: fixed; right: 16px; top: 16px; max-width: 460px; padding: 12px 16px; background: #7c1a14; border-radius: 8px; white-space: pre-wrap; }
+    @media (max-width: 640px) { #panel { top: auto; width: 100%; height: 45vh; } }
+  </style>
+</head>
+<body>
+  <aside id="panel">
+    <h1>캐릭터 작업실</h1>
+    <h2>캐릭터</h2><div class="row" id="cast"></div>
+    <h2>자리</h2><div class="row" id="seat"></div>
+    <h2>카메라 (끌어서 돌리기)</h2><div class="row" id="view"></div>
+    <h2>기분</h2><div class="row" id="mood"></div>
+    <h2>시선</h2><div class="row" id="gaze"></div>
+    <h2>버릇</h2><div class="row" id="tell"></div>
+    <h2>손</h2><div class="row" id="hand"></div>
+  </aside>
+  <p id="error" role="alert" hidden></p>
+  <script>
+    // 캐릭터 파일의 문법 오류나 빠진 설정을 화면에 보여 준다
+    const show = (m) => Object.assign(document.getElementById('error'), { hidden: false, textContent: m });
+    addEventListener('error', (e) => show(e.message ?? '파일을 불러오지 못했습니다. 개발자 도구의 콘솔을 확인하세요.'), true);
+    addEventListener('unhandledrejection', (e) => show(String(e.reason?.message ?? e.reason)));
+  </script>
+  <script type="module" src="3d/characters/workshop.js"></script>
+</body>
+</html>

@@ -6,13 +6,13 @@ import * as THREE from 'three';
 import { layoutTable, relOf } from './layout.js';
 import { createTableView } from './tableView.js';
 import { createRiichiSticks, createRoom } from './room.js';
-import { createCharacter, EYE } from './characters.js';
+import { CAST, SEATED } from './characters/index.js';
+import { createCharacter, drawPortraits, EYE } from './characters/rig.js';
 import { becomePlayer, connect, forgetSession, playerId, sessionId } from './connection.js';
 import { animalOf, createLobby } from './lobby.js';
 import { createReplay } from './replay.js';
 import { createTutorial } from './tutorial.js';
 import { cheer, chime, clack, click, drum, gong, say, setVolume, sigh, slam, tick, unlockAudio } from './sound.js';
-import { drawPortraits } from './animals.js';
 import * as hud from './hud.js';
 
 // 패 그림을 그리기 전에 글꼴을 받아 둔다. 늦으면 있는 글꼴로 그린다
@@ -51,14 +51,14 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
-const portraits = drawPortraits(renderer);
+const portraits = drawPortraits(renderer, Object.values(CAST));
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 resize();
 
 const updateRoom = createRoom(scene);
 const setRiichiSticks = createRiichiSticks(scene);
 setRiichiSticks([]);
-export const bots = [1, 2, 3].map(createCharacter); // bots[rel - 1]
+export const bots = SEATED.map((id, i) => createCharacter(CAST[id], i + 1)); // bots[rel - 1]
 bots.forEach((b) => scene.add(b.root));
 export const table = createTableView(scene, {
   onDiscard: (rel, point) => bots[rel - 1]?.reach(point, 0.75),
@@ -294,7 +294,7 @@ function setMode(next) {
 }
 
 /** 결과창에 나올 얼굴 */
-const showFaces = (skill) => Object.assign(hud.faces, [animalOf(skill), 'cat', 'dog', 'chick'].map((a) => portraits[a]));
+const showFaces = (skill) => Object.assign(hud.faces, [animalOf(skill), ...SEATED].map((a) => portraits[a]));
 
 /** 탁자를 치우고 상대를 가만히 앉혀 둔다 */
 function clearTable() {
