@@ -69,7 +69,7 @@ export const table = createTableView(scene, {
 
 // swap: null 안 쓰는 중 / 'pick' 내줄 패를 고르는 중 / 패 번호 = 바꿀 상대를 고르는 중
 /** 대국 중의 입력이 가는 곳. 연습에서는 서버 대신 연습판이 받는다 */
-const play = (msg) => { if (mode === 'tutorial') tutorial.handle(msg); else send(msg); };
+const play = (msg) => { if (mode === 'tutorial') tutorial.handle(msg); else server.turn(msg); };
 
 const NO_ASK = { ask: null, clock: null, riichiMode: false, selected: null, swap: null };
 export let state = { ...NO_ASK, view: null, tenpai: null, last: null, names: [], revealed: {}, peek: null, accused: [], history: [], coached: null };
@@ -231,7 +231,7 @@ if (!timeLimit.value) timeLimit.value = 'normal';
 timeLimit.addEventListener('change', () => { localStorage.setItem('majak3d.timeLimit', timeLimit.value); sendLimit(); });
 
 /** 창을 보는 동안에는 시간이 가지 않는다 */
-const sendLimit = () => { if (mode === 'play' && state.view) send({ type: 'config', timeLimit: document.getElementById('dialog').open ? 'none' : timeLimit.value }); };
+const sendLimit = () => { if (mode === 'play' && state.view) server.config({ timeLimit: document.getElementById('dialog').open ? 'none' : timeLimit.value }); };
 document.getElementById('dialog').addEventListener('close', () => sendLimit());
 
 const BOT_DELAY = { normal: 1000, fast: 200 };
@@ -241,7 +241,7 @@ function sendSpeed() {
   const next = checked('fast') || checked('skip') ? 'fast' : 'normal';
   if (next === speed) return;
   speed = next;
-  send({ type: 'config', botDelayMs: BOT_DELAY[next] });
+  server.config({ botDelayMs: BOT_DELAY[next] });
 }
 document.getElementById('fast').addEventListener('change', sendSpeed);
 document.getElementById('skip').addEventListener('change', () => { sendSpeed(); if (state.ask) autoAct(state.ask); });
@@ -308,7 +308,7 @@ function clearTable() {
 }
 
 function toLobby() {
-  if (mode === 'play') send({ type: 'leave' });
+  if (mode === 'play') server.leave();
   replay.close();
   tutorial.close();
   clearInterval(cheating);
@@ -320,26 +320,26 @@ function toLobby() {
 
 function refreshLobby() {
   lobby.show(sessionId() !== undefined);
-  if (playerId()) send({ type: 'stats', playerId: playerId() });
+  if (playerId()) server.stats();
   else lobby.setStats(null);
 }
 
 const lobby = createLobby({
   portraits,
-  rename: (name) => send({ type: 'rename', playerId: playerId(), name }),
-  login: () => hud.showLogin((type, loginId, password) => send({ type, loginId, password, name: localStorage.getItem('majak3d.name') ?? '', playerId: playerId() })),
+  rename: (name) => server.rename(name),
+  login: () => hud.showLogin((type, loginId, password) => server.signIn(type, loginId, password, localStorage.getItem('majak3d.name') ?? '')),
   logout() {
     becomePlayer(null);
     lobby.clearName();
     lobby.setAccount(null);
     refreshLobby();
   },
-  learn: () => send({ type: 'tutorial' }),
-  resume: () => { send({ type: 'hello', sessionId: sessionId() }); },
+  learn: () => server.tutorial(),
+  resume: () => server.resume(),
   play(length, skill, level) {
     // 주소 뒤에 ?seed=abc 를 붙이면 같은 패산으로 다시 칠 수 있다
     const seed = new URLSearchParams(location.search).get('seed');
-    const start = () => send({ type: 'new', length, skill, level, playerId: playerId(), sessionId: sessionId(), ...(seed ? { seed } : {}) });
+    const start = () => server.start({ length, skill, level, ...(seed ? { seed } : {}) });
     if (sessionId()) hud.confirmNew(start);
     else start();
   },
@@ -356,7 +356,7 @@ function onAccount({ account, error }) {
 }
 
 let watching = null; // 보려고 하는 대국 id
-const watch = (matchId, round = 0) => { watching = matchId; send({ type: 'replay', playerId: playerId(), matchId, round }); };
+const watch = (matchId, round = 0) => { watching = matchId; server.watch(matchId, round); };
 const replay = createReplay({
   load: watch,
   show({ view, hands }, step) {
@@ -411,12 +411,12 @@ function onTutorial(lessons) {
   tutorial.open(lessons);
 }
 
-const send = connect({
+const server = connect({
   onStatus: (ok) => { document.getElementById('net').hidden = ok; lobby.setOnline(ok); if (!ok && mode === 'play') pause(); },
   onOpen() {
     if (mode === 'lobby') refreshLobby();
-    if (mode === 'lobby' && playerId()) send({ type: 'me', playerId: playerId() });
-    else if (mode === 'play' && sessionId()) send({ type: 'hello', sessionId: sessionId() });
+    if (mode === 'lobby') server.me();
+    else if (mode === 'play' && sessionId()) server.resume();
   },
   onMessage(msg) {
     // 나온 뒤에 도착한 대국 소식은 버린다
@@ -456,9 +456,9 @@ const send = connect({
 document.getElementById('leave').addEventListener('click', toLobby);
 document.getElementById('scores').addEventListener('click', () => { cancelInput(); hud.showScores(state.history, state.names, state.seat); sendLimit(); });
 document.getElementById('guide').addEventListener('click', () => { cancelInput(); hud.showGuide(); sendLimit(); });
-document.getElementById('stats').addEventListener('click', () => { hud.showStats(watch); send({ type: 'stats', playerId: playerId() }); });
+document.getElementById('stats').addEventListener('click', () => { hud.showStats(watch); server.stats(); });
 // 처음 온 사람에게는 연습부터 권한다
-if (!localStorage.getItem('majak3d.guided')) { localStorage.setItem('majak3d.guided', '1'); hud.showWelcome(() => send({ type: 'tutorial' })); }
+if (!localStorage.getItem('majak3d.guided')) { localStorage.setItem('majak3d.guided', '1'); hud.showWelcome(() => server.tutorial()); }
 
 // ---------- 입력 ----------
 
