@@ -120,11 +120,11 @@ face.finish()
 
 
 def lid(s, u, t, k, offset=0, pad=0):
-    x = 14.8+36*u
+    x = 14.4+37.6*u # 가늘고 길게
     q = sin(pi*u)**.82
     line = -2.6+5.1*u + (3.9-9*u if k == 'sad' else 0)
-    low = line-q*{'happy': 2.85, 'sad': 4.1}.get(k, 5.65)
-    high = line+q*{'happy': 6.85, 'sad': 4.65}.get(k, 6.85)*(1.19-.38*u)
+    low = line-q*{'happy': 2.2, 'sad': 3.4}.get(k, 3.95)
+    high = line+q*{'happy': 4.6, 'sad': 4}.get(k, 4.9)*(1.1-.2*u)
     if k == 'blink':
         high = low = line-3.65*q
     h = mix(low, high, t)+offset
