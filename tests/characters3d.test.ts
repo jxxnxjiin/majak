@@ -54,7 +54,7 @@ test('눈동자 색은 들킴 신호(주황, 빨강)와 헷갈리지 않는다',
   for (const c of FIELDS.iris.colors) assert.ok((c >> 16) < 0x90, c.toString(16));
 });
 
-for (const [name, path] of [['요요', 'yoyo/yoyo.glb'], ['연화 B', 'yeonhwa-b/yeonhwa.glb']]) {
+for (const [name, path] of [['요요', 'yoyo/yoyo.glb'], ['연화', 'yeonhwa/yeonhwa.glb']]) {
   test(`${name}의 GLB에는 표정과 스킨이 있고 별도 해독기가 필요 없다`, () => {
     const file = readFileSync(new URL(`../public/3d/characters/figures/${path}`, import.meta.url));
     assert.ok(file.length <= 3_000_000);

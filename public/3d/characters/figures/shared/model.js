@@ -44,14 +44,14 @@ function iris(color) {
   return map;
 }
 
-export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .045], bodyParts = [] }) {
+export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .045], bodyParts = [], sway = [], glow = .115 }) {
   const head = new T.Group(), inner = new T.Group();
   inner.rotation.y = Math.PI;
   head.add(inner);
   const maps = { away: iris(irisColor), turning: iris('#ff9200'), watching: iris('#ff1c07') };
   const eyes = new T.MeshBasicMaterial({ map: maps.away, side: T.DoubleSide, vertexColors: true });
   const skeleton = new T.Skeleton([inner, inner]);
-  const shapes = [];
+  const shapes = [], clock = { value: 0 };
   for (const src of model.children) {
     if (!src.isMesh || bodyParts.includes(src.name)) continue;
     const geo = src.geometry.clone(), mat = src.name === 'Eyes' ? eyes : src.material.clone();
@@ -75,7 +75,7 @@ export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .
     }
     if (['Face', 'Lids'].includes(src.name)) {
       mat.emissive.setHex(skin);
-      mat.emissiveIntensity = src.name === 'Face' ? .115 : .016;
+      mat.emissiveIntensity = src.name === 'Face' ? glow : .016;
     }
     if (mesh.morphTargetInfluences) {
       mesh.morphTargetDictionary = src.morphTargetDictionary;
@@ -99,6 +99,16 @@ export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .
         `);
       };
     }
+    // 늘어진 술(바깥쪽)과 귀걸이(귀 밑)만 아래로 갈수록 크게 살랑거린다. 위에 달린 꽃과 비녀는 그대로다.
+    if (sway.includes(src.name)) mat.onBeforeCompile = (shader) => {
+      shader.uniforms.swayTime = clock;
+      shader.vertexShader = 'uniform float swayTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        float hang = abs(position.x) > .66 ? smoothstep(.22, -.3, position.y) : smoothstep(-.21, -.5, position.y);
+        transformed.x += hang * .035 * sin(swayTime * 2.1 + sign(position.x));
+        transformed.z += hang * .02 * sin(swayTime * 1.6 + position.x * 3.);
+      `);
+    };
     mesh.name = src.name;
     inner.add(mesh);
   }
@@ -114,6 +124,7 @@ export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .
     setMood(next) { mood = next; },
     setGaze(gaze) { eyes.map = maps[gaze]; },
     blink(t) {
+      clock.value = t;
       happy += ((mood === 'happy') - happy) * .12;
       sad += ((mood === 'sad') - sad) * .12;
       const blink = Math.max(0, 1 - Math.abs(t % 3.7 - .09) / .09);

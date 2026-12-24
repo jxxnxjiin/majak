@@ -3,17 +3,16 @@
  * 얼굴은 -z 를 본다.
  */
 import * as THREE from 'three';
-import * as yeonhwa from './figures/yeonhwa/index.js';
 import { DEFAULT, fromRecipe } from './recipe.js';
 import { paintFace } from './paint.js';
 import { bodyY, GAZE, HAND, idleLook, moveWeights, reachWeight, TELLS } from './motion.js';
 
 /** 공과 원뿔 대신 통째로 만든 인물. 캐릭터의 figure 에 이름을 적는다 */
-const FIGURES = { yeonhwa };
+const FIGURES = {};
 /** 모델 파일(.glb)을 읽어야 하는 인물. 앉힐 때만 받는다 */
 const FILES = {
   yoyo: () => import('./figures/yoyo/index.js'),
-  'yeonhwa-b': () => import('./figures/yeonhwa-b/index.js'),
+  yeonhwa: () => import('./figures/yeonhwa/index.js'),
 };
 const loading = {};
 

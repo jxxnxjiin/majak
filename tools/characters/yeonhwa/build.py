@@ -10,7 +10,7 @@ from shared.human import (
     rgb, rig_arm, sculpt, smooth,
 )
 
-out = Path(__file__).resolve().parents[3] / 'public/3d/characters/figures/yeonhwa-b/yeonhwa.glb'
+out = Path(__file__).resolve().parents[3] / 'public/3d/characters/figures/yeonhwa/yeonhwa.glb'
 
 
 def skin(x, y, z):
@@ -19,7 +19,7 @@ def skin(x, y, z):
     for color, amount in [
         (0xb56351, .3*smooth((a-48)/28)+.22*smooth((y+85)/48)),
         (0xae5250, .44*smooth((h-13)/38)),
-        (0xff786e, .52*g(a-43, 22)*g(h+24, 13)),
+        (0xff786e, .62*g(a-43, 24)*g(h+24, 13)),
         (0xaa4351, .51*g(a-39, 22)*g(h-4, 12)),
         (0xffefd3, .41*g(a-34, 14)*g(h+10, 4)),
         (0xf67c69, .41*g(a, 14)*g(h+35, 10)),
@@ -82,8 +82,8 @@ face.grid(14, 1, mole, 0x37131e)
 def lips(u, t, k):
     v = u*2-1
     q = 1-v*v
-    x = v*{'rest': 21.5, 'happy': 26, 'sad': 18}[k]
-    h = {'rest': -66.4+4.3*v*v+.94*v, 'happy': -64.9+7.85*v*v+.83*v,
+    x = v*{'rest': 22.5, 'happy': 26, 'sad': 18}[k]
+    h = {'rest': -66.6+6.3*v*v+1.1*v, 'happy': -64.9+7.85*v*v+.83*v,
          'sad': -64.8-6.9*v*v}[k]+.78*g(abs(v)-.32,.17)*q
     gap = 3.85*q if k == 'happy' else 0
     if section == 'line':
@@ -133,7 +133,7 @@ def lid(s, u, t, k, offset=0, pad=0):
 
 def brow(s, u, t, k):
     x = 13+42*u
-    h = 14.96+6.4*sin(2.52*u)-6*u**5 + s*1.24*sin(pi*u)
+    h = 15.3+1.5*(1-u)+6.4*sin(2.52*u)-6*u**5 + s*1.24*sin(pi*u)
     h += (t-.5)*(4.1-3*u)*smooth((1-u)*6)*smooth(.28+u*13)
     h += (k=='happy')*(2.6*sin(pi*u)+1)+(k=='sad')*(9-16*u)
     return head(s*x, h, max(144.8-.007*x*x, depth(s*x,h,'rest')+.62))
