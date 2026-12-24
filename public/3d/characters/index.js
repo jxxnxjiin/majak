@@ -8,12 +8,11 @@ import owl from './cast/owl.js';
 import raccoon from './cast/raccoon.js';
 import yeonhwa from './cast/yeonhwa.js';
 import yoyo from './cast/yoyo.js';
-import yoyoB from './cast/yoyo-b.js';
 import { fromRecipe, normalize, PRESETS } from './recipe.js';
 
 const people = Object.entries(PRESETS).map(([id, p]) => fromRecipe(id, p.name, p.recipe));
 /** id → 설정. 동물은 cast/ 의 파일, 사람은 recipe.js 의 레시피 */
-export const CAST = Object.fromEntries([cat, dog, chick, owl, raccoon, fox, otter, yeonhwa, yoyo, yoyoB, ...people].map((c) => [c.id, c]));
+export const CAST = Object.fromEntries([cat, dog, chick, owl, raccoon, fox, otter, yeonhwa, yoyo, ...people].map((c) => [c.id, c]));
 
 const KEY = 'majak3d.me';
 /** 꾸민 내 모습. 없으면 null. { animal } 이거나 { recipe } */

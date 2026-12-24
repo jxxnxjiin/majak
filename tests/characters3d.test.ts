@@ -54,8 +54,8 @@ test('눈동자 색은 들킴 신호(주황, 빨강)와 헷갈리지 않는다',
   for (const c of FIELDS.iris.colors) assert.ok((c >> 16) < 0x90, c.toString(16));
 });
 
-test('요요 B의 GLB에는 표정과 스킨이 있고 별도 해독기가 필요 없다', () => {
-  const file = readFileSync(new URL('../public/3d/characters/figures/yoyo-b/yoyo.glb', import.meta.url));
+test('요요의 GLB에는 표정과 스킨이 있고 별도 해독기가 필요 없다', () => {
+  const file = readFileSync(new URL('../public/3d/characters/figures/yoyo/yoyo.glb', import.meta.url));
   assert.ok(file.length <= 3_000_000);
   assert.equal(file.toString('ascii', 0, 4), 'glTF');
   assert.equal(file.readUInt32LE(4), 2);

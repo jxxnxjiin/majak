@@ -4,23 +4,35 @@
  */
 import * as THREE from 'three';
 import * as yeonhwa from './figures/yeonhwa/index.js';
-import * as yoyo from './figures/yoyo/index.js';
+import { DEFAULT, fromRecipe } from './recipe.js';
 import { paintFace } from './paint.js';
 import { bodyY, GAZE, HAND, idleLook, moveWeights, reachWeight, TELLS } from './motion.js';
 
 /** 공과 원뿔 대신 통째로 만든 인물. 캐릭터의 figure 에 이름을 적는다 */
-const FIGURES = { yeonhwa, yoyo, 'yoyo-b': yoyo };
-let loading;
+const FIGURES = { yeonhwa };
+/** 모델 파일(.glb)을 읽어야 하는 인물. 앉힐 때만 받는다 */
+const FILES = { yoyo: () => import('./figures/yoyo/index.js') };
+const loading = {};
 
-/** 필요한 화면에서만 모델과 로더를 받는다. 실패하면 기존 요요를 쓴다. */
+/** createCharacter 와 drawPortraits 를 부르기 전에 기다린다. 실패해도 게임은 멈추지 않는다 (usable) */
 export async function prepareFigures(defs) {
-  if (defs.some((def) => def.figure === 'yoyo-b')) {
-    loading ??= import('./figures/yoyo-b/index.js').then(async (figure) => {
+  await Promise.all([...new Set(defs.map((def) => def.figure))].filter((name) => Object.hasOwn(FILES, name ?? '')).map((name) => {
+    loading[name] ??= FILES[name]().then(async (figure) => {
       await figure.load();
-      FIGURES['yoyo-b'] = figure;
-    }).catch((error) => console.warn('요요 B를 불러오지 못했습니다.', error));
-    await loading;
-  }
+      FIGURES[name] = figure;
+    }).catch((error) => {
+      delete loading[name]; // 다음에 다시 시도한다
+      console.warn(`${name} 모델을 불러오지 못했습니다.`, error);
+    });
+    return loading[name];
+  }));
+}
+
+/** 모델을 못 읽은 인물은 이름과 버릇만 남기고 기본 사람으로 그린다 */
+function usable(def) {
+  if (!def.figure || FIGURES[def.figure]) return def;
+  const { id, name, tell, hint } = def;
+  return { ...fromRecipe(id, name, DEFAULT), tell, hint };
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -158,6 +170,7 @@ function createHead(def, kit, detail = 1024) {
  *   update(t, dt)      매 프레임 호출
  */
 export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0) {
+  def = usable(def);
   const kit = createKit(def), { mats } = kit;
   const root = new THREE.Group(); // 클릭 판정에도 쓴다
   root.rotation.y = seat * Math.PI / 2;
@@ -273,6 +286,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0) {
 
 /** 캐릭터별 초상화 { id: data URL }. 게임 화면과 같은 렌더러를 잠깐 빌려 쓴다. 부른 쪽이 크기를 되돌려야 한다 */
 export function drawPortraits(renderer, defs, SIZE = 192) {
+  defs = defs.map(usable);
   renderer.setPixelRatio(1);
   renderer.setSize(SIZE, SIZE, false);
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 20);

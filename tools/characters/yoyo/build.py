@@ -5,7 +5,7 @@ from pathlib import Path
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-out = Path(__file__).resolve().parents[3] / 'public/3d/characters/figures/yoyo-b/yoyo.glb'
+out = Path(__file__).resolve().parents[3] / 'public/3d/characters/figures/yoyo/yoyo.glb'
 source = bpy.data.objects['GEO-body_female_realistic']
 for obj in list(bpy.data.objects):
     if obj != source:
@@ -147,9 +147,10 @@ def sculpt(x, y, z, mood):
     rise += 1*lip - 1.3*g(h+67, 26)*g(a, 27)*f + 3.1*g(a-22, 10)*g(h+68, 14)*f
     rise -= .32*(h+67)*g(h+67, 17)*g(a, 26)*f
     smile, sad = mood == 'happy', mood == 'sad'
-    corner = g(a-26, 15)*g(h+68, 17)*f
-    rise += (8.3*smile - 9*sad)*corner - 1.6*smile*lip
-    width += (.36*smile-.08*sad)*corner
+    # 웃음은 넓게 당겨 볼에 접힌 자국이 남지 않게 한다. 한쪽 입꼬리를 더 올린다.
+    corner = g(a-26, 21 if smile else 15)*g(h+68, 24 if smile else 17)*f
+    rise += ((8.6+1.6*smooth((x+20)/40))*smile - 9*sad)*corner - 1.6*smile*lip
+    width += (.34*smile-.08*sad)*corner
     d -= 2*smile*corner
     rise += smile*3.5*g(a-42, 23)*g(h+25, 16)*f
     # 눈두덩 둘레는 넓게 섞고 눈꺼풀에 닿는 부분만 매끈하게 한다.
@@ -260,13 +261,16 @@ for s in [-1,1]:
 
 
 # 입꼬리를 올릴 때 아랫입술과 치아 사이가 벌어진다.
+grin = BVHTree.FromPolygons(face.shapes['happy'], face.faces)
+
+
 def lips(u,t,k):
     v = 2*u-1
     q = 1-v*v
-    x = v*{'rest': 19, 'happy':27, 'sad':17.2}[k]
-    h = {'rest':-57.8+2.15*v*v+.68*v, 'happy':-58.4+12.1*v*v, 'sad':-57-6.6*v*v}[k]
+    x = v*{'rest': 19, 'happy':32.5, 'sad':17.2}[k]
+    h = {'rest':-57.8+2.15*v*v+.68*v, 'happy':-59+15*abs(v)**1.8+2.4*v, 'sad':-57-6.6*v*v}[k]
     h += .59*g(abs(v)-.34,.18)*q - 9
-    gap = 4.7*q if k=='happy' else 0
+    gap = 7.6*q if k=='happy' else 0
     d = 149.1 - (12.4 if k=='happy' else 12.1)*v*v + .85*q
     if section == 'line':
         h += (.65-(1.24+gap)*t)*q**.43
@@ -278,6 +282,11 @@ def lips(u,t,k):
         top = section=='upper'
         h += q**.77*((.48+t*(3.52+1.18*g(abs(v)-.31,.18))) if top else (-.54-gap-t*4.66))
         d += q*(1.3*sin(pi*t)-1.5*t*t)
+    if k=='happy':
+        # 넓어진 입이 볼 속으로 묻히지 않게 웃는 얼굴 표면에 맞춘다.
+        p = grin.ray_cast((x*.00606,-1,h*.00603),(0,1,0))[0]
+        if p:
+            d = mix(d, max(d, 52-p.y/.00555+.9), smooth((abs(v)-.2)/.4))
     return head(x,h,d)
 
 
@@ -345,7 +354,7 @@ for s in (-1, 1):
         x = 13+41*u
         h = 13.8+4.2*sin(2.68*u)-3.7*u**4
         h += (t-.5)*(3.8-2.7*u)*smooth((1-u)*6)*smooth(.23+u*14)
-        h += (k=='happy')*(3*sin(pi*u)-2.2) + (k=='sad')*(8-13*u)
+        h += (k=='happy')*(3.4*sin(pi*u)-.4) + (k=='sad')*(8-13*u)
         h += s*1.65*(1-u)
         return head(s*x, h, 144-.007*x*x+.8)
     ink.grid(32, 4, brow, lambda u,t: rgb(0x2b1929).lerp(rgb(0x9b6064), .6*g(u,.12)), s<0)
