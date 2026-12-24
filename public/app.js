@@ -13,7 +13,7 @@ const state = {
   ws: null,
   sessionId: localStorage.getItem('mahjong.session'),
   seat: 0,
-  names: ['나', '냥봇', '연화', '삐봇'],
+  names: ['나', '냥봇', '요요', '연화'],
   view: null,
   ask: null, // { legal, hints }
   riichiMode: false,

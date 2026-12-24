@@ -64,8 +64,8 @@ resize();
 const updateRoom = createRoom(scene);
 const setRiichiSticks = createRiichiSticks(scene);
 setRiichiSticks([]);
-/** 사람은 동물보다 몸이 작아 크게 앉힌다. 맞은편은 멀어서 더 크게. 순서는 bots 와 같다 */
-const PERSON_SIZE = [1.3, 1.75, 1.3];
+/** 사람은 동물보다 몸이 작아 크게 앉힌다. 맞은편은 멀어서 더 크게. 옆자리는 더 키우면 눈(들킴 신호)이 왼쪽 위 정보판에 가린다. 순서는 bots 와 같다 */
+const PERSON_SIZE = [1.15, 1.75, 1.15];
 export const bots = SEATED.map((id, i) => createCharacter(CAST[id], i + 1, undefined, CAST[id].figure || CAST[id].paint ? PERSON_SIZE[i] : 1)); // bots[rel - 1]
 bots.forEach((b) => scene.add(b.root));
 export const table = createTableView(scene, {

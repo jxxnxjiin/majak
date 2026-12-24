@@ -178,8 +178,8 @@ export const replayMatch = (o: ReplayOptions, rounds: readonly SavedRound[]): Ma
 
 const scoreRow = ({ title, deltas, scoresAfter }: RoundEndInfo): ScoreRow => ({ title, deltas, scoresAfter });
 
-/** 하가, 대면, 상가. 내 자리가 바뀌어도 같은 캐릭터가 같은 곳에 앉는다 (버릇도 이 순서: 솔직함, 포커페이스, 허세꾼) */
-const CAST: [string, BotStyle][] = [['냥봇', STYLES.aggressive], ['연화', STYLES.timid], ['삐봇', STYLES.greedy]];
+/** 하가, 대면, 상가. 내 자리가 바뀌어도 같은 캐릭터가 같은 곳에 앉는다 (버릇도 이 순서: 솔직함, 허세꾼, 포커페이스) */
+const CAST: [string, BotStyle][] = [['냥봇', STYLES.aggressive], ['요요', STYLES.greedy], ['연화', STYLES.timid]];
 const castAt = (s: Seat, me: Seat) => CAST[(s - me + 3) % 4];
 export const namesFor = (me: Seat, human = '나'): string[] => ([0, 1, 2, 3] as Seat[]).map((s) => (s === me ? human : castAt(s, me)[0]));
 

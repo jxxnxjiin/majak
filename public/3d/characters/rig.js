@@ -184,7 +184,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
   root.position.set(0, 0, (1 - size) * HANDS_Z).applyEuler(root.rotation);
 
   const body = new THREE.Group();
-  const sink = (size - 1) * 0.85; // 크게 앉히면 그만큼 낮게 앉혀 얼굴이 화면 위로 나가지 않게 한다
+  const sink = (size - 1) * 0.85 + (def.figure && seat !== 2 && size > 1 ? 0.22 : 0); // 크게 앉히면 그만큼 낮게 앉혀 얼굴이 화면 위로 나가지 않게 한다
   body.position.set(0, -sink, 5.5);
   root.add(body);
   const figure = def.figure && FIGURES[def.figure].createBody(root, body);

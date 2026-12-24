@@ -32,7 +32,7 @@
 5. 서버를 켜고 `/characters.html?portraits` 를 열면 초상화가 모두 내려받아진다. `portraits/` 에 넣는다.
 6. `npm test` 로 필수 설정을 검사한다.
 
-봇의 이름(냥봇, 연화, 삐봇)과 성격은 서버(`src/server/session.ts`)가 정한다. `SEATED` 를 바꿔도 이름은 바뀌지 않는다.
+봇의 이름(냥봇, 요요, 연화)과 성격은 서버(`src/server/session.ts`)가 정한다. `SEATED` 를 바꿔도 이름은 바뀌지 않는다.
 
 ## 설정
 

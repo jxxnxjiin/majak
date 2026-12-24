@@ -15,8 +15,8 @@ export interface TellProfile {
 
 export const TELL_PROFILES: readonly TellProfile[] = [
   { tenpai: 0.85, iishanten: 0.15, far: 0.04 }, // 솔직함
-  { tenpai: 0.4, iishanten: 0.08, far: 0.03 }, // 포커페이스: 나오면 진짜일 때가 많음
   { tenpai: 0.75, iishanten: 0.4, far: 0.2 }, // 허세꾼: 아무 때나 나옴
+  { tenpai: 0.4, iishanten: 0.08, far: 0.03 }, // 포커페이스: 나오면 진짜일 때가 많음
 ];
 
 const chance = (p: TellProfile, shanten: number): number => (shanten <= 0 ? p.tenpai : shanten === 1 ? p.iishanten : p.far);

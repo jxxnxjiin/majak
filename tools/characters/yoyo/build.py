@@ -110,7 +110,6 @@ make_eyes(eyelid, brow, 0xffe7e9)
 # 정수리에서 시작하는 결, 일자 앞머리와 층이 진 옆머리
 hair = Part('Hair')
 fall = Part('Fall')
-pin = Part('Star')
 
 
 def silk(a,h):
@@ -172,7 +171,7 @@ for s in (-1,1):
             x,y,z = curtain((s+1)/2,t,k)
             return x+s*(.011*j+.016*sin(5*t+j)+.013*u)*sin(pi*t)**1.5,y+.06*t*j,z+.015*j*sin(pi*t)
         fall.grid(2, 24, edge, 0x1b1c32 if j%2 else 0x11101f)
-# 별핀 쪽 한 묶음은 어깨 앞으로 내려온다.
+# 한쪽 한 묶음은 어깨 앞으로 내려온다.
 front = Part('Lock')
 for j in range(5):
     def length(u,t,k):
@@ -183,17 +182,8 @@ for j in range(5):
         return -x,y,.126+.391*w-.024*j+.023*sin(pi*u)-.034*u+.015*sin(9*t+j)
     front.grid(7,21,length,lambda u,t:silk(1.47+.17*u+j*.1,48-387*t)*(.68+.45*sin(pi*u)+.32*g(t-.52,.12)))
 
-for i in range(2):
-    pin.grid(20, 3, lambda u,t,k: dome(-.916-.461*u,34+10*u+7*i+2*t,10+.6*sin(t*pi)),0xd1d6ee)
-for i in range(8):
-    def spike(u,t,k):
-        a = (i+u)*pi/4
-        r = mix(1 if i%2==0 else .26,.26 if i%2==0 else 1,u)*(1-t)
-        return dome(-1.04+.099*r*sin(a),41+12*r*cos(a),13+4*t)
-    pin.grid(1,1,spike,0xfff9df if i%2 else 0xa5b4de)
 for part in [hair,fall,front]:
     part.finish(.42,.11)
-pin.finish(.24,.55)
 
 # 한쪽 팔을 아래로 편 자세로 만든 뒤 게임에서 좌우로 복제한다.
 arm = Part('Sleeve')
@@ -222,12 +212,12 @@ def sleeve(u,t,k):
 def wool(u,t):
     i = round(t*(len(rings)-1))
     if i >= 34:
-        return 0xb8b8d6 if i == 37 else 0xeef3ff
+        return 0xffd27a if i == 37 else 0xeef3ff
     if i == 32:
-        return 0x0f1022
+        return 0x0d0d14
     if i == 31:
-        return 0x5a5b7f
-    return rgb(0x22294a)*(1+.085*cos(u*tau*8+3*t))
+        return 0xd9a548
+    return rgb(0x1f1e27)*(1+.085*cos(u*tau*8+3*t))
 
 
 arm.grid(24,len(rings)-1,sleeve,wool,True)

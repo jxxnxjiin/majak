@@ -23,11 +23,11 @@ export interface Accusation {
   readonly right: boolean;
 }
 
-/** 한 차례에 그 동작을 할 확률. 하가부터: 냥봇, 연화, 삐봇 */
+/** 한 차례에 그 동작을 할 확률. 하가부터: 냥봇, 요요, 연화 */
 export const MOVE_PROFILES: ReadonlyArray<Readonly<Record<Move, number>>> = [
   { cheat: 0.03, fidget: 0.04 },
-  { cheat: 0.012, fidget: 0.05 }, // 겁이 많아 거의 안 한다
   { cheat: 0.024, fidget: 0.08 }, // 허세꾼
+  { cheat: 0.012, fidget: 0.05 }, // 겁이 많아 거의 안 한다
 ];
 
 export function rollMove(p: Readonly<Record<Move, number>>, canCheat: boolean, rng: Rng): Move | null {

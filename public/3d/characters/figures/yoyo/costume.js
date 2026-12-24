@@ -1,10 +1,10 @@
 import { mat, batch, grid, loft, oval, tube, at, C, sin, cos, mix, gauss, smooth, PI, tau, abs } from '../shared/mesh.js';
 import { bareHand, UPPER, FORE } from '../shared/seated.js';
 
-const wool=mat(0x202747,.73,0,{emissive:0x101937,emissiveIntensity:.67}), facing=mat(0x333e65,.53,.1,{emissive:0x1b2847,emissiveIntensity:.56}), edge=mat(0x696784,.55,.18);
+const wool=mat(0x1f1e27,.72,0,{emissive:0x12121b,emissiveIntensity:.6}), facing=mat(0x33313f,.5,.1,{emissive:0x1a1924,emissiveIntensity:.5}), edge=mat(0xd9a548,.38,.55);
 const white=mat(0xe8edff,.74,0,{emissive:0x869ed7,emissiveIntensity:.17}), pearl=mat(0xbfbcd1,.48,.22), piping=mat(0x100f20,.74);
-const silver=mat(0xd6dcf9,.3,.53), silverDark=mat(0x646a88,.31,.48);
-const wine=mat(0x741d43,.48), stripe=mat(0xc17795,.46,.1), velvet=mat(0x411530,.46);
+const silver=mat(0xffd27a,.28,.6), silverDark=mat(0xa8752c,.34,.5); // 금단추
+const satin=mat(0x159a92,.42,.08,{emissive:0x06403d,emissiveIntensity:.4}), satinDark=mat(0x0c625f,.45);
 
 const coat=[
   [3.89,.53,.327],[4.18,.559,.353],[4.55,.485,.312],[4.91,.451,.295],
@@ -74,47 +74,36 @@ function jacket(g) {
     tube(g,edge,t=>chest(s*(.279+.122*t),4.967+.04*t,.014),.009,15);
   }
   tube(g,piping,t=>chest(.042,4.11+1.25*t,.01),.007,42);
-  for (const y of [4.493,4.857,5.221]) button(g,0,y,depth(0,y)+.019,.037);
+  // 두 줄 단추
+  for (const s of [-1,1]) for (const y of [4.493,4.857,5.221]) button(g,s*.135,y,depth(.135,y)+.019,.034);
 }
-function necktie(g) {
-  const tie=(u,t)=>{
-    const y=mix(5.34,6.191,t), x=(2*u-1)*(.081-.042*t)*smooth((t+.115)/.49);
-    return chest(x,y,.026+.011*sin(PI*u)+.022*gauss(y-6.18,.087));
-  };
-  grid(g,wine,20,46,tie);
-  for (let i=0;i<4;i++) {
-    for (const [m,d,w] of [[velvet,0,.044],[stripe,.053,.009]]) {
-      grid(g,m,16,4,(u,t)=>{
-        const [x,y,z]=tie(u,.04+.223*i+.079*u+d+w*t);
-        return [x,y,z+.002];
-      });
-    }
+/** 목에 맨 커다란 리본 */
+function ribbon(g) {
+  const y=6.17, z=.335;
+  for (const s of [-1,1]) {
+    // 고리: 가운데는 조이고 바깥은 부푼다
+    grid(g,satin,34,20,(u,t)=>{
+      const a=u*tau, w=.026+.062*smooth(t*1.25)-.03*smooth((t-.86)/.14);
+      const crease=.007*cos(5*a)*(1-t); // 매듭 쪽으로 모이는 주름
+      return [s*(.02+.2*t),y+.022*t+w*sin(a),z-.05*t+(.022*sin(PI*t)+crease)*cos(a)+.008];
+    });
+    // 늘어진 꼬리
+    grid(g,satin,14,26,(u,t)=>{
+      const x=s*(.02+.105*t+(u-.5)*(.05+.055*t)), h=y-.03-.4*t-.035*(s>0 ? u : 1-u)*t;
+      return [x,h,depth(x,h)+.052+.012*sin(PI*u)+.008*sin(9*t)];
+    });
   }
-  loft(g,wine,[[6.147,.036,.023,0,.304],[6.18,.044,.03,0,.307],
-    [6.27,.062,.038,0,.252],[6.301,.051,.024,0,.236],[6.321,.032,.009,0,.221]],null,30,20);
-  tube(g,silver,t=>chest(.138*t-.069,5.782+.01*t,.059),.009,12);
-  oval(g,silver,[0,5.787,depth(0,5.787)+.064],.022,.022,.012);
-  oval(g,velvet,[0,5.787,depth(0,5.787)+.073],.013,.013,.008);
+  oval(g,satinDark,[0,y,z+.028],.042,.05,.032);
 }
+/** 가슴의 장난감 요요 문장 */
 function crest(g) {
-  // 방패 문장과 궤도를 도는 별
-  const badge=(a,r)=>chest(.362+.09*r*sin(a),5.677+.095*r*(cos(a)-.26*cos(2*a)),.018);
-  grid(g,piping,44,10,(u,t)=>badge(u*tau,t));
-  for (const r of [.84,1]) tube(g,r===1 ? silver : edge,t=>badge(t*tau,r),.004,36);
-  tube(g,silver,t=>{
-    const a=t*4.8+.56;
-    return chest(.362+.038*sin(a),5.67+.042*cos(a),.026);
-  },t=>.011*sin(PI*t),27,6);
-  for (let j=0;j<4;j++) {
-    const a=j*PI/2;
-    tube(g,silver,t=>chest(.348+.03*sin(a)*t,5.69+.033*cos(a)*t,.028),t=>.009*(1-t),6,5);
-  }
-  tube(g,facing,t=>chest(.253+.223*t,5.789+.03*t,.015),.016,22);
-  tube(g,edge,t=>chest(.253+.223*t,5.793+.03*t,.032),.004,22);
+  const at=(x,y,d)=>chest(.35+x,5.69+y,d);
+  for (const [m,r,d] of [[edge,.072,.02],[facing,.06,.025],[edge,.026,.03]]) grid(g,m,36,3,(u,t)=>at(r*t*sin(u*tau),r*t*cos(u*tau),d));
+  tube(g,edge,t=>at(.07*cos(t*2.6)+.012*t,.03+.11*t,.024),.005,24);
 }
 export function outfit(g) {
   jacket(g);
-  necktie(g);
+  ribbon(g);
   crest(g);
   batch(g);
 }
