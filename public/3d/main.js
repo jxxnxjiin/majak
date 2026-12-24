@@ -41,7 +41,7 @@ const PEEK_FOV = 30; // 훔쳐보는 동안은 시야가 좁아져 다른 봇이
 const homeFov = () => 2 * THREE.MathUtils.radToDeg(Math.atan(Math.max(Math.tan(Math.PI / 6), 0.8 / (innerWidth / innerHeight))));
 const camera = new THREE.PerspectiveCamera(homeFov(), 1, 0.1, 60);
 camera.rotation.order = 'YXZ';
-const HOME = { yaw: 0, pitch: -0.47 };
+const HOME = { yaw: 0, pitch: -0.44 };
 const OVERHEAD = { yaw: 0, pitch: -1.1 }; // 다시 보기: 위에서 네 명의 패를 다 내려다본다
 const homeLook = () => (mode === 'replay' ? OVERHEAD : HOME);
 const look = { ...HOME };      // 바라보려는 방향
@@ -64,7 +64,9 @@ resize();
 const updateRoom = createRoom(scene);
 const setRiichiSticks = createRiichiSticks(scene);
 setRiichiSticks([]);
-export const bots = SEATED.map((id, i) => createCharacter(CAST[id], i + 1)); // bots[rel - 1]
+/** 사람은 동물보다 몸이 작아 크게 앉힌다. 맞은편은 멀어서 더 크게. 순서는 bots 와 같다 */
+const PERSON_SIZE = [1.3, 1.75, 1.3];
+export const bots = SEATED.map((id, i) => createCharacter(CAST[id], i + 1, undefined, CAST[id].figure || CAST[id].paint ? PERSON_SIZE[i] : 1)); // bots[rel - 1]
 bots.forEach((b) => scene.add(b.root));
 export const table = createTableView(scene, {
   onDiscard: (rel, point) => bots[rel - 1]?.reach(point, 0.75),
@@ -524,7 +526,7 @@ function startPeek(bot) {
   if (!state.skillOpen) { hud.shout('후반에는 필살기를 쓸 수 없다'); return; }
   if (state.peek.caughtBy !== null || !state.peek.peeksLeft) { hud.shout('이번 국에는 더 훔쳐볼 수 없다'); return; }
   lookBefore = { ...look };
-  const d = bot.root.localToWorld(new THREE.Vector3(0, 0.7, 3.7)).sub(camera.position);
+  const d = new THREE.Vector3(0, 0.7, 3.7).applyEuler(bot.root.rotation).sub(camera.position);
   turnHead(Math.atan2(-d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)));
   play({ type: 'peek', seat: (state.view.seat + bot.seat) % 4 });
 }
@@ -607,8 +609,8 @@ function placePlates() {
     const plate = hud.plates[b.seat];
     platePoint.copy(b.headPosition());
     const aside = b.seat === 2;
-    platePoint.y -= aside ? 0.9 : 1.6;
-    if (aside) platePoint.x -= 1.9; // 손을 들어 올렸을 때의 팔꿈치까지
+    platePoint.y -= (aside ? 0.9 : 1.6) * b.size;
+    if (aside) platePoint.x -= 1.9 * b.size; // 손을 들어 올렸을 때의 팔꿈치까지
     platePoint.project(camera);
     const w = plate.offsetWidth / 2 + 8;
     const x = THREE.MathUtils.clamp((platePoint.x + 1) / 2 * innerWidth - (aside ? w : 0), w, innerWidth - w);

@@ -38,6 +38,7 @@ function usable(def) {
   return { ...fromRecipe(id, name, DEFAULT), tell, hint };
 }
 
+const HANDS_Z = 4;
 const UP = new THREE.Vector3(0, 1, 0);
 /** 플레이어 눈 위치 (월드 좌표) */
 export const EYE = new THREE.Vector3(0, 3.5, 6.1);
@@ -171,15 +172,21 @@ function createHead(def, kit, detail = 1024) {
  *   move(종류, 초)     손장난. 'cheat' 소매에 손을 넣음(속임수) / 'fidget' 모자를 만짐 / null 멈춤
  *   mood(기분)         'happy' 화료 / 'sad' 방총, 들킴 / null 보통
  *   update(t, dt)      매 프레임 호출
+ *
+ * size: 앉힐 때의 크기 배율 (탁자와 패는 그대로)
  */
-export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0) {
+export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 1) {
   def = usable(def);
   const kit = createKit(def), { mats } = kit;
   const root = new THREE.Group(); // 클릭 판정에도 쓴다
   root.rotation.y = seat * Math.PI / 2;
+  // 손이 놓이는 탁자 끝을 기준으로 키운다. 패를 집는 손은 크기와 상관없이 제자리에 닿는다
+  root.scale.setScalar(size);
+  root.position.set(0, 0, (1 - size) * HANDS_Z).applyEuler(root.rotation);
 
   const body = new THREE.Group();
-  body.position.set(0, 0, 5.5);
+  const sink = (size - 1) * 0.85; // 크게 앉히면 그만큼 낮게 앉혀 얼굴이 화면 위로 나가지 않게 한다
+  body.position.set(0, -sink, 5.5);
   root.add(body);
   const figure = def.figure && FIGURES[def.figure].createBody(root, body);
   if (!figure) {
@@ -203,7 +210,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0) {
   const arms = [-1, 1].map((side) => {
     const [x, y, z] = figure?.rest ?? HAND.rest, rest = new THREE.Vector3(side * x, y, z);
     return {
-      shoulder: new THREE.Vector3(side * 0.72, 0.75, 5.35),
+      shoulder: new THREE.Vector3(side * 0.72, 0.75 - sink, 5.35),
       rest,
       pos: rest.clone(),
       limb: !figure && add(root, new THREE.CylinderGeometry(0.17, 0.27, 1, 16), mats.coat, [0, 0, 0]),
@@ -219,11 +226,13 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0) {
   let reaching = null, moving = null, happy = false;
   const chest = new THREE.Vector3(...HAND.chest);
   const goals = { cheat: new THREE.Vector3(...HAND.sleeve), fidget: new THREE.Vector3(...(def.touch ?? HAND.touch)) };
+  goals.fidget.y -= sink;
   const dir = new THREE.Vector3();
 
   return {
     root,
     seat,
+    size,
     id: def.id,
     hint: def.hint,
     tell: false,
@@ -235,7 +244,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0) {
     },
     headPosition: () => head.getWorldPosition(new THREE.Vector3()),
     reach(world, seconds) {
-      reaching = { to: root.worldToLocal(world.clone()).add(new THREE.Vector3(0, 0.3, 0.12)), seconds, time: 0 };
+      reaching = { to: root.worldToLocal(world.clone()).add(new THREE.Vector3(0, 0.3, 0.12).divideScalar(size)), seconds, time: 0 };
     },
     move(kind, seconds) {
       moving = kind && { goal: goals[kind], seconds, time: 0 };
@@ -248,7 +257,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0) {
       const p = t + seat * 1.7;
       const { bodyX = 0, handY = 0, look = idleLook(p, side) } = this.tell ? TELLS[def.tell](t, p) : {};
       face.blink(p);
-      body.position.y = bodyY(t, p, happy);
+      body.position.y = bodyY(t, p, happy) - sink;
       body.position.x = bodyX;
       const { toward } = GAZE[this.gaze];
       face.setGaze(this.gaze);
