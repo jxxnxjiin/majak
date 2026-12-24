@@ -8,7 +8,7 @@ const UP = V(0, 1, 0), DOWN = V(0, -1, 0);
 const height = (y) => (y - WAIST) * SCALE + DROP;
 
 export function shadows(root) {
-  root.traverse((m) => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; m.raycast = () => {}; } }); // 누르는 판정은 단순한 몸통(proxy)이 대신한다
+  root.traverse((m) => { if (m.isMesh) { m.receiveShadow = true; m.castShadow = !m.material.userData.noShadow; m.raycast = () => {}; } }); // 누르는 판정은 단순한 몸통(proxy)이 대신한다
 }
 export const proxy = (parent, y, r, h) => {
   const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, h, 4, 10), new THREE.MeshBasicMaterial());

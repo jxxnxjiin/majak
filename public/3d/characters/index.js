@@ -27,5 +27,11 @@ export function loadMe() {
 export const saveMe = (me) => localStorage.setItem(KEY, JSON.stringify(me));
 export const defOf = (me) => (me.animal ? CAST[me.animal] : fromRecipe('me', '나', me.recipe));
 
+/** 미리 그려 둔 초상화. 게임을 켤 때 그리면 오래 걸린다. 캐릭터를 고치면 /characters.html?portraits 에서 다시 받아 portraits/ 에 넣는다 */
+export const portraitOf = (id) => `/3d/characters/portraits/${id}.png`;
+
 /** 탁자에 앉는 순서: 오른쪽, 맞은편, 왼쪽. 여기만 바꾸면 갈아 끼워진다 */
-export const SEATED = ['cat', 'yeonhwa', 'chick'];
+const SEATS = ['cat', 'yeonhwa', 'chick'];
+/** 개발용: 주소 뒤에 ?seats=cat,yoyo,chick 을 붙이면 다른 캐릭터를 앉혀 볼 수 있다 (이름과 성격은 그대로) */
+const tried = new URLSearchParams(globalThis.location?.search).get('seats')?.split(',') ?? [];
+export const SEATED = SEATS.map((id, i) => (Object.hasOwn(CAST, tried[i] ?? '') ? tried[i] : id));

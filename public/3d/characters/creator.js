@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createRoom } from '../room.js';
-import { CAST, defOf, loadMe, saveMe } from './index.js';
+import { CAST, defOf, loadMe, portraitOf, saveMe } from './index.js';
 import { DEFAULT, PRESETS, randomRecipe, TABS } from './recipe.js';
 import { createCharacter, drawPortraits, EYE, prepareFigures } from './rig.js';
 
@@ -67,6 +67,7 @@ const set = (key, value, live) => change({ recipe: { ...me.recipe, [key]: value 
 const small = new THREE.WebGLRenderer({ antialias: true }); // 단추 그림용
 const faces = new Map();
 function faceOf(m) {
+  if (m.animal) return portraitOf(m.animal);
   const key = JSON.stringify(m);
   if (!faces.has(key)) {
     if (faces.size > 300) faces.clear();
@@ -128,7 +129,7 @@ function draw() {
   const top = shown === tab ? $('fields').scrollTop : 0, same = (a) => JSON.stringify(a) === JSON.stringify(me);
   $('fields').replaceChildren(...(tab === START ? [
     group('사람 (골라서 마음대로 바꿔요)', ...[...Object.values(PRESETS), { name: '기본', recipe: DEFAULT }].map((p) => button(p.name, same({ recipe: p.recipe }), () => change({ recipe: p.recipe }), { recipe: p.recipe }))),
-    group('고정 캐릭터 (모습이 정해져 있어요)', ...Object.values(CAST).filter((c) => !c.paint).map((c) => button(c.name, me.animal === c.id, () => change({ animal: c.id }), { animal: c.id }))),
+    group('고정 캐릭터 (모습이 정해져 있어요)', ...Object.values(CAST).filter((c) => !c.paint).map((c) => button(c.name, me.animal === c.id, async () => { await prepareFigures([c]); change({ animal: c.id }); }, { animal: c.id }))),
   ] : Object.entries(TABS[tab]).map(([key, f]) => field(key, f))));
   $('fields').scrollTop = top;
   shown = tab;
@@ -144,9 +145,12 @@ for (const [label, act] of [
   ['버릇', () => { bot.tell = !bot.tell; }], ['패 버리기', () => bot.reach(new THREE.Vector3(0, 0.1, 0), 0.75)], ['속임수', () => bot.move('cheat', 3)], ['딴짓', () => bot.move('fidget', 3)],
 ]) $('act').append(Object.assign(document.createElement('button'), { textContent: label, onclick: act }));
 
-await prepareFigures(Object.values(CAST));
+await prepareFigures(new URLSearchParams(location.search).has('portraits') ? Object.values(CAST) : [defOf(me)]);
 seat();
 draw();
+if (new URLSearchParams(location.search).has('portraits')) { // 개발용: 모든 초상화를 파일로 내려받는다
+  for (const def of Object.values(CAST)) queue.push(() => Object.assign(document.createElement('a'), { href: drawPortraits(small, [def])[def.id], download: `${def.id}.png` }).click());
+}
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
   updateRoom(t, dt);
