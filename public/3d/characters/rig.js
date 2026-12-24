@@ -4,11 +4,12 @@
  */
 import * as THREE from 'three';
 import * as yeonhwa from './figures/yeonhwa/index.js';
+import * as yoyo from './figures/yoyo/index.js';
 import { paintFace } from './paint.js';
 import { bodyY, GAZE, HAND, idleLook, moveWeights, reachWeight, TELLS } from './motion.js';
 
 /** 공과 원뿔 대신 통째로 만든 인물. 캐릭터의 figure 에 이름을 적는다 */
-const FIGURES = { yeonhwa };
+const FIGURES = { yeonhwa, yoyo };
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** 플레이어 눈 위치 (월드 좌표) */
@@ -164,6 +165,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0) {
   if (def.paint) add(body, new THREE.CylinderGeometry(0.17, 0.215, 0.7, 24), mats.fur, [0, 1.45, -0.06]);
   if (figure) head.position.set(...figure.headAt);
   body.add(head);
+  face.attach?.(body);
   if (!figure) def.hat?.(head, kit);
 
   // 팔: 어깨와 손 위치만 정하면 그 사이를 원기둥으로 잇는다

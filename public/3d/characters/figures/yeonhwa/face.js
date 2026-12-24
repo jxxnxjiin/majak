@@ -1,4 +1,5 @@
-import {batch,T,group,grid,mesh,loft,arc,mat,skin,shadow,ink,gold,bright,jade,ruby,coral,oval,tube,at,C,v,mix,clamp,smooth,gauss,sin,cos,sqrt,PI,tau,abs,pow,max,min} from './mesh.js';
+import { irisMaps } from '../shared/iris.js';
+import {batch,T,group,grid,mesh,loft,arc,mat,skin,shadow,ink,gold,bright,jade,ruby,coral,oval,tube,at,C,v,mix,clamp,smooth,gauss,sin,cos,sqrt,PI,tau,abs,pow,max,min} from '../shared/mesh.js';
 const skull=[
  [-.553,.005,.01,.211],[-.543,.056,.098,.202],[-.514,.109,.188,.166],[-.47,.17,.251,.136],[-.405,.24,.32,.094],[-.34,.301,.37,.058],[-.26,.361,.415,.025],[-.16,.416,.451,.006],[-.08,.437,.467,-.004],[0,.444,.463,-.012],[.105,.451,.476,-.014],[.22,.46,.49,-.026],[.34,.448,.483,-.043],[.48,.395,.43,-.054],[.58,.308,.347,-.06],[.66,.17,.21,-.07],[.695,.004,.005,-.07]
 ];
@@ -28,28 +29,6 @@ function makeup(x,y,z){
  tone(0xf08b7e,.18*G(x,y,.15,-.29,.034,.02));
  return c
 }
-/** 눈동자 그림. 평소에는 짙은 갈색이라 들킴 신호(주황, 빨강)와 헷갈리지 않는다 */
-const IRIS={
- away:[[20,12,16],[92,52,34],[50,30,18]],
- turning:[[120,50,0],[255,130,0],[120,60,0]],
- watching:[[130,8,0],[255,30,10],[120,10,0]]
-};
-function irisTexture([base,glow,rim]){
- const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
- let ctx=canvas.getContext('2d'),p=ctx.createImageData(512,512);
- for(let j=0;j<512;j++)for(let i=0;i<512;i++){
-   let x=(i-255.5)/256,y=(j-255.5)/256,r=Math.hypot(x,y),a=Math.atan2(y,x);
-   let fib=sin(a*49+sin(r*12))*sin(a*27+r*7)*.12+.08*cos(a*94+r*4);
-   let lit=(.49+.56*y+fib)*smooth((1-r)*5)*smooth((r-.38)*9);
-   let edge=gauss(r-.61,.066)*(.6+.4*sin(a*17))*.22;
-   let b=[0,1,2].map(k=>base[k]+lit*glow[k]+edge*rim[k]);
-   if(r>.977)b=[251,231,220];
-   let gl=smooth((.172-Math.hypot(x+.328,y+.243))*10)+1.22*G(x,y,.36,.42,.076,.069)+.146*G(x,y,0,-.56,.57,.177);
-   for(let k=0;k<3;k++)p.data[(j*512+i)*4+k]=mix(b[k],255,clamp(gl*2.12));
-   p.data[(j*512+i)*4+3]=255
- }
- ctx.putImageData(p,0,0);let map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.ClampToEdgeWrapping;return map
-}
 // 표정: 보통, 웃음, 시무룩의 세 모양을 만들어 두고 섞는다
 const feelings=[],browSkin=mat(0xffffff);
 function feel(g,build){
@@ -61,7 +40,7 @@ function feel(g,build){
  more.forEach(p=>p.removeFromParent())
 }
 function eyes(g){
- const maps=Object.fromEntries(Object.entries(IRIS).map(([k,c])=>[k,irisTexture(c)]));
+ const maps=irisMaps();
  let eyemat=new T.MeshBasicMaterial({map:maps.away,side:T.DoubleSide,vertexColors:true}),lash=mat(0x230e1e,.62),fold=mat(0xbf766a),blinks=[];
  for(let s of [-1,1]){
   let eyelid=group(g);eyelid.userData.dynamic=true;

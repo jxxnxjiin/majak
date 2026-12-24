@@ -30,7 +30,7 @@ export function grid(parent,m,n,k,fn,paint){
  if(paint){m.vertexColors=true;geo.setAttribute('color',new T.Float32BufferAttribute(col,3))}
  return mesh(parent,geo,m)
 }
-// Nonuniform cubic interpolation through anatomical cross-sections
+// 높이가 다른 단면 사이를 삼차 곡선으로 잇는다.
 export function at(rows,h){
  let i=0;while(i<rows.length-2&&h>rows[i+1][0])i++;
  let a=rows[i],b=rows[i+1],l=rows[i-1]||a,r=rows[i+2]||b,d=b[0]-a[0],t=clamp((h-a[0])/d);
@@ -64,7 +64,7 @@ export function tube(g,m,pts,r,n=24,k=8){
  })
 }
 export const arc=(g,m,x,y,z,w,d,r,lo=-PI,hi=PI,dy=0)=>tube(g,m,t=>[x+w*sin(mix(lo,hi,t)),y+dy*cos(mix(lo,hi,t)),z+d*cos(mix(lo,hi,t))],r,56);
-// Bake rigid child transforms once. Eyes, pendants and breathing joints remain movable.
+// 고정 부품만 재질별로 합친다.
 export function batch(g){
  let maps=new Map();
  function collect(obj,parentMatrix){
@@ -87,7 +87,7 @@ export function batch(g){
  for(let [m,arr] of maps){let geo=mergeGeometries(arr);mesh(g,geo,m);arr.forEach(x=>x.dispose())}
 }
 
-// Use local coordinates so the woven pattern follows the breathing motion.
+// 숨쉴 때 무늬가 따라가도록 옷의 좌표를 쓴다.
 export function damask(m,amount=1){
  m.onBeforeCompile=shader=>{
   shader.vertexShader='varying vec3 woven;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nwoven = position;');

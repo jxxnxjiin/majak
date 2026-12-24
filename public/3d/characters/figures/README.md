@@ -4,5 +4,5 @@
 
 폴더의 `index.js` 가 내보낼 것:
 
-- `createHead()` → `{ head, setMood, setGaze, blink, dispose }`. 얼굴은 -z 를 본다. `setGaze` 는 눈을 `away` 어두운 색, `turning` 주황, `watching` 빨강으로 바꿔야 한다 (들킴 신호).
+- `createHead()` → `{ head, setMood, setGaze, blink, dispose }`. 얼굴은 -z 를 본다. `setGaze` 는 눈을 `away` 어두운 색, `turning` 주황, `watching` 빨강으로 바꿔야 한다 (들킴 신호). 긴 머리처럼 몸통에도 연결할 부분이 있으면 선택적으로 `attach(body)`를 돌려준다. 초상화에는 몸통이 없어 호출하지 않는다.
 - `createBody(root, body)` → `{ headAt, rest, place(팔 번호, 손 위치) }`. 팔 번호는 0 왼손, 1 오른손. 손이 언제 어디로 갈지는 공통 모듈이 정하므로 여기서 움직임을 더하지 않는다.

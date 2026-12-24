@@ -51,7 +51,7 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
-const portraits = drawPortraits(renderer, Object.values(CAST));
+const portraits = drawPortraits(renderer, Object.values(CAST).filter((c) => !c.figure || SEATED.includes(c.id)));
 const me = loadMe();
 const myFace = me && Object.values(drawPortraits(renderer, [defOf(me)]))[0]; // 꾸민 내 얼굴. 없으면 필살기의 동물
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));

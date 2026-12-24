@@ -1,4 +1,4 @@
-import {batch,T,damask,group,grid,loft,arc,section,mat,ink,gold,bright,jade,red,ruby,coral,skin,shadow,cloth,dark,oval,tube,at,C,v,mix,clamp,smooth,gauss,sin,cos,sqrt,PI,tau,abs,pow,max,min,spline} from './mesh.js';
+import {batch,T,damask,group,grid,loft,arc,section,mat,ink,gold,bright,jade,red,ruby,coral,skin,shadow,cloth,dark,oval,tube,at,C,v,mix,clamp,smooth,gauss,sin,cos,sqrt,PI,tau,abs,pow,max,min,spline} from '../shared/mesh.js';
 import {blossom} from './hair.js';
 const leather=mat(0x21192b,.39,.17),trim=mat(0x4b2a39,.41,.28),thread=mat(0xe2984b,.5,.44),pants=mat(0x292337,.64),satin=damask(mat(0xaa1329,.51,.12)),lacquer=mat(0x560b22,.29,.24);
 const torso=[
