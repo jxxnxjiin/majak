@@ -631,9 +631,9 @@ function keepPace(ms) {
   if (pace.sum < 1000) return;
   pace.slow = pace.sum / pace.count > 25 ? pace.slow + 1 : 0;
   pace.sum = pace.count = 0;
-  if (pace.slow < 2 || pace.ratio <= 0.75) return;
+  if (pace.slow < 2 || pace.ratio <= 1) return; // 1 아래로 내리면 글자와 얼굴이 깨져 보인다
   pace.slow = 0;
-  pace.ratio = Math.max(0.75, pace.ratio * 0.8);
+  pace.ratio = Math.max(1, pace.ratio * 0.8);
   renderer.setPixelRatio(pace.ratio);
 }
 renderer.setAnimationLoop((now) => {

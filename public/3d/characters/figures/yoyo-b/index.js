@@ -225,7 +225,7 @@ export function createBody(root, body) {
   const arms = [-1, 1].map(side => arm(root, side));
   return {
     rest: [1.3, .15, 4],
-    headAt: [0, 2.36, -.075],
+    headAt: [0, 2.45, -.075],
     place(i, target) { arms[i].place(body, target); },
     dispose() { for (const a of arms) a.skeleton.dispose(); },
   };

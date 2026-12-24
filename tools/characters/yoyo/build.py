@@ -128,8 +128,8 @@ def bed(x, h):
 def sculpt(x, y, z, mood):
     h, d, a = z-1534, -y, abs(x)
     f = smooth((d-65)/47)
-    jaw = smooth((-h-14)/63)
-    width = 1-.175*jaw-.042*g(h+85, 22)*smooth((a-18)/25)
+    # 원본 윤곽을 살리고 이마에서 턱까지 아주 완만하게만 모은다. 좁은 구간에서 깎으면 각이 진다.
+    width = 1-.13*smooth((30-h)/150)
     # 목 뒤를 줄여 회전할 때 셔츠 깃 안에 남긴다.
     neck = smooth((92-d)/57)*smooth((-h-54)/58)
     width *= 1-.42*neck
@@ -138,7 +138,7 @@ def sculpt(x, y, z, mood):
     lip = g(h+68, 18)*g(a, 34)*f
     width *= 1-.45*nose-.18*lip
     d += -2.6*nose - 7.8*g(h+64, 25)*g(a, 34)*f - 6*g(h+6, 22)*g(a, 12)*f
-    rise = 7.7*nose + 9.5*smooth((-h-32)/41) + 9*smooth((-h-72)/42)
+    rise = 7.7*nose
     rise += 1*lip - 1.3*g(h+67, 26)*g(a, 27)*f + 3.1*g(a-22, 10)*g(h+68, 14)*f
     rise -= .32*(h+67)*g(h+67, 17)*g(a, 26)*f
     smile, sad = mood == 'happy', mood == 'sad'
@@ -165,7 +165,7 @@ def skin(x, y, z):
     def tone(color, w):
         nonlocal col
         col = col.lerp(rgb(color), min(1, w))
-    tone(0xad687a, .47*smooth((a-43)/26)+.26*smooth((y+100)/40))
+    tone(0xc98a94, .22*smooth((a-48)/24)+.2*smooth((y+90)/40))
     tone(0x8c4f65, .46*smooth((h-7)/24))
     tone(0xf586a0, .46*g(a-43, 19)*g(h+23, 12))
     tone(0xae6377, .34*g(a-36, 21)*g(h-3, 12))
@@ -185,7 +185,7 @@ def skin(x, y, z):
 
 face = Part('Face', ['happy', 'sad'])
 face.cut(lambda x,y,z: 1413 < z < 1579 and y < -9 and abs(x)<72, sculpt, skin)
-# 광대와 콧방울만 주변 점에 섞어 각진 음영을 푼다.
+# 콧방울만 주변 점에 섞어 각진 음영을 푼다.
 neighbors = [set() for _ in face.points]
 for poly in face.faces:
     for i in poly:
@@ -194,8 +194,7 @@ weights = {}
 for i,(x,y,z) in enumerate(face.points):
     a,h,d = abs(x)/.00606,z/.00603,52-y/.00555
     w = .68*g(h+34,14)*g(a,17)*smooth((d-125)/20)
-    w += .56*g(a-44,23)*g(h+60,35)
-    if w>.04:
+    if w>.04 and neighbors[i]:
         weights[i] = w
 for ps in [face.points,*face.shapes.values()]:
     for step in range(5):
@@ -261,7 +260,7 @@ def lips(u,t,k):
     q = 1-v*v
     x = v*{'rest': 19, 'happy':27, 'sad':17.2}[k]
     h = {'rest':-57.8+2.15*v*v+.68*v, 'happy':-58.4+12.1*v*v, 'sad':-57-6.6*v*v}[k]
-    h += .59*g(abs(v)-.34,.18)*q
+    h += .59*g(abs(v)-.34,.18)*q - 9
     gap = 4.7*q if k=='happy' else 0
     d = 149.1 - (12.4 if k=='happy' else 12.1)*v*v + .85*q
     if section == 'line':
@@ -385,16 +384,16 @@ for s in (-1,1):
     for j in range(6):
         def lock(u,t,k):
             a = .756+.164*j+.186*u+.035*sin(4.5*t+.26*j)
-            h = mix(100, -72-4*j-7*u+2*cos(u*4+j),t)
+            h = mix(100, -112-3*j-5*u+2*cos(u*4+j),t) # 턱보다 아래에서 끝나야 턱이 각져 보이지 않는다
             r = 3.1+.56*cos(8*u+j)-6*smooth((4-h)/85)
             x,y,z = dome(a,h,r*smooth(t*5))
-            return s*(x+.007*sin(5*t+j)-.056*t**4),y,z-.028*t*t
+            return s*(x+.007*sin(5*t+j)-.072*smooth(t/.86)),y,z-.028*t*t
         hair.grid(8,18,lock,lambda u,t:silk(s*(.78+.157*j+.18*u),lock(u,t,None)[1]/.0061),s>0)
     for j in range(5):
         def strand(u,t,k):
-            return head(s*(61+1.6*j+1.45*u*sin(pi*t)**.47+1.6*sin(4*t)-7*t*t), 26-(84+4*j)*t, 127-j*2-10*t+4*sin(pi*t))
+            return head(s*(61+1.6*j+1.45*u*sin(pi*t)**.47+1.6*sin(4*t)-13*smooth(t/.74)), 26-(128+3*j)*t, 127-j*2-10*t+4*sin(pi*t))
         hair.grid(1,16,strand,0x151426,s>0)
-    hair.grid(14,10,lambda u,t,k:head(s*(70-4*t)*sin(1.01+u*1.9),12-98*t,44+76*cos(1.01+u*1.9)),0x10101d,s>0)
+    hair.grid(14,10,lambda u,t,k:head(s*(70-9*t)*sin(1.01+u*1.9),12-126*t,44+76*cos(1.01+u*1.9)),0x10101d,s>0)
 
 
 def curtain(u,t,k):
