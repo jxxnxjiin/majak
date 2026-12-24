@@ -21,7 +21,7 @@ const tileGeo = mergeGeometries([
 const faceGeo = new THREE.PlaneGeometry(W * 0.86, H * 0.88).translate(0, 0, D / 2 + 0.0165);
 const tileMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36 });
 
-const INK = '#1d2320', RED = '#b3201f', GREEN = '#1f6b3c', BLUE = '#1f3f77';
+const INK = '#0c1010', RED = '#a80f12', GREEN = '#07552a', BLUE = '#0f2c6b';
 const SERIF = '"Noto Serif CJK JP", "Noto Serif KR", "Yu Mincho", "Batang", serif';
 
 /** 통수/삭수 배치: [x, y] 는 -1..1 */
@@ -59,7 +59,7 @@ export function faceCanvas(id) {
         g.beginPath(); g.arc(px, py, rad * 0.8, 0, 7); g.stroke();
         g.beginPath(); g.arc(px, py, rad * 0.32, 0, 7); g.fill();
       } else {
-        const h = n === 1 ? 190 : gap * 0.82, w = n === 1 ? 40 : 20;
+        const h = n === 1 ? 190 : gap * 0.86, w = n === 1 ? 46 : 30;
         g.fillStyle = red ? RED : n === 1 ? GREEN : (r + i) % 3 === 2 ? BLUE : GREEN;
         g.beginPath(); g.roundRect(px - w / 2, py - h / 2, w, h, w / 2); g.fill();
         g.fillStyle = '#e9dfc6'; g.fillRect(px - w / 2, py - 3, w, 6);
@@ -73,14 +73,21 @@ export function faceCanvas(id) {
   return c;
 }
 
+const SHARPER = '-0.8';
 const faceCache = new Map();
 function faceMaterial(id) {
   const key = isRed(id) ? `r${id}` : kindOf(id);
   if (!faceCache.has(key)) {
     const tex = new THREE.CanvasTexture(faceCanvas(id));
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    faceCache.set(key, new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.45 }));
+    tex.anisotropy = 16;
+    // 빛을 반사하는 재질이면 조명 아래 놓인 패의 그림이 하얗게 날아간다
+    const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true });
+    // 멀리 있는 패는 줄인 그림을 쓰는데 기본값은 뿌옇다. 한 단계 가까이 또렷한 그림을 쓴다
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `diffuseColor *= texture2D( map, vMapUv, ${SHARPER} );`);
+    };
+    faceCache.set(key, mat);
   }
   return faceCache.get(key);
 }

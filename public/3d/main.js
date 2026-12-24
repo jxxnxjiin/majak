@@ -27,7 +27,7 @@ const fonts = Promise.race([
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.autoUpdate = false; // 그림자는 두 장에 한 번만 새로 그린다 (아래 매 프레임)
+renderer.shadowMap.autoUpdate = false; // 그림자는 두 장에 한 번 이하로만 새로 그린다 (아래 매 프레임)
 renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug'); // 켜 두면 셰이더마다 멈춰서 확인한다
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 const canvas = renderer.domElement;
@@ -622,8 +622,11 @@ const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let shake = 0; // 탁자를 내리친 뒤 화면이 흔들리는 정도 (1 → 0)
 let last = performance.now(), frame = 0;
 
-/** 느린 기기에서는 해상도를 한 단계씩 낮춘다. 1초 평균이 두 번 이어서 초당 40장을 밑돌 때만 */
-const pace = { sum: 0, count: 0, slow: 0, ratio: renderer.getPixelRatio() };
+/**
+ * 느린 기기에서는 그림자를 덜 자주 그린다 (두 장에 한 번 → 네 장 → 여덟 장).
+ * 해상도는 낮추지 않는다. 남이 버린 패를 알아볼 수 없게 된다. 1초 평균이 두 번 이어서 초당 40장을 밑돌 때만 바꾼다.
+ */
+const pace = { sum: 0, count: 0, slow: 0, shadow: 2 };
 function keepPace(ms) {
   if (ms > 250) return; // 다른 탭에 다녀온 것
   pace.sum += ms;
@@ -631,10 +634,9 @@ function keepPace(ms) {
   if (pace.sum < 1000) return;
   pace.slow = pace.sum / pace.count > 25 ? pace.slow + 1 : 0;
   pace.sum = pace.count = 0;
-  if (pace.slow < 2 || pace.ratio <= 1) return; // 1 아래로 내리면 글자와 얼굴이 깨져 보인다
+  if (pace.slow < 2 || pace.shadow >= 8) return;
   pace.slow = 0;
-  pace.ratio = Math.max(1, pace.ratio * 0.8);
-  renderer.setPixelRatio(pace.ratio);
+  pace.shadow *= 2;
 }
 renderer.setAnimationLoop((now) => {
   keepPace(now - last);
@@ -657,7 +659,7 @@ renderer.setAnimationLoop((now) => {
   else if (mode === 'lobby') camera.position.set(Math.sin(t * 0.16) * 1.6, 4.4, 9.6); // 문가에서 탁자를 바라본다
   else camera.position.set(EYE.x + Math.sin(t * 71) * 0.06 * shake ** 2, EYE.y + Math.sin(t * 1.3) * 0.012 + Math.sin(t * 97) * 0.09 * shake ** 2, EYE.z);
   if (hud.showClock(state.clock, now)) tick();
-  renderer.shadowMap.needsUpdate = frame++ % 2 === 0;
+  renderer.shadowMap.needsUpdate = frame++ % pace.shadow === 0;
   renderer.render(scene, camera);
   placePlates();
 });
