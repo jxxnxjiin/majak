@@ -175,7 +175,10 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0) {
   head.position.set(0, def.paint ? 2.26 : 1.85, -0.15);
   if (def.paint) head.scale.setScalar(0.92); // 사람은 머리를 조금 작게, 목이 보이게 올린다
   if (def.paint) add(body, new THREE.CylinderGeometry(0.17, 0.215, 0.7, 24), mats.fur, [0, 1.45, -0.06]);
-  if (figure) head.position.set(...figure.headAt);
+  if (figure) {
+    head.position.set(...figure.headAt);
+    head.scale.setScalar(figure.headScale ?? 1);
+  }
   body.add(head);
   face.attach?.(body);
   if (!figure) def.hat?.(head, kit);

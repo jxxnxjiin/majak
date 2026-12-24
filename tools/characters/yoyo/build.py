@@ -85,6 +85,11 @@ class Part:
             if all(i in ids for i in poly.vertices):
                 self.faces.append([ids[i] for i in poly.vertices])
 
+    def shorten(self):
+        # 눈 아래를 매끈하게 줄여 얼굴이 길어 보이지 않게 한다.
+        for ps in [self.points, *self.shapes.values()]:
+            ps[:] = [(x, y, z-.17*z*smooth(-z/.25)) for x, y, z in ps]
+
     def finish(self, rough=.65, metal=0):
         mesh = bpy.data.meshes.new(self.name)
         mesh.from_pydata(self.points, [], self.faces)
@@ -129,7 +134,7 @@ def sculpt(x, y, z, mood):
     h, d, a = z-1534, -y, abs(x)
     f = smooth((d-65)/47)
     # 원본 윤곽을 살리고 이마에서 턱까지 아주 완만하게만 모은다. 좁은 구간에서 깎으면 각이 진다.
-    width = 1-.13*smooth((30-h)/150)
+    width = 1-.2*smooth((30-h)/150)
     # 목 뒤를 줄여 회전할 때 셔츠 깃 안에 남긴다.
     neck = smooth((92-d)/57)*smooth((-h-54)/58)
     width *= 1-.42*neck
@@ -286,6 +291,7 @@ for section in ['upper','lower','line','teeth']:
         color = rgb(0x9a2542 if top else 0xb72b4a).lerp(rgb(0xed8392 if top else 0xff949e),t)
         return color.lerp(rgb(0xffded3),0 if top else .68*g(u-.41,.135)*g(t-.5,.14))
     face.grid(42, 6 if section in ('upper','lower') else 2, lips, paint_lips, section!='upper')
+face.shorten()
 face.finish()
 ink = Part('Lids', moods)
 eyes = Part('Eyes', moods)
@@ -344,6 +350,8 @@ for s in (-1, 1):
         return head(s*x, h, 144-.007*x*x+.8)
     ink.grid(32, 4, brow, lambda u,t: rgb(0x2b1929).lerp(rgb(0x9b6064), .6*g(u,.12)), s<0)
 
+ink.shorten()
+eyes.shorten()
 ink.finish()
 eyes.finish()
 
