@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createRoom } from '../room.js';
 import { CAST, defOf, loadMe, saveMe } from './index.js';
 import { DEFAULT, PRESETS, randomRecipe, TABS } from './recipe.js';
-import { createCharacter, drawPortraits, EYE } from './rig.js';
+import { createCharacter, drawPortraits, EYE, prepareFigures } from './rig.js';
 
 const $ = (id) => document.getElementById(id);
 const START = '시작 모습';
@@ -128,7 +128,7 @@ function draw() {
   const top = shown === tab ? $('fields').scrollTop : 0, same = (a) => JSON.stringify(a) === JSON.stringify(me);
   $('fields').replaceChildren(...(tab === START ? [
     group('사람 (골라서 마음대로 바꿔요)', ...[...Object.values(PRESETS), { name: '기본', recipe: DEFAULT }].map((p) => button(p.name, same({ recipe: p.recipe }), () => change({ recipe: p.recipe }), { recipe: p.recipe }))),
-    group('동물 (모습이 정해져 있어요)', ...Object.values(CAST).filter((c) => !c.paint).map((c) => button(c.name, me.animal === c.id, () => change({ animal: c.id }), { animal: c.id }))),
+    group('고정 캐릭터 (모습이 정해져 있어요)', ...Object.values(CAST).filter((c) => !c.paint).map((c) => button(c.name, me.animal === c.id, () => change({ animal: c.id }), { animal: c.id }))),
   ] : Object.entries(TABS[tab]).map(([key, f]) => field(key, f))));
   $('fields').scrollTop = top;
   shown = tab;
@@ -144,6 +144,7 @@ for (const [label, act] of [
   ['버릇', () => { bot.tell = !bot.tell; }], ['패 버리기', () => bot.reach(new THREE.Vector3(0, 0.1, 0), 0.75)], ['속임수', () => bot.move('cheat', 3)], ['딴짓', () => bot.move('fidget', 3)],
 ]) $('act').append(Object.assign(document.createElement('button'), { textContent: label, onclick: act }));
 
+await prepareFigures(Object.values(CAST));
 seat();
 draw();
 renderer.setAnimationLoop(() => {

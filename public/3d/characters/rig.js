@@ -1,6 +1,6 @@
 /**
  * 캐릭터 설정(cast/*.js)을 받아 3D 로 만들고 공통 움직임(motion.js)을 입힌다.
- * 얼굴은 -z 를 본다. 3D 파일 없이 공과 원뿔을 붙여 만든다.
+ * 얼굴은 -z 를 본다.
  */
 import * as THREE from 'three';
 import * as yeonhwa from './figures/yeonhwa/index.js';
@@ -9,7 +9,19 @@ import { paintFace } from './paint.js';
 import { bodyY, GAZE, HAND, idleLook, moveWeights, reachWeight, TELLS } from './motion.js';
 
 /** 공과 원뿔 대신 통째로 만든 인물. 캐릭터의 figure 에 이름을 적는다 */
-const FIGURES = { yeonhwa, yoyo };
+const FIGURES = { yeonhwa, yoyo, 'yoyo-b': yoyo };
+let loading;
+
+/** 필요한 화면에서만 모델과 로더를 받는다. 실패하면 기존 요요를 쓴다. */
+export async function prepareFigures(defs) {
+  if (defs.some((def) => def.figure === 'yoyo-b')) {
+    loading ??= import('./figures/yoyo-b/index.js').then(async (figure) => {
+      await figure.load();
+      FIGURES['yoyo-b'] = figure;
+    }).catch((error) => console.warn('요요 B를 불러오지 못했습니다.', error));
+    await loading;
+  }
+}
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** 플레이어 눈 위치 (월드 좌표) */
@@ -198,6 +210,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0) {
     tell: false,
     gaze: 'away',
     dispose() {
+      figure?.dispose?.();
       face.dispose?.();
       root.traverse((m) => { if (m.isMesh) { if (m.geometry !== ball) m.geometry.dispose(); m.material.dispose(); } });
     },

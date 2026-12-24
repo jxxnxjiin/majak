@@ -7,7 +7,7 @@ import { layoutTable, relOf } from './layout.js';
 import { createTableView } from './tableView.js';
 import { createRiichiSticks, createRoom } from './room.js';
 import { CAST, defOf, loadMe, SEATED } from './characters/index.js';
-import { createCharacter, drawPortraits, EYE } from './characters/rig.js';
+import { createCharacter, drawPortraits, EYE, prepareFigures } from './characters/rig.js';
 import { becomePlayer, connect, forgetSession, playerId, sessionId } from './connection.js';
 import { animalOf, createLobby } from './lobby.js';
 import { createReplay } from './replay.js';
@@ -51,8 +51,9 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
-const portraits = drawPortraits(renderer, Object.values(CAST).filter((c) => !c.figure || SEATED.includes(c.id)));
 const me = loadMe();
+await prepareFigures([...SEATED.map((id) => CAST[id]), ...(me ? [defOf(me)] : [])]);
+const portraits = drawPortraits(renderer, Object.values(CAST).filter((c) => !c.figure || SEATED.includes(c.id)));
 const myFace = me && Object.values(drawPortraits(renderer, [defOf(me)]))[0]; // 꾸민 내 얼굴. 없으면 필살기의 동물
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 resize();

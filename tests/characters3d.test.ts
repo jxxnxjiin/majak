@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 // @ts-expect-error 브라우저용 JS 라 타입 선언이 없음
 import { CAST, SEATED } from '../public/3d/characters/index.js';
 // @ts-expect-error 브라우저용 JS 라 타입 선언이 없음
@@ -51,4 +51,23 @@ test('레시피: 모르는 값은 기본값이 되고, 시작 모습과 아무�
 
 test('눈동자 색은 들킴 신호(주황, 빨강)와 헷갈리지 않는다', () => {
   for (const c of FIELDS.iris.colors) assert.ok((c >> 16) < 0x90, c.toString(16));
+});
+
+test('요요 B의 GLB에는 표정과 스킨이 있고 별도 해독기가 필요 없다', () => {
+  const file = readFileSync(new URL('../public/3d/characters/figures/yoyo-b/yoyo.glb', import.meta.url));
+  assert.ok(file.length <= 3_000_000);
+  assert.equal(file.toString('ascii', 0, 4), 'glTF');
+  assert.equal(file.readUInt32LE(4), 2);
+  assert.equal(file.readUInt32LE(8), file.length);
+  const scene = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)));
+  assert.deepEqual(scene.extensionsRequired ?? [], []);
+  const parts = Object.fromEntries(scene.meshes.map((m: { name: string }) => [m.name, m]));
+  for (const name of ['Lids', 'Eyes']) {
+    assert.deepEqual(parts[name].extras.targetNames, ['blink', 'happy', 'sad']);
+    assert.equal(parts[name].primitives[0].targets.length, 3);
+  }
+  assert.deepEqual(parts.Face.extras.targetNames, ['happy', 'sad']);
+  const sleeve = parts.Sleeve.primitives[0].attributes;
+  assert.ok('JOINTS_0' in sleeve && 'WEIGHTS_0' in sleeve);
+  assert.ok(scene.skins[0].joints.length >= 4);
 });
