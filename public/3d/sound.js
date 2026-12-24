@@ -76,17 +76,17 @@ export const sigh = ready(() => melody([392, 349.2, 311.1, 233.1], 0.2, 0.45, 0.
 /** 시간이 얼마 안 남았을 때 */
 export const tick = ready(() => tone([1150, 900], 0.05, 0.4, { type: 'square' }));
 
-/** 울음소리: 야옹, 멍, 삐약 (나는 없음) */
+/** 외치기 전에 나는 소리: 야옹, 연화의 현 퉁기는 소리, 삐약 (나는 없음) */
 const CRIES = [
   () => {},
   () => { tone([520, 980, 860, 430], 0.42, 0.2, { type: 'triangle', attack: 0.05 }); tone([1040, 1960, 1720, 860], 0.4, 0.05, { type: 'sawtooth', attack: 0.05 }); },
-  () => [0, 0.17].forEach((d) => { const at = audio.currentTime + d; tone([330, 420, 130], 0.13, 0.4, { type: 'triangle', at }); hiss({ at, seconds: 0.09, frequency: 700, gain: 0.5 }); }),
+  () => [587.3, 880].forEach((f, i) => { const at = audio.currentTime + i * 0.09; tone([f * 1.02, f], 0.5, 0.26, { type: 'triangle', at }); tone([f * 2], 0.22, 0.07, { type: 'sawtooth', at }); }),
   () => [0, 0.13].forEach((d) => tone([2100, 3300, 2500], 0.1, 0.16, { at: audio.currentTime + d })),
 ];
 export const cry = ready((rel) => CRIES[rel]());
 
-/** 목소리 높이: 나, 냥봇, 멍봇, 삐봇 */
-const PITCH = [1, 1.6, 0.8, 2];
+/** 목소리 높이: 나, 냥봇, 연화, 삐봇 */
+const PITCH = [1, 1.6, 1.15, 2];
 /** 울음소리 다음에, 브라우저에 있는 한국어 목소리로 외친다. 목소리가 없으면 울음소리만 */
 export function say(text, rel) {
   if (!audio || !volume.sound) return;

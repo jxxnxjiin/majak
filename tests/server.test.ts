@@ -131,7 +131,7 @@ test('서버: 세션 id 로 패산을 계산할 수 없다', async () => {
     await c.opened;
     c.send({ type: 'new' });
     const { id, seat, names } = await c.next('session');
-    assert.deepEqual([1, 2, 3].map((r) => names[(seat + r) % 4]), ['냥봇', '멍봇', '삐봇']);
+    assert.deepEqual([1, 2, 3].map((r) => names[(seat + r) % 4]), ['냥봇', '연화', '삐봇']);
     const { view, tells } = await c.next('view');
     const guess = startRound(nextRoundConfig(startMatch({ seed: id }))).state;
     assert.notDeepEqual(guess.hands[seat].concealed, view.hand.concealed);

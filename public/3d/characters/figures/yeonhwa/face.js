@@ -1,4 +1,4 @@
-import {T,group,grid,mesh,loft,arc,mat,skin,shadow,ink,gold,bright,jade,ruby,coral,oval,tube,at,C,v,mix,clamp,smooth,gauss,sin,cos,sqrt,PI,tau,abs,pow,max,min} from './mesh.js';
+import {batch,T,group,grid,mesh,loft,arc,mat,skin,shadow,ink,gold,bright,jade,ruby,coral,oval,tube,at,C,v,mix,clamp,smooth,gauss,sin,cos,sqrt,PI,tau,abs,pow,max,min} from './mesh.js';
 const skull=[
  [-.553,.005,.01,.211],[-.543,.056,.098,.202],[-.514,.109,.188,.166],[-.47,.17,.251,.136],[-.405,.24,.32,.094],[-.34,.301,.37,.058],[-.26,.361,.415,.025],[-.16,.416,.451,.006],[-.08,.437,.467,-.004],[0,.444,.463,-.012],[.105,.451,.476,-.014],[.22,.46,.49,-.026],[.34,.448,.483,-.043],[.48,.395,.43,-.054],[.58,.308,.347,-.06],[.66,.17,.21,-.07],[.695,.004,.005,-.07]
 ];
@@ -50,6 +50,16 @@ function irisTexture([base,glow,rim]){
  }
  ctx.putImageData(p,0,0);let map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.ClampToEdgeWrapping;return map
 }
+// 표정: 보통, 웃음, 시무룩의 세 모양을 만들어 두고 섞는다
+const feelings=[],browSkin=mat(0xffffff);
+function feel(g,build){
+ const [base,...more]=[0,1,2].map(k=>{const p=group(g);p.userData.dynamic=true;build(p,k);batch(p);return p});
+ base.children.filter(o=>o.isMesh).forEach((o,i)=>{
+  for(const attr of ['position','normal'])o.geometry.morphAttributes[attr]=more.map(p=>p.children.filter(c=>c.isMesh)[i].geometry.attributes[attr]);
+  o.updateMorphTargets();feelings.push(o)
+ });
+ more.forEach(p=>p.removeFromParent())
+}
 function eyes(g){
  const maps=Object.fromEntries(Object.entries(IRIS).map(([k,c])=>[k,irisTexture(c)]));
  let eyemat=new T.MeshBasicMaterial({map:maps.away,side:T.DoubleSide,vertexColors:true}),lash=mat(0x230e1e,.62),fold=mat(0xbf766a),blinks=[];
@@ -91,12 +101,15 @@ function eyes(g){
   tube(g,fold,t=>{let p=point(t,0);p[2]+=.002;return p},t=>.0035*sin(PI*t),32);
   tube(g,lash,t=>{let p=point(.46+t*.54,0);p[2]+=.004;return p},t=>.0037*sin(PI*t),20);
   tube(g,fold,t=>{let [x,y]=point(.026+t*.937);y+=.022*sin(PI*t)+.006;return [x,y,front(x,y)+.004]},t=>.0021*sin(PI*t),32);
-  const brow=(u,t)=>{
+  const brow=(k,u,t)=>{
    let x=.083+.282*u,y=.121+.031*sin(2.53*u)-.025*pow(u,5)+.001*u+(t-.5)*(.027-.02*u)*smooth((1-u)*5)*smooth(.24+u*12);
+   y+=(k===1?.014*sin(PI*u):k===2?mix(.03,-.016,u):0); // 웃으면 둥글게, 시무룩하면 안쪽이 올라간다
    return [s*x,y,front(x,y)+.005]
   };
-  grid(g,mat(0xffffff),38,4,brow,(x,y,z,u,t)=>C(0x2c1522).lerp(C(0x824337),.62*gauss(u,.128)));
-  for(let i=0;i<24;i++)tube(g,ink,t=>brow((i+.9*t)/25,.04+t*.98),t=>.0012*sin(t*PI),5,4);
+  feel(g,(p,k)=>{
+  grid(p,browSkin,38,4,(u,t)=>brow(k,u,t),(x,y,z,u,t)=>C(0x2c1522).lerp(C(0x824337),.62*gauss(u,.128)));
+  for(let i=0;i<24;i++)tube(p,ink,t=>brow(k,(i+.9*t)/25,.04+t*.98),t=>.0012*sin(t*PI),5,4)
+  });
  }
  return {
   blink:b=>blinks.forEach(obj=>obj.morphTargetInfluences[0]=b),
@@ -124,15 +137,21 @@ export function face(g){
   oval(drop,gold,[0,-.09,0],.021);oval(drop,jade,[0,-.149,0],.025,.052,.025);
   oval(drop,bright,[0,-.2,0],.009)
  }
+ const lipTop=mat(0xffffff,.52),lipLow=mat(0xffffff,.385),lipLine=mat(0x66182c);
+ feel(g,(g,k)=>{
+ const wide=[.14,.162,.122][k],curl=d=>[0,.036,-.03][k]*pow(abs(d),1.7)-[0,.012,-.008][k];
  const line=x=>-.306+.024*x*x+.004*x-.002*cos(x*PI*2);
  for(let top of [true,false]){
-  grid(g,mat(0xffffff,top?.52:.385),72,14,(u,t)=>{
-    let d=u*2-1,q=1-d*d,x=d*.14,y=line(d)+q*(top?(t*(.023+.009*gauss(abs(d)-.28,.22))+.001):(-.005-.036*t));
+  grid(g,top?lipTop:lipLow,72,14,(u,t)=>{
+    let d=u*2-1,q=1-d*d,x=d*wide,y=line(d)+curl(d)+q*(top?(t*(.023+.009*gauss(abs(d)-.28,.22))+.001):(-.005-.036*t));
     let z=front(x,y)+q*((top?.024:.022)*(1-t)+(top?.014:.021)*sin(PI*t))+.001;
     return [x,y,z]
   },(x,y,z,u,t)=>C(top?0x9d2e3e:0xb82942).lerp(C(top?0xec5760:0xff9380),sin(t*2.2)*sin(PI*u)).lerp(C(0xffd6ae),top?0:.59*G(x,t,-.027,.48,.039,.079)));
  }
- grid(g,mat(0x66182c),56,4,(u,t)=>{let d=2*u-1,x=d*.14,y=line(d)+(1-d*d)*mix(-.008,.002,t);return[x,y,front(x,y)+.002+.023*(1-d*d)]});
+ grid(g,lipLine,56,4,(u,t)=>{let d=2*u-1,x=d*wide,y=line(d)+curl(d)+(1-d*d)*mix(-.008,.002,t);return[x,y,front(x,y)+.002+.023*(1-d*d)]});
+ });
  oval(g,ink,[.273,-.124,front(.273,-.124)],.0056,.0056,.004);
+ const own=feelings.splice(0); // 머리마다 따로
+ look.feel=(smile,sad)=>own.forEach(o=>{o.morphTargetInfluences[0]=smile;o.morphTargetInfluences[1]=sad});
  return look
 }

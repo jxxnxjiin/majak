@@ -39,13 +39,17 @@ export function createHead() {
   proxy(head, 0.1, 0.6, 0.4);
   const sway = [];
   inner.traverse((o) => { if (o.name === 'pendant' || o.name === 'wisp') sway.push(o); });
-  let mood = null;
+  let mood = null, smile = 0, sad = 0;
   return {
     head,
     setMood: (next) => { mood = next ?? null; },
     setGaze: eyes.gaze,
     blink(t) {
-      eyes.blink(mood ? 1 : Math.max(0, 1 - Math.abs((t % 3.7) - 0.09) / 0.09));
+      smile += ((mood === 'happy') - smile) * 0.12;
+      sad += ((mood === 'sad') - sad) * 0.12;
+      eyes.feel(smile, sad);
+      inner.rotation.x = 0.05 * smile - 0.2 * sad; // 지면 고개를 떨군다
+      eyes.blink(Math.max(0.42 * smile + 0.5 * sad, 1 - Math.abs((t % 3.7) - 0.09) / 0.09));
       sway.forEach((o, i) => { o.rotation.z = (o.name === 'wisp' ? 0.022 : 0.05) * Math.sin(t * 2.4 + i * 2); });
     },
     dispose: eyes.dispose,

@@ -582,16 +582,18 @@ addEventListener('keydown', (e) => {
 
 // ---------- 매 프레임 ----------
 
-/** 상대 명패를 가슴 앞에 붙인다. 화면 밖으로는 나가지 않게, 등 뒤에 있으면 숨김 */
+/** 상대 명패를 가슴 앞에 붙인다. 맞은편은 몸이 작게 보여 손동작을 가리므로 옆에 둔다. 화면 밖으로는 나가지 않게, 등 뒤에 있으면 숨김 */
 const platePoint = new THREE.Vector3();
 function placePlates() {
   for (const b of bots) {
     const plate = hud.plates[b.seat];
     platePoint.copy(b.headPosition());
-    platePoint.y -= 1.6;
+    const aside = b.seat === 2;
+    platePoint.y -= aside ? 0.9 : 1.6;
+    if (aside) platePoint.x -= 1.9; // 손을 들어 올렸을 때의 팔꿈치까지
     platePoint.project(camera);
     const w = plate.offsetWidth / 2 + 8;
-    const x = THREE.MathUtils.clamp((platePoint.x + 1) / 2 * innerWidth, w, innerWidth - w);
+    const x = THREE.MathUtils.clamp((platePoint.x + 1) / 2 * innerWidth - (aside ? w : 0), w, innerWidth - w);
     const y = Math.max(plate.offsetHeight / 2 + 6, (1 - platePoint.y) / 2 * innerHeight);
     plate.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
     plate.style.visibility = platePoint.z < 1 && Math.abs(platePoint.x) < 1.25 ? '' : 'hidden';

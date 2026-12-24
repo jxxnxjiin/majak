@@ -21,7 +21,7 @@ test('연습: 시키는 행동은 고를 수 있는 것이고, 설명 없이 멈
   }
 });
 
-test('연습: 3판에서 뽑은 4삭은 설명대로 정말 위험하고, 멍봇은 6삭을 들고 있다', () => {
+test('연습: 3판에서 뽑은 4삭은 설명대로 정말 위험하고, 연화는 6삭을 들고 있다', () => {
   const { frames, info } = lessons()[2];
   const peek = frames.find((f) => f.want?.type === 'peek')!.want as { tile: number };
   assert.equal(peek.tile >> 2, 23);
