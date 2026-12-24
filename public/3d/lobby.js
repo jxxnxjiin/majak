@@ -17,8 +17,8 @@ const stored = (key) => localStorage.getItem(`majak3d.${key}`);
 /** 고른 필살기의 동물 */
 export const animalOf = (skill) => CHARACTERS.find((c) => c.skill === skill).animal;
 
-/** play(길이, 필살기, 난이도), learn() 첫판 연습, resume(), rename(이름), login() 창 열기, logout(). portraits: 동물별 그림 */
-export function createLobby({ play, learn, resume, rename, login, logout, portraits }) {
+/** play(길이, 필살기, 난이도), learn() 첫판 연습, resume(), rename(이름), login() 창 열기, logout(). portraits: 동물별 그림, myFace: 꾸민 내 얼굴 */
+export function createLobby({ play, learn, resume, rename, login, logout, portraits, myFace }) {
   const root = document.getElementById('lobby');
   let picked = stored('skill') === 'swap' ? 'swap' : 'peek';
 
@@ -31,8 +31,11 @@ export function createLobby({ play, learn, resume, rename, login, logout, portra
   const loginButton = button('link', () => (member ? logout() : login()), ''), who = el('div', 'who');
   const face = el('span', 'face'), record = el('div', 'record');
 
-  const portrait = (animal) => { const i = el('img'); i.src = portraits[animal]; i.alt = ''; return i; };
-  const showFace = () => face.replaceChildren(portrait(animalOf(picked)));
+  const image = (src) => { const i = el('img'); i.src = src; i.alt = ''; return i; };
+  const portrait = (animal) => image(portraits[animal]);
+  const dressUp = el('a', 'link', '내 캐릭터 꾸미기');
+  dressUp.href = 'characters.html';
+  const showFace = () => face.replaceChildren(myFace ? image(myFace) : portrait(animalOf(picked)));
   const cards = CHARACTERS.map((c) => {
     const input = el('input');
     Object.assign(input, { type: 'radio', name: 'character', checked: c.skill === picked });
@@ -77,7 +80,7 @@ export function createLobby({ play, learn, resume, rename, login, logout, portra
       member = account;
       if (account) { name.value = account.name; store('name', account.name); }
       loginButton.textContent = account ? '로그아웃' : '로그인 · 회원 가입';
-      who.replaceChildren(el('span', '', account ? `아이디 ${account.loginId}` : '손님'), loginButton);
+      who.replaceChildren(el('span', '', account ? `아이디 ${account.loginId}` : '손님'), dressUp, loginButton);
     },
     clearName() { name.value = ''; store('name', ''); },
     setOnline(ok) { for (const b of [go, south, east, lesson]) b.disabled = !ok; },

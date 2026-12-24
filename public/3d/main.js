@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { layoutTable, relOf } from './layout.js';
 import { createTableView } from './tableView.js';
 import { createRiichiSticks, createRoom } from './room.js';
-import { CAST, SEATED } from './characters/index.js';
+import { CAST, defOf, loadMe, SEATED } from './characters/index.js';
 import { createCharacter, drawPortraits, EYE } from './characters/rig.js';
 import { becomePlayer, connect, forgetSession, playerId, sessionId } from './connection.js';
 import { animalOf, createLobby } from './lobby.js';
@@ -52,6 +52,8 @@ function resize() {
 }
 addEventListener('resize', resize);
 const portraits = drawPortraits(renderer, Object.values(CAST));
+const me = loadMe();
+const myFace = me && Object.values(drawPortraits(renderer, [defOf(me)]))[0]; // 꾸민 내 얼굴. 없으면 필살기의 동물
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 resize();
 
@@ -294,7 +296,7 @@ function setMode(next) {
 }
 
 /** 결과창에 나올 얼굴 */
-const showFaces = (skill) => Object.assign(hud.faces, [animalOf(skill), ...SEATED].map((a) => portraits[a]));
+const showFaces = (skill) => Object.assign(hud.faces, [myFace ?? portraits[animalOf(skill)], ...SEATED.map((id) => portraits[id])]);
 
 /** 탁자를 치우고 상대를 가만히 앉혀 둔다 */
 function clearTable() {
@@ -326,6 +328,7 @@ function refreshLobby() {
 
 const lobby = createLobby({
   portraits,
+  myFace,
   rename: (name) => server.rename(name),
   login: () => hud.showLogin((type, loginId, password) => server.signIn(type, loginId, password, localStorage.getItem('majak3d.name') ?? '')),
   logout() {

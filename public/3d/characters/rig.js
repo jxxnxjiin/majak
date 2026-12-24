@@ -3,7 +3,12 @@
  * 얼굴은 -z 를 본다. 3D 파일 없이 공과 원뿔을 붙여 만든다.
  */
 import * as THREE from 'three';
+import * as yeonhwa from './figures/yeonhwa/index.js';
+import { paintFace } from './paint.js';
 import { bodyY, GAZE, HAND, idleLook, moveWeights, reachWeight, TELLS } from './motion.js';
+
+/** 공과 원뿔 대신 통째로 만든 인물. 캐릭터의 figure 에 이름을 적는다 */
+const FIGURES = { yeonhwa };
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** 플레이어 눈 위치 (월드 좌표) */
@@ -23,17 +28,78 @@ function add(parent, geo, material, [x, y, z], scale = 1, rotation = [0, 0, 0]) 
 }
 const on = (x, y, out = 0) => [x, y, -Math.sqrt(Math.max(0, R * R - x * x - y * y)) - out];
 
+/** 머리 겉면에 붙인다. 납작한 면(-z)이 바깥을 보게 돌린 뒤 roll 만큼 기울인다 */
+function stick(parent, geo, material, [x, y], out, scale = 1, roll = 0) {
+  const at = new THREE.Vector3(...on(x, y)), normal = at.clone().normalize();
+  const m = add(parent, geo, material, at.addScaledVector(normal, out).toArray(), scale);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), normal);
+  m.rotateZ(roll);
+  return m;
+}
+
 /** 캐릭터 파일의 face, hat, outfit 이 받는 도구 */
 const createKit = ({ colors }) => ({
-  THREE, add, soft, on, ball,
+  THREE, add, stick, soft, on, ball,
   mats: {
     ...Object.fromEntries(Object.entries(colors).map(([k, c]) => [k, soft(c)])),
     dark: soft(0x2a1c18), pink: soft(0xff9aa2),
   },
 });
 
+/** 사람 머리: 턱선이 있는 머리통에 paint.js 의 그림을 붙인다. 돌려주는 것은 createHead 와 같다 */
+function createPaintedHead(def, kit, detail) {
+  const head = new THREE.Group(), geo = new THREE.SphereGeometry(1, detail > 512 ? 180 : 90, detail > 512 ? 130 : 64), pos = geo.attributes.position, uv = geo.attributes.uv;
+  const step = THREE.MathUtils.smoothstep;
+  /** 콧대에서 코끝까지 점점 솟았다가 인중에서 뚝 떨어진다 */
+  const nose = (x, y) => {
+    const tip = step(y, -0.3, -0.225), rise = 1 - step(y, -0.2, 0.1), width = def.nose.width * (0.62 + 0.38 * rise ** 2);
+    return def.nose.height * tip * (0.12 * (1 - step(y, 0, 0.2)) + 0.88 * rise ** 1.4) * Math.exp(-((x / width) ** 2));
+  };
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), low = Math.max(0, -y - 0.22) / 0.78, front = Math.max(0, -z); // 볼은 통통하게 두고 턱만 모은다
+    uv.setXY(i, 0.5 - x / 2, 0.5 + y / 2); // 정면에서 본 그대로 붙인다
+    pos.setXYZ(i, x * (1 - def.jaw * low ** 1.25), y * (1 + 0.07 * low), z * (1 - 0.25 * def.jaw * low) - 0.05 * front * low - (z < 0 ? nose(x, y) : 0));
+  }
+  geo.computeVertexNormals();
+  const skinMat = kit.mats.fur;
+  skinMat.emissive.setHex(def.colors.fur); // 얼굴에 짙은 그늘이 지지 않게 살짝 밝힌다
+  skinMat.emissiveIntensity = 0.1;
+  add(head, geo, skinMat, [0, 0, 0], [R * 0.97, R, R]);
+  // 앞면만 떼어 살짝 띄운 투명 막
+  const front = geo.clone(), index = [];
+  for (let i = 0; i < geo.index.count; i += 3) {
+    const tri = [0, 1, 2].map((k) => geo.index.getX(i + k));
+    if (tri.every((v) => pos.getZ(v) < -0.12)) index.push(...tri);
+  }
+  front.setIndex(index);
+  const mat = new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.75, emissive: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2 });
+  const skin = add(head, front, mat, [0, 0, 0], [R * 0.974, R * 1.004, R * 1.004]);
+  skin.castShadow = false;
+  def.face(head, kit);
+
+  const cache = new Map(), state = { mood: null, gaze: 'away', closed: false };
+  const texture = (canvas) => Object.assign(new THREE.CanvasTexture(canvas), { colorSpace: THREE.SRGBColorSpace, anisotropy: 8 });
+  const show = () => {
+    const key = `${state.mood} ${state.gaze} ${state.closed}`;
+    if (!cache.has(key)) { const { color, shine } = paintFace(def.paint, state, detail); cache.set(key, [texture(color), texture(shine)]); }
+    [mat.map, mat.emissiveMap] = cache.get(key);
+  };
+  const set = (name, value) => { if (state[name] !== value) { state[name] = value; show(); } };
+  show();
+  mat.needsUpdate = true;
+  return {
+    head,
+    setMood: (mood) => set('mood', mood ?? null),
+    setGaze: (gaze) => set('gaze', gaze),
+    blink: (t) => set('closed', t % 3.7 < 0.13),
+    dispose: () => { for (const pair of cache.values()) for (const x of pair) x.dispose(); },
+  };
+}
+
 /** 머리 하나: 털, 얼굴, 눈. 표정(null / 'happy' / 'sad'), 눈 색, 깜빡임을 바꿀 수 있다 */
-function createHead(def, kit) {
+function createHead(def, kit, detail = 1024) {
+  if (def.figure) return FIGURES[def.figure].createHead();
+  if (def.paint) return createPaintedHead(def, kit, detail);
   const head = new THREE.Group(), { dark, pink, fur } = kit.mats, { gap, height, size } = def.eyes;
   add(head, ball, fur, [0, 0, 0], [R * 1.06, R, R]);
   def.face(head, kit);
@@ -61,7 +127,7 @@ function createHead(def, kit) {
   return {
     head,
     setMood,
-    setEyeColor: (hex) => eyeMat.color.setHex(hex),
+    setGaze: (gaze) => eyeMat.color.setHex(GAZE[gaze].eye),
     /** 가끔 눈을 깜빡인다 */
     blink(t) { const k = t % 3.7 < 0.13 ? 0.1 : 1; for (const e of eyes) e.open.scale.y = size * k; },
   };
@@ -69,6 +135,7 @@ function createHead(def, kit) {
 
 /**
  * 캐릭터를 자리에 앉힌다. seat: 1 = 오른쪽, 2 = 맞은편, 3 = 왼쪽
+ * side: 딴 데 볼 때 고개를 돌려 두는 각도. 맞은편은 가만히 있어도 나를 향하므로 옆으로 돌린다
  * 게임(main.js)이 쓰는 것:
  *   tell               버릇이 나오는 중인가 (true/false, 서버가 정함)
  *   gaze               'away' 딴 데 봄 / 'turning' 고개를 돌리는 중 / 'watching' 나를 쳐다봄 (서버가 정함)
@@ -77,7 +144,7 @@ function createHead(def, kit) {
  *   mood(기분)         'happy' 화료 / 'sad' 방총, 들킴 / null 보통
  *   update(t, dt)      매 프레임 호출
  */
-export function createCharacter(def, seat) {
+export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0) {
   const kit = createKit(def), { mats } = kit;
   const root = new THREE.Group(); // 클릭 판정에도 쓴다
   root.rotation.y = seat * Math.PI / 2;
@@ -85,23 +152,29 @@ export function createCharacter(def, seat) {
   const body = new THREE.Group();
   body.position.set(0, 0, 5.5);
   root.add(body);
-  add(body, ball, mats.coat, [0, 0.1, 0], [0.98, 1.3, 0.85]);
-  add(body, ball, mats.light, [0, 0.35, -0.22], [0.6, 0.85, 0.7]);
-  def.outfit?.(body, kit);
+  const figure = def.figure && FIGURES[def.figure].createBody(root, body);
+  if (!figure) {
+    add(body, ball, mats.coat, [0, 0.1, 0], [0.98 * def.build, 1.3, 0.85]);
+    add(body, ball, mats.light, [0, 0.35, -0.22], [0.6, 0.85, 0.7]);
+    def.outfit?.(body, kit);
+  }
   const face = createHead(def, kit), { head } = face;
-  head.position.set(0, 1.85, -0.15);
+  head.position.set(0, def.paint ? 2.26 : 1.85, -0.15);
+  if (def.paint) head.scale.setScalar(0.92); // 사람은 머리를 조금 작게, 목이 보이게 올린다
+  if (def.paint) add(body, new THREE.CylinderGeometry(0.17, 0.215, 0.7, 24), mats.fur, [0, 1.45, -0.06]);
+  if (figure) head.position.set(...figure.headAt);
   body.add(head);
-  def.hat?.(head, kit);
+  if (!figure) def.hat?.(head, kit);
 
   // 팔: 어깨와 손 위치만 정하면 그 사이를 원기둥으로 잇는다
   const arms = [-1, 1].map((side) => {
-    const rest = new THREE.Vector3(side * HAND.rest[0], HAND.rest[1], HAND.rest[2]);
+    const [x, y, z] = figure?.rest ?? HAND.rest, rest = new THREE.Vector3(side * x, y, z);
     return {
       shoulder: new THREE.Vector3(side * 0.72, 0.75, 5.35),
       rest,
       pos: rest.clone(),
-      limb: add(root, new THREE.CylinderGeometry(0.17, 0.27, 1, 16), mats.coat, [0, 0, 0]),
-      hand: add(root, ball, mats.fur, [0, 0, 0], [0.24, 0.2, 0.26]),
+      limb: !figure && add(root, new THREE.CylinderGeometry(0.17, 0.27, 1, 16), mats.coat, [0, 0, 0]),
+      hand: !figure && add(root, ball, mats.fur, [0, 0, 0], [0.24, 0.2, 0.26]),
     };
   });
 
@@ -109,8 +182,6 @@ export function createCharacter(def, seat) {
   root.updateMatrixWorld();
   const toPlayer = root.worldToLocal(EYE.clone()).sub(root.worldToLocal(head.getWorldPosition(new THREE.Vector3())));
   const facing = { x: Math.atan2(toPlayer.y, Math.hypot(toPlayer.x, toPlayer.z)), y: Math.atan2(-toPlayer.x, -toPlayer.z) };
-  // 맞은편은 가만히 있어도 나를 향하므로, 딴 데 볼 때 고개를 옆으로 돌려 둔다
-  const side = seat === 2 ? 0.55 : 0;
 
   let reaching = null, moving = null, happy = false;
   const chest = new THREE.Vector3(...HAND.chest);
@@ -124,6 +195,10 @@ export function createCharacter(def, seat) {
     hint: def.hint,
     tell: false,
     gaze: 'away',
+    dispose() {
+      face.dispose?.();
+      root.traverse((m) => { if (m.isMesh) { if (m.geometry !== ball) m.geometry.dispose(); m.material.dispose(); } });
+    },
     headPosition: () => head.getWorldPosition(new THREE.Vector3()),
     reach(world, seconds) {
       reaching = { to: root.worldToLocal(world.clone()).add(new THREE.Vector3(0, 0.3, 0.12)), seconds, time: 0 };
@@ -141,8 +216,8 @@ export function createCharacter(def, seat) {
       face.blink(p);
       body.position.y = bodyY(t, p, happy);
       body.position.x = bodyX;
-      const { toward, eye } = GAZE[this.gaze];
-      face.setEyeColor(eye);
+      const { toward } = GAZE[this.gaze];
+      face.setGaze(this.gaze);
       for (const axis of ['x', 'y']) {
         const target = look[axis] + (facing[axis] - look[axis]) * toward;
         head.rotation[axis] += (target - head.rotation[axis]) * Math.min(1, dt * 7);
@@ -166,7 +241,8 @@ export function createCharacter(def, seat) {
         right.pos.lerp(right.rest, w.back);
         if (f >= 1) moving = null;
       }
-      for (const a of arms) {
+      if (figure) arms.forEach((a, i) => figure.place(i, a.pos));
+      else for (const a of arms) {
         a.hand.position.copy(a.pos);
         dir.subVectors(a.shoulder, a.pos);
         a.limb.position.addVectors(a.shoulder, a.pos).multiplyScalar(0.5);
@@ -178,20 +254,26 @@ export function createCharacter(def, seat) {
 }
 
 /** 캐릭터별 초상화 { id: data URL }. 게임 화면과 같은 렌더러를 잠깐 빌려 쓴다. 부른 쪽이 크기를 되돌려야 한다 */
-export function drawPortraits(renderer, defs) {
-  const SIZE = 192;
+export function drawPortraits(renderer, defs, SIZE = 192) {
   renderer.setPixelRatio(1);
   renderer.setSize(SIZE, SIZE, false);
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
   camera.position.set(-0.5, 0.25, -3.9);
   camera.lookAt(0, 0.1, 0);
+  const wide = new THREE.PerspectiveCamera(38, 1, 0.1, 20); // 사람은 머리 모양과 모자까지 보이게
+  wide.position.set(-0.7, 0.35, -3.9);
+  wide.lookAt(0, 0.12, 0);
   return Object.fromEntries(defs.map((def) => {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x7c1a14);
     const key = new THREE.DirectionalLight(0xfff0dd, 2.6);
     key.position.set(-2, 3, -4);
-    scene.add(createHead(def, createKit(def)).head, key, new THREE.HemisphereLight(0xffffff, 0x8a5a44, 2));
-    renderer.render(scene, camera);
+    const kit = createKit(def), face = createHead(def, kit, 256);
+    if (def.paint) def.hat?.(face.head, kit);
+    scene.add(face.head, key, new THREE.HemisphereLight(0xffffff, 0x8a5a44, 2));
+    renderer.render(scene, def.paint ? wide : camera);
+    face.dispose?.();
+    scene.traverse((m) => { if (m.isMesh) { if (m.geometry !== ball) m.geometry.dispose(); m.material.dispose(); } });
     const c = document.createElement('canvas');
     c.width = c.height = SIZE;
     c.getContext('2d').drawImage(renderer.domElement, 0, 0);

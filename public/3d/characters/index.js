@@ -1,15 +1,29 @@
-/** 등장인물 목록. 새 캐릭터는 cast/ 에 파일을 만들고 여기에 한 줄씩 더한다 */
-import boss from './cast/boss.js';
+/** 등장인물 목록. 새 동물은 cast/ 에 파일을 만들고 여기에 한 줄씩 더한다 */
 import cat from './cast/cat.js';
 import chick from './cast/chick.js';
 import dog from './cast/dog.js';
 import fox from './cast/fox.js';
-import madam from './cast/madam.js';
+import otter from './cast/otter.js';
 import owl from './cast/owl.js';
 import raccoon from './cast/raccoon.js';
+import yeonhwa from './cast/yeonhwa.js';
+import { fromRecipe, normalize, PRESETS } from './recipe.js';
 
-/** id → 설정 */
-export const CAST = Object.fromEntries([cat, dog, chick, owl, raccoon, fox, madam, boss].map((c) => [c.id, c]));
+const people = Object.entries(PRESETS).map(([id, p]) => fromRecipe(id, p.name, p.recipe));
+/** id → 설정. 동물은 cast/ 의 파일, 사람은 recipe.js 의 레시피 */
+export const CAST = Object.fromEntries([cat, dog, chick, owl, raccoon, fox, otter, yeonhwa, ...people].map((c) => [c.id, c]));
+
+const KEY = 'majak3d.me';
+/** 꾸민 내 모습. 없으면 null. { animal } 이거나 { recipe } */
+export function loadMe() {
+  try {
+    const me = JSON.parse(localStorage.getItem(KEY));
+    if (typeof me?.animal === 'string' && Object.hasOwn(CAST, me.animal) && !CAST[me.animal].paint) return { animal: me.animal };
+    return me?.recipe ? { recipe: normalize(me.recipe) } : null;
+  } catch { return null; }
+}
+export const saveMe = (me) => localStorage.setItem(KEY, JSON.stringify(me));
+export const defOf = (me) => (me.animal ? CAST[me.animal] : fromRecipe('me', '나', me.recipe));
 
 /** 탁자에 앉는 순서: 오른쪽, 맞은편, 왼쪽. 여기만 바꾸면 갈아 끼워진다 */
-export const SEATED = ['cat', 'dog', 'chick'];
+export const SEATED = ['cat', 'yeonhwa', 'chick'];
