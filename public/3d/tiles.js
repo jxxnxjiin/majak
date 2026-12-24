@@ -1,6 +1,7 @@
 /** 패 모델. 번호 체계는 src/core/tiles.ts 와 같음 (id = kind*4 + copy, 적5 = 16/52/88). */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { W, H, D } from './layout.js';
 
@@ -8,11 +9,17 @@ const kindOf = (id) => id >> 2;
 const isRed = (id) => id === 16 || id === 52 || id === 88;
 
 const BACK = 0.09; // 뒷면 색 판의 두께
-const bodyGeo = new RoundedBoxGeometry(W * 0.97, H * 0.97, D - BACK + 0.03, 3, 0.03).translate(0, 0, BACK / 2);
-const backGeo = new RoundedBoxGeometry(W * 0.97, H * 0.97, BACK + 0.03, 3, 0.03).translate(0, 0, -(D - BACK) / 2);
+const painted = (geo, hex) => {
+  const c = new THREE.Color(hex), n = geo.attributes.position.count;
+  return geo.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => c.toArray()).flat(), 3));
+};
+/** 몸과 뒷면은 한 덩어리로 그린다. 패가 136장이라 그리기 횟수가 크게 준다 */
+const tileGeo = mergeGeometries([
+  painted(new RoundedBoxGeometry(W * 0.97, H * 0.97, D - BACK + 0.03, 3, 0.03).translate(0, 0, BACK / 2), 0xe9dfc6),
+  painted(new RoundedBoxGeometry(W * 0.97, H * 0.97, BACK + 0.03, 3, 0.03).translate(0, 0, -(D - BACK) / 2), 0x8a1c1c),
+]);
 const faceGeo = new THREE.PlaneGeometry(W * 0.86, H * 0.88).translate(0, 0, D / 2 + 0.0165);
-const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe9dfc6, roughness: 0.35 });
-const backMat = new THREE.MeshStandardMaterial({ color: 0x8a1c1c, roughness: 0.4 });
+const tileMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36 });
 
 const INK = '#1d2320', RED = '#b3201f', GREEN = '#1f6b3c', BLUE = '#1f3f77';
 const SERIF = '"Noto Serif CJK JP", "Noto Serif KR", "Yu Mincho", "Batang", serif';
@@ -78,6 +85,11 @@ function faceMaterial(id) {
   return faceCache.get(key);
 }
 
+/** 패 그림을 모두 그려 그래픽 카드에 올린다. 안 하면 새 패가 처음 보일 때마다 조금씩 멈칫한다 */
+export function prepareFaces(renderer) {
+  for (let kind = 0; kind < 34; kind++) for (const copy of [0, 1]) renderer.initTexture(faceMaterial(kind * 4 + copy).map);
+}
+
 // 패 테두리 (도라, 방금 버린 패 등)
 const frameTex = (() => {
   const c = document.createElement('canvas');
@@ -100,11 +112,9 @@ export function setFrame(tile, mark) {
 /** 앞면이 +z 를 보고 서 있는 패. id 가 null 이면 앞면을 그리지 않음 (남의 패) */
 export function createTile(id = null) {
   const root = new THREE.Group();
-  for (const [geo, mat] of [[bodyGeo, bodyMat], [backGeo, backMat]]) {
-    const m = new THREE.Mesh(geo, mat);
-    m.castShadow = m.receiveShadow = true;
-    root.add(m);
-  }
+  const body = new THREE.Mesh(tileGeo, tileMat);
+  body.castShadow = body.receiveShadow = true;
+  root.add(body);
   if (id !== null) root.add(new THREE.Mesh(faceGeo, faceMaterial(id)));
   const frame = new THREE.Mesh(frameGeo, FRAMES.dora);
   frame.visible = false;

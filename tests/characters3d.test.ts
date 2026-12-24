@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 // @ts-expect-error 브라우저용 JS 라 타입 선언이 없음
 import { CAST, SEATED } from '../public/3d/characters/index.js';
 // @ts-expect-error 브라우저용 JS 라 타입 선언이 없음
@@ -16,6 +16,7 @@ test('캐릭터 파일은 모두 목록에 있고, 앉는 자리는 서로 다�
   assert.deepEqual(Object.keys(CAST).sort(), [...files, ...Object.keys(PRESETS)].sort());
   assert.equal(new Set(SEATED).size, 3);
   for (const id of SEATED) assert.ok(CAST[id], id);
+  for (const id of Object.keys(CAST)) assert.ok(existsSync(new URL(`../public/3d/characters/portraits/${id}.png`, import.meta.url)), `초상화가 없음: ${id} (/characters.html?portraits)`);
 });
 
 test('필수 설정이 빠지거나 틀리면 이유를 알려 준다', () => {

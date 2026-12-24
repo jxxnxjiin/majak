@@ -5,8 +5,9 @@
 import * as THREE from 'three';
 import { layoutTable, relOf } from './layout.js';
 import { createTableView } from './tableView.js';
+import { createTile, prepareFaces } from './tiles.js';
 import { createRiichiSticks, createRoom } from './room.js';
-import { CAST, defOf, loadMe, SEATED } from './characters/index.js';
+import { CAST, defOf, loadMe, portraitOf, SEATED } from './characters/index.js';
 import { createCharacter, drawPortraits, EYE } from './characters/rig.js';
 import { becomePlayer, connect, forgetSession, playerId, sessionId } from './connection.js';
 import { animalOf, createLobby } from './lobby.js';
@@ -16,7 +17,7 @@ import { cheer, chime, clack, click, drum, gong, say, setVolume, sigh, slam, tic
 import * as hud from './hud.js';
 
 // 패 그림을 그리기 전에 글꼴을 받아 둔다. 늦으면 있는 글꼴로 그린다
-await Promise.race([
+const fonts = Promise.race([
   document.fonts.load('900 40px "Noto Serif KR"', '一二三四五六七八九萬東南西北白發中').catch(() => {}),
   new Promise((r) => setTimeout(r, 2500)),
 ]);
@@ -26,12 +27,13 @@ await Promise.race([
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.autoUpdate = false; // 그림자는 두 장에 한 번만 새로 그린다 (아래 매 프레임)
+renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug'); // 켜 두면 셰이더마다 멈춰서 확인한다
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 const canvas = renderer.domElement;
 canvas.tabIndex = 0;
 canvas.setAttribute('aria-label', '3D 마작 탁자');
 document.body.prepend(canvas);
-document.getElementById('loading').remove();
 
 const scene = new THREE.Scene();
 const PEEK_FOV = 30; // 훔쳐보는 동안은 시야가 좁아져 다른 봇이 안 보인다
@@ -51,9 +53,10 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
-const portraits = drawPortraits(renderer, Object.values(CAST).filter((c) => !c.figure || SEATED.includes(c.id)));
+/** 미리 그려 둔 초상화. 그리는 법은 portraitOf 에 있다 */
+const portraits = Object.fromEntries(Object.keys(CAST).map((id) => [id, portraitOf(id)]));
 const me = loadMe();
-const myFace = me && Object.values(drawPortraits(renderer, [defOf(me)]))[0]; // 꾸민 내 얼굴. 없으면 필살기의 동물
+const myFace = me && (portraits[me.animal] ?? Object.values(drawPortraits(renderer, [defOf(me)]))[0]); // 꾸민 내 얼굴. 없으면 필살기의 동물
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 resize();
 
@@ -66,6 +69,20 @@ export const table = createTableView(scene, {
   onDiscard: (rel, point) => bots[rel - 1]?.reach(point, 0.75),
   onLand: clack,
 });
+
+// 처음 보일 때 멈칫하지 않게, 대국에서 쓸 셰이더를 첫 화면 전에 다 준비한다
+await fonts;
+prepareFaces(renderer);
+const warmTile = createTile(0);
+warmTile.userData.frame.visible = true;
+scene.add(warmTile);
+setRiichiSticks([true, true, true, true]);
+await renderer.compileAsync(scene, camera).catch(() => {});
+renderer.shadowMap.needsUpdate = true;
+renderer.render(scene, camera);
+scene.remove(warmTile);
+setRiichiSticks([]);
+document.getElementById('loading').remove();
 
 // ---------- 상태 ----------
 
@@ -602,8 +619,24 @@ function placePlates() {
 
 const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let shake = 0; // 탁자를 내리친 뒤 화면이 흔들리는 정도 (1 → 0)
-let last = performance.now();
+let last = performance.now(), frame = 0;
+
+/** 느린 기기에서는 해상도를 한 단계씩 낮춘다. 1초 평균이 두 번 이어서 초당 40장을 밑돌 때만 */
+const pace = { sum: 0, count: 0, slow: 0, ratio: renderer.getPixelRatio() };
+function keepPace(ms) {
+  if (ms > 250) return; // 다른 탭에 다녀온 것
+  pace.sum += ms;
+  pace.count++;
+  if (pace.sum < 1000) return;
+  pace.slow = pace.sum / pace.count > 25 ? pace.slow + 1 : 0;
+  pace.sum = pace.count = 0;
+  if (pace.slow < 2 || pace.ratio <= 0.75) return;
+  pace.slow = 0;
+  pace.ratio = Math.max(0.75, pace.ratio * 0.8);
+  renderer.setPixelRatio(pace.ratio);
+}
 renderer.setAnimationLoop((now) => {
+  keepPace(now - last);
   const dt = Math.min(0.05, (now - last) / 1000), t = now / 1000;
   last = now;
   table.update(dt);
@@ -623,6 +656,7 @@ renderer.setAnimationLoop((now) => {
   else if (mode === 'lobby') camera.position.set(Math.sin(t * 0.16) * 1.6, 4.4, 9.6); // 문가에서 탁자를 바라본다
   else camera.position.set(EYE.x + Math.sin(t * 71) * 0.06 * shake ** 2, EYE.y + Math.sin(t * 1.3) * 0.012 + Math.sin(t * 97) * 0.09 * shake ** 2, EYE.z);
   if (hud.showClock(state.clock, now)) tick();
+  renderer.shadowMap.needsUpdate = frame++ % 2 === 0;
   renderer.render(scene, camera);
   placePlates();
 });

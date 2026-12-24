@@ -9,6 +9,9 @@ export function group(parent,x=0,y=0,z=0){
 export const mix=(a,b,t)=>a+(b-a)*t, clamp=x=>max(0,min(1,x)), smooth=x=>(x=clamp(x),x*x*(3-2*x)), gauss=(x,w)=>exp(-x*x/(w*w));
 export const mat=(color,roughness=.58,metalness=0,opts={})=>new T.MeshStandardMaterial({color,metalness,roughness,side:T.DoubleSide,...opts});
 export const ink=mat(0x160e1a),gold=mat(0xffbf56,.28,.77),bright=mat(0xffe3a2,.23,.62),jade=mat(0x36cabb,.19,.35),red=mat(0xc32632,.46,.1),ruby=mat(0x820e22,.36,.19),coral=mat(0xff4a38,.4,.1), skin=mat(0xffb18e,.65),shadow=mat(0xbe6653),cloth=mat(0x212039,.67,.1),dark=mat(0x101323,.46,.08);
+/** 가는 장식이라 그림자를 그리지 않을 재질 (seated.js 가 본다) */
+export const noShadow=(...list)=>list.forEach(m=>{m.userData.noShadow=true});
+noShadow(ink,gold,bright,jade,coral);
 export function mesh(parent,geo,m){
  let o=new T.Mesh(geo,m);parent.add(o);return o
 }

@@ -1,5 +1,6 @@
-import {T,group,grid,loft,arc,mat,ink,gold,bright,jade,red,ruby,coral,oval,tube,at,C,v,mix,clamp,smooth,gauss,sin,cos,sqrt,PI,tau,abs,pow,max,min,spline} from '../shared/mesh.js';
+import {noShadow,T,group,grid,loft,arc,mat,ink,gold,bright,jade,red,ruby,coral,oval,tube,at,C,v,mix,clamp,smooth,gauss,sin,cos,sqrt,PI,tau,abs,pow,max,min,spline} from '../shared/mesh.js';
 const hair=mat(0x191425,.34,.16),silk=mat(0x292034,.365,.21),sheen=mat(0x49364a,.4,.32),fine=mat(0x745164,.38,.37);
+noShadow(silk,sheen,fine);
 export function blossom(g,x,y,z,r,rot=0){
  const f=group(g,x,y,z);f.rotation.z=rot;
  for(let i=0;i<5;i++){

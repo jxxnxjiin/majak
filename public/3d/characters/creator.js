@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createRoom } from '../room.js';
-import { CAST, defOf, loadMe, saveMe } from './index.js';
+import { CAST, defOf, loadMe, portraitOf, saveMe } from './index.js';
 import { DEFAULT, PRESETS, randomRecipe, TABS } from './recipe.js';
 import { createCharacter, drawPortraits, EYE } from './rig.js';
 
@@ -67,6 +67,7 @@ const set = (key, value, live) => change({ recipe: { ...me.recipe, [key]: value 
 const small = new THREE.WebGLRenderer({ antialias: true }); // 단추 그림용
 const faces = new Map();
 function faceOf(m) {
+  if (m.animal) return portraitOf(m.animal);
   const key = JSON.stringify(m);
   if (!faces.has(key)) {
     if (faces.size > 300) faces.clear();
@@ -146,6 +147,9 @@ for (const [label, act] of [
 
 seat();
 draw();
+if (new URLSearchParams(location.search).has('portraits')) { // 개발용: 모든 초상화를 파일로 내려받는다
+  for (const def of Object.values(CAST)) queue.push(() => Object.assign(document.createElement('a'), { href: drawPortraits(small, [def])[def.id], download: `${def.id}.png` }).click());
+}
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
   updateRoom(t, dt);

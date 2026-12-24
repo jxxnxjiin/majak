@@ -29,7 +29,8 @@
 2. `index.js` 에 import 한 줄을 더하고 `CAST` 목록에 넣는다.
 3. 서버를 켜고 `/characters.html` 의 시작 모습에서 골라 확인한다. 파일을 고치고 새로고침하면 바로 보인다.
 4. 게임에 앉히려면 `index.js` 의 `SEATED` 에서 id 를 바꾼다. 순서는 오른쪽, 맞은편, 왼쪽이다.
-5. `npm test` 로 필수 설정을 검사한다.
+5. 서버를 켜고 `/characters.html?portraits` 를 열면 초상화가 모두 내려받아진다. `portraits/` 에 넣는다.
+6. `npm test` 로 필수 설정을 검사한다.
 
 봇의 이름(냥봇, 연화, 삐봇)과 성격은 서버(`src/server/session.ts`)가 정한다. `SEATED` 를 바꿔도 이름은 바뀌지 않는다.
 
