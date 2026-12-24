@@ -66,7 +66,7 @@ export function createBody(root, body) {
   const arms = [-1, 1].map((side) => {
     const make = (build) => { const g = new THREE.Group(); build(g); g.scale.setScalar(SCALE); root.add(g); shadows(g); return g; };
     const palm = make((g) => { const h = new THREE.Group(); h.scale.set(-side * 0.724, 0.851, 0.753); g.add(h); hand(h); batch(g); });
-    const [x, y, z] = fitted(0.67, 5.87, 0);
+    const [x, y, z] = fitted(0.7, 6.02, 0);
     return { side, at: V(side * x * SCALE, height(y), -z * SCALE), upper: make(upperArm), fore: make(foreArm), palm };
   });
 
@@ -101,5 +101,5 @@ export function createBody(root, body) {
     palm.position.copy(wrist);
     palm.quaternion.setFromRotationMatrix(basis.makeBasis(x, dir, flat));
   }
-  return { rest: [1.3, 0.15, 4.0], headAt: [0, height(7.037), -0.055 * SCALE], place };
+  return { rest: [1.3, 0.15, 4.0], headAt: [0, height(6.9), -0.055 * SCALE], place };
 }
