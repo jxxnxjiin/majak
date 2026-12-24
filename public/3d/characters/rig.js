@@ -11,7 +11,10 @@ import { bodyY, GAZE, HAND, idleLook, moveWeights, reachWeight, TELLS } from './
 /** 공과 원뿔 대신 통째로 만든 인물. 캐릭터의 figure 에 이름을 적는다 */
 const FIGURES = { yeonhwa };
 /** 모델 파일(.glb)을 읽어야 하는 인물. 앉힐 때만 받는다 */
-const FILES = { yoyo: () => import('./figures/yoyo/index.js') };
+const FILES = {
+  yoyo: () => import('./figures/yoyo/index.js'),
+  'yeonhwa-b': () => import('./figures/yeonhwa-b/index.js'),
+};
 const loading = {};
 
 /** createCharacter 와 drawPortraits 를 부르기 전에 기다린다. 실패해도 게임은 멈추지 않는다 (usable) */

@@ -54,21 +54,33 @@ test('눈동자 색은 들킴 신호(주황, 빨강)와 헷갈리지 않는다',
   for (const c of FIELDS.iris.colors) assert.ok((c >> 16) < 0x90, c.toString(16));
 });
 
-test('요요의 GLB에는 표정과 스킨이 있고 별도 해독기가 필요 없다', () => {
-  const file = readFileSync(new URL('../public/3d/characters/figures/yoyo/yoyo.glb', import.meta.url));
-  assert.ok(file.length <= 3_000_000);
-  assert.equal(file.toString('ascii', 0, 4), 'glTF');
-  assert.equal(file.readUInt32LE(4), 2);
-  assert.equal(file.readUInt32LE(8), file.length);
-  const scene = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)));
-  assert.deepEqual(scene.extensionsRequired ?? [], []);
-  const parts = Object.fromEntries(scene.meshes.map((m: { name: string }) => [m.name, m]));
-  for (const name of ['Lids', 'Eyes']) {
-    assert.deepEqual(parts[name].extras.targetNames, ['blink', 'happy', 'sad']);
-    assert.equal(parts[name].primitives[0].targets.length, 3);
-  }
-  assert.deepEqual(parts.Face.extras.targetNames, ['happy', 'sad']);
-  const sleeve = parts.Sleeve.primitives[0].attributes;
-  assert.ok('JOINTS_0' in sleeve && 'WEIGHTS_0' in sleeve);
-  assert.ok(scene.skins[0].joints.length >= 4);
-});
+for (const [name, path] of [['요요', 'yoyo/yoyo.glb'], ['연화 B', 'yeonhwa-b/yeonhwa.glb']]) {
+  test(`${name}의 GLB에는 표정과 스킨이 있고 별도 해독기가 필요 없다`, () => {
+    const file = readFileSync(new URL(`../public/3d/characters/figures/${path}`, import.meta.url));
+    assert.ok(file.length <= 3_000_000);
+    assert.equal(file.toString('ascii', 0, 4), 'glTF');
+    assert.equal(file.readUInt32LE(4), 2);
+    assert.equal(file.readUInt32LE(8), file.length);
+    const scene = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)));
+    assert.deepEqual(scene.extensionsRequired ?? [], []);
+    const parts = Object.fromEntries(scene.meshes.map((m: { name: string }) => [m.name, m]));
+    for (const name of ['Lids', 'Eyes']) {
+      assert.deepEqual(parts[name].extras.targetNames, ['blink', 'happy', 'sad']);
+      assert.equal(parts[name].primitives[0].targets.length, 3);
+    }
+    assert.deepEqual(parts.Face.extras.targetNames, ['happy', 'sad']);
+    const sleeve = parts.Sleeve.primitives[0].attributes;
+    assert.ok('JOINTS_0' in sleeve && 'WEIGHTS_0' in sleeve);
+    assert.ok(scene.skins[0].joints.length >= 4);
+    const bones = scene.skins[0].joints.map((i: number) => scene.nodes[i].name);
+    for (const bone of ['Shoulder', 'Upper', 'Elbow', 'Fore', 'Palm']) assert.ok(bones.includes(bone), bone);
+    // 한쪽 팔만 저장하고 게임에서 반대편 팔을 복제한다.
+    let triangles = 0;
+    for (const mesh of scene.meshes) {
+      for (const primitive of mesh.primitives) {
+        triangles += scene.accessors[primitive.indices].count / 3 * (mesh.name === 'Sleeve' ? 2 : 1);
+      }
+    }
+    assert.ok(triangles <= 100_000, `${triangles}개`);
+  });
+}
