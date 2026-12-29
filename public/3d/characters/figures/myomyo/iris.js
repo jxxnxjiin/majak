@@ -22,7 +22,7 @@ export function makeIris(color) {
   };
   oval(128, 128, 124, 126, gradient(['#23131e', '#342329', green ? '#776126' : '#751729']));
   oval(128, 131, 114, 117, gradient(green
-    ? ['#251e22', '#174740', '#397242', color, '#ffef73']
+    ? ['#251e22', '#254437', '#547336', color, '#ffef73']
     : ['#300f24', color, color, color, '#fff184']));
   for (let i = 0; i < 38; i++) {
     const a = i * 2 * Math.PI / 38;
@@ -37,9 +37,9 @@ export function makeIris(color) {
   glow.addColorStop(0, '#fffeb6');
   glow.addColorStop(1, '#fffd6d00');
   oval(128, 201, 77, 40, glow);
-  oval(128, 118, 37, 64, gradient(['#130e1a', '#19211a', green ? '#79811e' : '#951420']));
+  oval(128, 118, 44, 56, gradient(['#130e1a', '#19211a', green ? '#79811e' : '#951420']));
   for (const [x, y, r, paint] of [
-    [91, 65, 24, '#fffdf5'], [132, 47, 11, '#ffffff'], [106, 105, 6, '#ffffdc'],
+    [91, 65, 28, '#fffdf5'], [132, 47, 11, '#ffffff'], [106, 105, 6, '#ffffdc'],
     [188, 179, 8, '#ffffcd'], [58, 162, 5, '#fffcb9'], [164, 83, 3, '#fffce6'],
     [109, 216, 5, '#ffffff'], [200, 95, 8, '#ffffff66'],
   ]) oval(x, y, r, r * .94, paint);

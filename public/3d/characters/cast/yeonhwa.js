@@ -7,5 +7,5 @@ export default defineCharacter({
   figure: 'yeonhwa',
   tell: 'glance',
   hint: '자기 패를 자꾸 내려다본다…',
-  touch: [1.01, 2.46, 4.59], // 만두머리 옆 비녀
+  touch: [0.76, 2.78, 5.17], // 만두머리
 });

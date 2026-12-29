@@ -28,7 +28,6 @@ def render(root,eye_level,args):
             continue
         if ob.name in ['Face','Lids','Eyes','Hair','Fall','Lock','Bows','Crown','Band']:
             ob.location.z += eye_level
-            ob.location.y -= .095
         tree = ob.active_material.node_tree
         shader = tree.nodes.get('Principled BSDF')
         color = tree.nodes.new('ShaderNodeVertexColor')
@@ -43,7 +42,7 @@ def render(root,eye_level,args):
             socket = m.outputs[0]
             shader.inputs['Emission Strength'].default_value = .46
         else:
-            shader.inputs['Emission Strength'].default_value = .224 if ob.name=='Face' else .081
+            shader.inputs['Emission Strength'].default_value = .343 if ob.name=='Face' else .081
         tree.links.new(socket,shader.inputs['Base Color'])
         tree.links.new(socket,shader.inputs['Emission Color'])
     arm = bpy.data.objects['Sleeve']
@@ -52,12 +51,11 @@ def render(root,eye_level,args):
     other = arm.copy()
     scene.collection.objects.link(other)
     for s,ob in [(-1,other),(1,arm)]:
-        ob.location = (s*.61,0,1.352)
+        ob.location = (s*.707,0,1.345)
         ob.scale.x = s
-        ob.rotation_euler = (.034,.291*s,3.14159)
-        ob.rotation_euler.rotate_axis('Z',.76*s)
+        ob.rotation_euler = (.244,.323*s,3.14159)
     reverse = 'back' in args
-    for p,power,size,tint in [((-3,-4,6),156,4,(1,.88,.79)),((4,-3,3),128,4,(.8,.88,1)),((2,2,5),180,4,(1,.85,.71)), ((-1,-4,-1.8),218,5,(1,.854,.86))]:
+    for p,power,size,tint in [((-3,-4,6),156,4,(1,.88,.79)),((4,-3,3),128,4,(.8,.88,1)),((2,2,5),180,4,(1,.85,.71)), ((-1,-4,-1.8),148,5,(1,.854,.86))]:
         if reverse:
             p = (p[0],-p[1],p[2])
         bpy.ops.object.light_add(type='AREA',location=p)
@@ -70,10 +68,10 @@ def render(root,eye_level,args):
     for arg in args:
         full = arg in ('full','back')
         angle = radians({'face':12 if final else 0,'side':78,'three':32,'full':0,'back':173}[arg])
-        target = V((0,0,-.39 if full else 2.166))
+        target = V((0,0,.16 if full else 2.105))
         cam.location = target+V((10*sin(angle),-10*cos(angle),.53))
         cam.rotation_euler = (target-cam.location).to_track_quat('-Z','Y').to_euler()
-        cam.data.ortho_scale = 7.97 if full else 3.15
+        cam.data.ortho_scale = 7.34 if full else 3.84
         scene.render.resolution_x,scene.render.resolution_y = (440,740) if full else (640,548)
         directory = root/'renders'/'.work'
         directory.mkdir(exist_ok=True)

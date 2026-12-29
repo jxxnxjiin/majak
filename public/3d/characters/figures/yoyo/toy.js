@@ -1,10 +1,11 @@
 import { T, batch, mat, group, tube, oval, loft, sin, cos, tau, v } from '../shared/mesh.js';
+import { shadows } from '../shared/seated.js';
 
-/** 같은 요요에 탁자에 풀린 줄과 손가락에 걸린 줄을 바꿔 단다. */
+/** 탁자 위에 세워 둔 나무 요요. 줄은 탁자에 풀려 있고 끝에 손가락 고리가 있다 */
 export function toy(root) {
-  const g=group(root);
-  root.scale.setScalar(.62);
-  const lacquer=mat(0x14aaa9,.24,.12), cream=mat(0xf6e3bd,.42), gold=mat(0xffc65c,.26,.62), cord=mat(0xf3ead6,.8);
+  const g=group(root,-2.644,.269,3.911);
+  g.scale.x=-1;
+  const lacquer=mat(0x14968f,.24,.12), cream=mat(0xf6e3bd,.42), gold=mat(0xffc65c,.26,.62), cord=mat(0xf3ead6,.8);
   const toy=group(g);
   toy.rotation.set(0,.62,Math.PI/2-.12); // 굴러온 듯 비스듬히 선 모습
   for (const s of [-1,1]) {
@@ -21,16 +22,8 @@ export function toy(root) {
     v(-.02,-.1,.02),v(-.12,-.235,.1),v(-.3,-.257,.2),v(-.52,-.257,.12),v(-.68,-.257,-.04),
     v(-.86,-.257,.02),v(-.9,-.257,.2),v(-.76,-.257,.3),v(-.64,-.257,.22),v(-.7,-.25,.08),v(-.92,-.257,-.06),v(-1.06,-.257,-.02),
   ]);
-  const table=group(root);
-  table.name='TableCord';
-  tube(table,cord,t=>line.getPointAt(t).toArray(),.0125,110,6);
-  tube(table,cord,t=>[-1.13+.075*cos(t*tau),-.257,-.02+.06*sin(t*tau)],.0125,30,6);
-  const hand=group(root);
-  hand.name='HandCord';
-  hand.visible=false;
-  for (const s of [-1,1]) tube(hand,cord,t=>[s*.026*t,.879*t,-.02*t],.011,8,5);
-  tube(hand,cord,t=>[.044*cos(t*tau),.886+.044*sin(t*tau),-.02],.009,14,5);
+  tube(g,cord,t=>line.getPointAt(t).toArray(),.0125,110,6);
+  tube(g,cord,t=>[-1.13+.075*cos(t*tau),-.257,-.02+.06*sin(t*tau)],.0125,30,6);
   batch(g);
-  batch(table);
-  batch(hand);
+  shadows(g);
 }

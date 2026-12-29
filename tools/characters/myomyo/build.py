@@ -56,41 +56,26 @@ def loft(part, rows, paint, n=32, center=(0,0)):
     part.grid(n,len(rows)-1,point,paint,rows[-1][0]<rows[0][0])
 
 
-# 광대에서 턱끝까지 폭과 앞뒤 깊이를 따로 줄인다.
+# 턱은 짧고 둥글게 모으고 코끝과 양 볼만 살짝 돋운다. 눈과 입도 이 곡면을 따른다.
 face, eyes, ink = Part('Face', moods[1:]), Part('Eyes', moods), Part('Lids', moods)
-contour = [
-    (-.625, .001, .002, .306), (-.611, .085, .097, .276),
-    (-.57, .18, .205, .222), (-.503, .29, .301, .173),
-    (-.424, .382, .388, .111), (-.331, .459, .463, .058),
-    (-.207, .509, .511, .019), (-.061, .536, .543, .002),
-    (.104, .551, .556, 0), (.28, .539, .531, -.006),
-    (.447, .467, .459, -.012), (.603, .317, .312, -.022),
-    (.699, .001, .001, -.027)
-]
 
 
 def profile(y):
-    for i in range(len(contour)-1):
-        a,b = contour[i][0],contour[i+1][0]
-        if y<=b:
-            f = (y-a)/(b-a)
-            return spline(contour,(i+f)/(len(contour)-1))[1:]
-    return contour[-1][1:]
+    f = max(0,1-abs((y-.045)/.575)**2.35)**.47
+    width = .631*f*(1-.095*smooth((-y-.25)/.28))
+    return width, .598*f, .122*smooth((-y-.05)/.475)
 
 
 def depth(x,y,k='rest'):
     w,d,z = profile(y)
-    cheek = g(abs(x)-.294,.159)*g(y+.235,.105)
-    bridge = .039*g(y+.16,.158)*g(x,.069)
-    nose = .043*g(y+.265,.05)*g(x,.056)
-    lip = .019*g(y+.387,.059)*g(x,.128)
-    socket = .019*g(y+.079,.086)*g(abs(x)-.213,.135)
-    return z+d*sqrt(max(0,1-(x/max(.001,w))**2))+bridge+nose+lip-socket+(.018+.009*(k=='happy'))*cheek
+    cheek = g(abs(x)-.342,.177)*g(y+.237,.119)
+    nose = g(x,.039)*g(y+.209,.032)
+    return z+d*sqrt(max(0,1-(x/max(.001,w))**2))+.024*cheek+.011*nose+.009*(k=='happy')*cheek
 
 
 def headpoint(u,t,k):
-    a = (u-.5)*pi*1.27
-    y = -.625+1.324*(.5-.5*cos(pi*t))
+    a = (u-.5)*pi*1.22
+    y = .045-.575*cos(pi*t)
     w,d,z = profile(y)
     x = w*sin(a)
     return x,y,depth(x,y,k) if cos(a)>0 else z+d*cos(a)
@@ -99,110 +84,101 @@ def headpoint(u,t,k):
 def skin(u,t):
     x,y,z = headpoint(u,t,'rest')
     a = abs(x)
-    c = rgb(0xffd6c5)
-    for hue,f in [(0xd68070,.52*smooth((a-.304)/.21)+.31*smooth((y-.037)/.12)),
-                  (0xf67871,.54*g(a-.309,.141)*g(y+.231,.073)),
-                  (0xf27660,.41*g(x,.061)*g(y+.29,.032)),
-                  (0xb64d50,.4*g(a-.24,.15)*g(y-.008,.079)),
-                  (0xff918a,.49*g(x,.112)*g(y+.391,.032)),
-                  (0xc97765,.3*smooth((-y-.541)/.08))]:
+    c = rgb(0xffdbd4)
+    for hue,f in [(0xe79a93,.58*smooth((a-.37)/.21)+.25*smooth((y+.025)/.11)),
+                  (0xff8283,.69*g(a-.355,.147)*g(y+.25,.083)),
+                  (0xf78577,.28*g(x,.046)*g(y+.226,.036)),
+                  (0xe48479,.38*g(a-.26,.17)*g(y+.045,.085)),
+                  (0xff958e,.29*g(x,.14)*g(y+.31,.037))]:
         c = c.lerp(rgb(hue),f)
     return c
 
 
-face.grid(80,48,headpoint,skin)
+face.grid(80,44,headpoint,skin)
 for s in (-1,1):
-    for j in range(4):
+    for j in range(7):
         def blush(u,t,k):
-            x = s*(.267+j*.025+(t-.5)*.013+(u-.5)*.004*sin(pi*t))
-            y = -.238+(t-.5)*(.025+.014*sin(pi*j/4))+.003*j
-            return x,y,depth(x,y,k)+.004
-        face.grid(1,4,blush,0xe97b72,s<0)
-    oval(face,(s*.348,-.216,depth(.348,-.216)+.004),(.009,.004,.004),0xffe5c9,6,4)
+            x = s*(.265+j*.026+(t-.5)*.013+(u-.5)*.004*sin(pi*t))
+            y = -.273+(t-.5)*(.038+.022*sin(pi*j/6))+.01*(j-3)/4
+            return x,y,depth(x,y,k)+.003
+        face.grid(1,4,blush,0xf87776,s<0)
+    oval(face,(s*.391,-.23,depth(.391,-.23)+.004),(.008,.004,.004),0xffebde,6,4)
 
 
 def mouth(u,t,k):
     v = 2*u-1
     q = abs(v)
-    x = v*{'rest':.113,'happy':.142,'sad':.083}[k]
-    y = -.382-.014*sin(pi*q)+.016*q**4+.009*v
+    x = v*{'rest':.098,'happy':.116,'sad':.065}[k]
+    y = -.299-.021*sin(pi*q)**.85+.005*q**7
     if k=='sad':
-        y = -.392-.019*q*q+.004*cos(v*pi*2)
+        y = -.315-.017*q*q+.004*cos(v*pi*2)
     if k=='happy':
-        y += .014*q
+        y += .018*q
     if section:
-        y -= .088*(1-v*v)**.86*t*(k=='happy')
+        y -= .095*(1-v*v)**.86*t*(k=='happy')
     else:
-        y += .012*(t-.5)*(.86+.5*q**6)
-    return x,y,depth(x,y,k)+(.006 if not section else .004)
+        y += .011*(t-.5)*(.86+.5*q**6)
+    return x,y,depth(x,y)+(.005 if not section else .0035)
 
 
 for section in [0,1]:
     face.grid(40,5 if section else 1,mouth,
-              (lambda u,t:rgb(0x60192b).lerp(rgb(0xff8486),smooth((t-.28)/.4))) if section else 0x691926, bool(section))
-oval(face,(0,-.292,depth(0,-.292)+.002),(.011,.005,.003),0xc9715e)
-oval(face,(-.008,-.253,depth(-.008,-.253)+.002),(.012,.006,.004),0xfff1d6)
-
-
-def lip_light(u,t,k):
-    x = -.014+.024*cos(tau*u)*t
-    y = (-.496 if k=='happy' else -.417)+.004*sin(tau*u)*t
-    return x,y,depth(x,y,k)+.004
-
-
-face.grid(12,2,lip_light,0xffe2d4)
+              (lambda u,t:rgb(0x791e32).lerp(rgb(0xff8486),smooth((t-.28)/.4))) if section else 0x902f33, bool(section))
+oval(face,(0,-.219,depth(0,-.219)+.002),(.006,.006,.004),0xba554a)
+oval(face,(-.008,-.199,depth(-.008,-.199)+.002),(.010,.005,.003),0xfff5e7)
 face.finish(.88)
 
 
 for s in (-1,1):
     def eye(u,t,k,dy=0,dz=0):
-        x = .099+.292*u
-        q = sin(pi*u)**.575
-        line = -.119+.036*u
-        lo, hi = line-.074*q, line+.091*q*(1.03-.11*u)
+        x = .104+.34*u
+        q = sin(pi*u)**.45
+        line = -.161+.014*u
+        lo, hi = line-.085*q, line+.157*q
         if k=='blink':
-            lo = hi = line-.039*q
+            lo = hi = line-.031*q
         if k=='happy':
-            lo = hi = line+.065*q
+            lo = hi = line+.073*q
         if k=='sad':
-            lo -= .032*u
-            hi += .016*q-.095*u*q-.031*u
+            lo -= .013*u
+            hi -= .07*u*q
+            hi += .012*(1-u)*q
         y = mix(lo,hi,t)+dy
-        z = depth(x,y,k)+.007+.018*q*sin(t*pi)*(k not in ('blink','happy'))
+        z = depth(x,y,k)+.006+.021*q*sin(t*pi)*(k not in ('blink','happy'))
         return s*x,y,z+dz
 
     def white(u,t,k):
         x,y,z = eye(u,t,k)
         if k=='rest':
-            eyes.uv.append((.5+(x-s*.231)/.179,.5+(y+.093)/.199))
+            eyes.uv.append((.5+(x-s*.254)/.253,.5+(y+.139)/.279))
         return x,y,z
 
-    eyes.grid(36,12,white,lambda u,t:rgb(0xfff4ed).lerp(rgb(0x97585c),.67*t**4+.29*(2*u-1)**6),s<0)
+    eyes.grid(36,12,white,lambda u,t:rgb(0xffffff).lerp(rgb(0xaf7372),.56*t**6+.25*(2*u-1)**6),s<0)
 
     def line(u,t,k):
-        v = min(1,u*1.172)
-        tail = u*1.172-v
-        h = .016+.026*v**1.8
-        dy = h*(t-.21)*smooth(u*9)*smooth((1-u)*6)
-        x,y,z = eye(v,1,k,dy,.005)
-        return x+s*.302*tail,y+tail*.211,z-tail*.224
+        v = min(1,u*1.115)
+        tail = u*1.115-v
+        h = .012+.019*v**1.8
+        dy = h*(t-.24)*smooth(u*9)*smooth((1-u)*8)
+        x,y,z = eye(v,1,k,dy,.006)
+        return x+s*.44*tail,y+tail*.215,z-tail*.28
 
-    ink.grid(48,3,line,lambda u,t:rgb(0x210e19).lerp(rgb(0x492222),.45*t*t),s<0)
-    for j in range(3):
+    ink.grid(48,3,line,lambda u,t:rgb(0x2d151a).lerp(rgb(0x683528),.45*t*t),s<0)
+    for j in range(4):
         def lash(u,t,k):
-            x,y,z = eye(.73+.086*j+u*.061*(1-t),1,k,.007,.008)
-            return x+s*(.021+.011*j)*t,y+.03*t*t+.01*t,z+.003*t
-        ink.grid(2,5,lash,0x2d1118,s<0)
-    ink.grid(32,1,lambda u,t,k:eye(u,0,k,-.009*t*sin(pi*u)*u,.003),0x6b3230,s>0)
-    ink.grid(32,1,lambda u,t,k:eye(u,1,k,(.038+.006*t)*sin(pi*u),.003),0xb16b61,s<0)
+            x,y,z = eye(.69+.077*j+u*.056*(1-t),1,k,.005,.008)
+            return x+s*(.018+.008*j)*t,y+.03*t*t+.006*t,z+.008*t
+        ink.grid(2,5,lash,0x391b1a,s<0)
+    ink.grid(32,1,lambda u,t,k:eye(u,0,k,-.006*t*sin(pi*u)*u,.003),0x9e5551,s>0)
+    ink.grid(32,1,lambda u,t,k:eye(u,1,k,(.039+.005*t)*sin(pi*u),.002),0xc88774,s<0)
 
     def brow(u,t,k):
-        x = .112+.266*u
-        y = .065+.038*sin(pi*u*.92)+.015*s*(1-u)-.008*u+(t-.5)*.022*sin(pi*u)**.5
-        y += .017*(k=='happy')+(k=='sad')*(.053-.135*u)
-        return s*x,y,depth(x,y)+.006
+        x = .173+.215*u
+        y = .093+.029*sin(pi*u)-.024*u+(t-.5)*.014*sin(pi*u)**.5
+        y += .017*(k=='happy')+(k=='sad')*(.05-.135*u)
+        return s*x,y,depth(x,y)+.005
 
-    ink.grid(24,2,brow,0x663329,s<0)
+    ink.grid(24,2,brow,0xab7560,s<0)
 
 ink.finish(.85)
 eyes.finish()
@@ -210,30 +186,30 @@ eyes.finish()
 
 # 머리카락은 정수리에서 턱으로 감기는 다발마다 결, 반사 띠, 끝의 그늘을 따로 둔다.
 hair, ears, flower, bell = Part('Hair'), Part('Ears'), Part('Flowers'), Part('Bell')
-brown, cocoa, honey = 0xb4816a, 0x603933, 0xffc7a3
+brown, cocoa, honey = 0xaa7969, 0x603f38, 0xffc7a3
 
 
 def silk(u,t,seed=0):
-    f = .60+.118*sin(28*u+seed)+.06*cos(57*u)+.16*sin(pi*u)
+    f = .52+.16*sin(28*u+seed)+.08*cos(57*u)+.18*sin(pi*u)
     c = rgb(cocoa).lerp(rgb(brown),f)
     shine = g(t-.394-.027*sin(6*u+seed),.058)
-    return c.lerp(rgb(honey),shine*(.27+.24*f)+.17*g(t-.83,.12))*(.88+.12*sin(pi*u))
+    return c.lerp(rgb(honey),shine*(.36+.29*f)+.17*g(t-.83,.12))*(.88+.12*sin(pi*u))
 
 
 def bob(a,t):
-    # 정수리에서 갈라져 목덜미 쪽으로 모이는 안쪽 단발.
-    b = 1.75*t
-    r = sin(b)*(1+.052*smooth((t-.4)/.36))-.432*smooth((t-.76)/.266)
-    y = .044+.714*cos(b)-.492*t**2.53+.082*smooth((t-.865)/.135)
-    return Vector((.718*r*sin(a), y, -.026+.644*r*cos(a)))
+    # 바깥 다발 뒤에서 비치는 안쪽 단발. 목에 닿기 전에 둥글게 걷는다.
+    b = 1.65*t
+    r = sin(b)*(1+.092*smooth((t-.4)/.36))-.48*smooth((t-.72)/.32)
+    return Vector((.712*r*sin(a), .039+.706*cos(b)-.52*t**2.47+.1*smooth((t-.873)/.127), -.041+.687*r*cos(a)))
 
 
 def hood(u,t,k):
     a = (u-.5)*tau
-    return bob(a,t*(.426+.574*smooth((abs(a)-.62)/.276)))
+    return bob(a,t*(.435+.565*smooth((abs(a)-.63)/.29)))
 
 
-hair.grid(72,24,hood,lambda u,t:silk(u,t)*.8,True)
+hair.grid(68,22,hood,lambda u,t:silk(u,t)*.76,True)
+oval(hair,(0,.727,-.012),(.151,.033,.153),0x996c56,16,6)
 
 
 # 이마와 뺨을 따라 흐르는 납작한 다발. 끝으로 갈수록 폭과 두께를 함께 줄인다.
@@ -250,60 +226,48 @@ def lock(points,w,d,seed,n=9,m=22):
 
 
 for s in (-1,1):
-    for j in range(9):
+    for j in range(10):
         def sweep(u,t,k):
             v = 2*u-1
-            curl = .084*sin(4*t+j)*t+(.158+.112*cos(j*4))*t**5
-            a = s*(.758+(j+.5)*.266+v*.184+curl)
+            a = s*(.773+(j+.5)*.239+v*.153+.123*sin(t*5+j)*t+.14*t**7)
             p = bob(a,t)
-            r = (.011+.014*sin(pi*t)+.036*t**4)*(1-v*v)*sin(pi*t*.86)
-            tip = (.04*sin(3.6*j)+.088*v*v-.06+.051*v*cos(j))*t**5
-            p += Vector((sin(a)*r, tip, cos(a)*r))
+            r = (.069*sin(pi*t)**.45+.034*smooth((t-.66)/.2))*(1-v*v)
+            p += Vector((sin(a)*r, -.061*(1-v*v)*t+.019*sin(j*3.6)*t+.067*t**7, cos(a)*r))
             return p
-        hair.grid(8,23,sweep,lambda u,t:silk(u,t,j)*(.93+.07*sin(pi*u)),s>0)
-    # 목덜미는 겉단의 끝을 비스듬히 포개고 잔머리 대신 넓은 층을 낸다.
-    for j in range(5):
-        def layer(u,t,k):
-            v = 2*u-1
-            h = .492+.508*t
-            width = .255*(1-.98*smooth((t-.6)/.4))
-            a = s*(1.2+.422*j+v*width+.147*sin(j+4*t)+.096*t*t)
-            r = (.053+.014*cos(j*2))*(1-.69*v*v)*sin(pi*t)**.76
-            p = bob(a,h)
-            p += Vector((r*sin(a), -.092*t**4+.025*t*sin(j*2), r*cos(a)))
-            return p
-        hair.grid(6,12,layer,lambda u,t:silk(u,.5+.5*t,j+1)*(.92+.1*sin(pi*u)),s>0)
+        hair.grid(7,22,sweep,lambda u,t:silk(u,t,j),s>0)
     # 이마 쪽 속단을 낮춰 뿌리 사이는 채우고 눈썹 위에서만 이마를 내보인다.
     def fringe(u,t,k):
-        a = s*.756*u
-        b = (1.332-.085*u*u)*t
+        a = s*.729*u
+        b = (1.491-.099*u*u)*t
         return .653*sin(a)*sin(b),.046+.711*cos(b),.65*sin(b)*cos(a)
     hair.grid(16,14,fringe,lambda u,t:silk(u,t*.68)*.91,s>0)
-    # 2~3갈래씩 묶은 앞머리. 정수리에서 시작해 눈썹 위로 비스듬히 쓸어 내린다.
-    edges = [0,.179,.241,.424,.56,.716,.825]
-    for j,(left,right) in enumerate(zip(edges,edges[1:])):
+    for j in range(7):
         def bangs(u,t,k):
             v = 2*u-1
-            a = s*(mix(left,right,u)+v*(.022-.014*t**7))
-            a += .116*sin(3.72*t)*t+.038*t*t+.017*s*sin(j+4*t)*t
-            end = 1.418-.128*a*a+.035*sin(j*4+s)+.036*v*sin(j+s)-.033*v*v
-            b = end*t
-            r = sin(b)*(.666+.006*(1-v*v)+.006*sin(j*1.6)-.017*t**6)
-            return r*sin(a),.044+.716*cos(b),r*cos(a)
-        hair.grid(9,21,bangs,lambda u,t:silk(u,t*.735,j+2).lerp(rgb(0xe7ae8e),.083*t**4),s>0)
-    lock([(.025,.752,0),(.308,.611,.28),(.505,.32,.421),(.565,-.044,.394),(.54,-.242,.398),(.449,-.333,.444),(.382,-.325,.478)],.095,.057,s,12,28)
-    lock([(.067,.749,0),(.355,.59,.235),(.598,.271,.31),(.691,-.128,.277),(.642,-.37,.294),(.476,-.489,.338),(.338,-.458,.403)],.132,.073,2,12,28)
-    lock([(.114,.731,.034),(.425,.529,.25),(.518,.197,.466),(.521,-.091,.464),(.487,-.201,.475),(.406,-.252,.508)],.04,.033,4)
-    lock([(.075,.746,.02),(.493,.491,.091),(.709,.125,.156),(.742,-.215,.123),(.704,-.409,.154),(.415,-.465,.205)],.089,.056,6)
-    for j in range(3):
-        q = j/2
+            # 앞머리 끝은 넓이가 다른 작은 갈래로 나눈다.
+            a = s*((j+.46)*.103+v*(.067-.016*t**8)+.013*sin(pi*t+j)*t+.021*sin(3*t)*t*(j/6))
+            end = 1.572-.135*(j/6)**2+.011*sin(j*5+s)-.014*v*v+.008*v*cos(j)
+            r = sin(end*t)
+            return (.668+.01*(1-v*v))*sin(a)*r,.047+.716*cos(end*t),(.666+.01*(1-v*v))*r*cos(a)
+        hair.grid(7,19,bangs,lambda u,t:silk(u,t*.677,j+2).lerp(rgb(0xf2b69a),.14*t**4),s>0)
+    lock([(.025,.752,0),(.308,.63,.28),(.501,.32,.426),(.57,-.044,.419),(.535,-.25,.434),(.438,-.328,.458),(.348,-.316,.509)],.089,.084,s,12,28)
+    lock([(.067,.749,0),(.355,.59,.235),(.57,.271,.304),(.672,-.128,.283),(.603,-.37,.301),(.455,-.459,.323),(.328,-.41,.328)],.124,.102,2,12,28)
+    lock([(.114,.731,.034),(.425,.529,.25),(.51,.197,.472),(.511,-.111,.481),(.466,-.235,.49),(.365,-.268,.54)],.043,.043,4)
+    lock([(.075,.746,.02),(.493,.491,.091),(.709,.125,.156),(.787,-.215,.123),(.704,-.409,.154),(.415,-.465,.205)],.074,.078,6)
+    for j in range(5):
+        q = j/4
         lock([(.025,.758,0),(.348+.086*q,.596,.278-.108*q),
-              (.555+.129*q,.234,.433-.137*q),(.581+.169*q,-.123,.467-.19*q),
-              (.535+.132*q,-.284-.12*q,.456-.17*q),(.443+.057*q,-.347-.118*q,.47-.184*q),
-              (.357+.011*q,-.309-.09*q,.49-.18*q)],.03+.021*q,.013+.007*q,j,7,23)
-# 관자놀이 쪽은 좁히고 옆머리 끝을 턱 아래로 내린다.
-hair.points = [((.878-.066*smooth((-.18-z)/.32))*x,y*.93,z-.125*smooth((.2-z)/.65)) for x,y,z in hair.points]
-hair.finish(.58)
+              (.553+.133*q,.234,.445-.124*q),(.571+.204*q,-.123,.491-.183*q),
+              (.529+.153*q,-.29-.134*q,.49-.215*q),(.423+.059*q,-.353-.102*q,.474-.226*q),
+              (.357+.011*q,-.309-.09*q,.49-.18*q)],.022+.016*q,.02+.009*q,j,7,23)
+    # 겉 다발에서 갈라지는 끝만 한 번 더 말아 올린다.
+    for j in range(4):
+        q = j/3
+        lock([(.55+.101*q,.266,.431-.132*q),(.619+.128*q,.014,.424-.123*q),
+              (.652+.142*q,-.181,.419-.16*q),(.598+.117*q,-.349-.055*q,.411-.131*q),
+              (.483+.11*q,-.377-.087*q,.422-.134*q),(.367+.113*q,-.334-.107*q,.447-.132*q)],
+             .012+.009*q,.012+.007*q,j,6,18)
+hair.finish(.54)
 
 # 왼쪽 귀는 세우고 반대쪽은 연분홍 속털을 덮도록 앞으로 접는다.
 def ear(u,t,k):
@@ -333,16 +297,16 @@ def ear_height(t):
     return 1-(1-t)**1.65
 
 
-ears.grid(24,21,lambda u,t,k:ear(u,ear_height(t),k),lambda u,t:fur(u,ear_height(t)),True)
-ears.grid(24,21,lambda u,t,k:rear(u,ear_height(t),k),lambda u,t:silk(u,ear_height(t)*.72))
-for j in range(19):
+ears.grid(26,22,lambda u,t,k:ear(u,ear_height(t),k),lambda u,t:fur(u,ear_height(t)),True)
+ears.grid(26,22,lambda u,t,k:rear(u,ear_height(t),k),lambda u,t:silk(u,ear_height(t)*.72))
+for j in range(25):
     def fluff(u,t,k):
         a = j*2.4
         v = .422+.195*t+.224*cos(a)*t+.089*(2*u-1)*(1-t)
-        h = .324+.088*sin(a)+t*(.177+.084*sin(3*a))
+        h = .315+.088*sin(a)+t*(.189+.075*sin(3*a))
         x,y,z = ear(v,h,k)
-        return x,y,z+.097-.051*t+.024*cos(a)+.023*sin(pi*u)*(1-t)
-    ears.grid(3,4,fluff,lambda u,t:rgb(0xffd0c6).lerp(rgb(0xfff8ef),.21+.55*t),True)
+        return x,y,z+.131-.073*t+.018*cos(a)+.017*sin(pi*u)*(1-t)
+    ears.grid(3,4,fluff,lambda u,t:rgb(0xffd0c6).lerp(rgb(0xfff8ef),.34+.64*t),True)
 
 
 # 접힌 귀는 두툼한 귓바퀴가 아래로 내려오며 분홍색 안감 위를 덮는다.
@@ -350,7 +314,7 @@ def fold(u,t,k):
     a = tau*u
     r = (1-t)**.56*(1+.12*sin(pi*t))
     x = .312+.629*t
-    y = .36+.113*sin(pi*t)-.043*t+.303*r*cos(a)
+    y = .36+.098*sin(pi*t)-.018*t+.286*r*cos(a)
     z = .092+.15*t+.289*r*sin(a)+.102*r*g(cos(a)+.18,.27)
     return x,y,z
 
@@ -361,11 +325,10 @@ def fold_tone(u,t):
     return c.lerp(rgb(0xffb4b3),smooth((-.164-v)/.26)*smooth((t-.27)/.21))
 
 
-ears.grid(30,20,fold,fold_tone)
-ears.points = [(.79*x-.052 if x<0 else .81*x+.044, .85*y-.03, .719*z+.206) for x,y,z in ears.points]
+ears.grid(32,22,fold,fold_tone)
 ears.finish(.76)
 
-pink, rose, pale, gold, cream = 0xf5899d, 0xbc405d, 0xffc7ca, 0xffbc50, 0xecd2ba
+pink, rose, pale, gold, cream = 0xf5899d, 0xbc405d, 0xffcfcb, 0xffbc50, 0xffe6ce
 cx,cy,cz = .51,.259,.538
 for j in range(5):
     def petal(u,t,k):
@@ -385,16 +348,13 @@ oval(bell,(.656,.022,.481),(.064,)*3,gold,24,14)
 tube(bell,lambda t:(.656+.064*sin(tau*t),.022+.011*sin(tau*t),.481+.064*cos(tau*t)),.006,0xffd775,24)
 oval(flower,(.656,.009,.544),(.012,.012,.004),0x58261c)
 tube(flower,lambda t:(.656,.011-.041*t,.543-.026*t*t),.004,0x5e321d,7)
-for part in (flower,bell):
-    part.points = [(.89*x,y*.958,z+.049) for x,y,z in part.points]
 flower.finish(.52)
-bell.finish(.28,.48)
+bell.finish(.25,.63)
 
 # 겹섶과 세운 깃
 coat, trim = Part('Jacket'), Part('Trim')
-rows = [(-.04,.67,.452),(.115,.62,.417),(.32,.557,.381),(.51,.543,.377),
-        (.75,.558,.391),(.93,.584,.393),(1.11,.61,.366),(1.245,.651,.327),
-        (1.338,.668,.273),(1.404,.633,.239),(1.459,.429,.219),(1.493,.203,.18)]
+rows = [(-.04,.632,.451),(.22,.559,.385),(.55,.488,.362),(.93,.502,.349),
+        (1.133,.532,.309),(1.201,.505,.269),(1.25,.402,.235),(1.278,.226,.202)]
 
 
 def chest(a,y,pad=0):
@@ -402,40 +362,37 @@ def chest(a,y,pad=0):
     h,w,d = rows[i]
     end,w1,d1 = rows[i+1]
     f = (y-h)/(end-h)
-    fold = .016*g(y-.26,.37)*sin(9*a+2*y)+.011*g(y-1.03,.28)*sin(11*a-3*y)
-    return (mix(w,w1,f)+pad+fold)*sin(a),y,(mix(d,d1,f)+pad+fold)*cos(a)
+    return (mix(w,w1,f)+pad)*sin(a),y,(mix(d,d1,f)+pad)*cos(a)
 
 
-coat.grid(48,len(rows)-1,lambda u,t,k:chest(tau*u,rows[round(t*(len(rows)-1))][0]),
-          lambda u,t:rgb(cream)*(.91+.07*t+.034*sin(9*tau*u+2*t)))
-loft(coat,[(1.42,.192,.178),(1.73,.155,.154,.026),(1.95,.175,.173,.066),(2.114,.223,.201,.08)],
-     lambda u,t:rgb(0xffc7aa).lerp(rgb(0xbc6c58),.5*t))
+loft(coat,rows,cream,48)
+loft(coat,[(1.18,.159,.15),(1.58,.166,.163),(1.68,.214,.186)],0xffc1ad)
 def stand(a,t):
-    return (.259-.021*t)*sin(a),1.461+.165*t-.062*t*g(a,.38),(.248-.015*t)*cos(a)
+    return (.259-.021*t)*sin(a),1.255+.149*t-.062*t*g(a,.38),(.248-.015*t)*cos(a)
 coat.grid(48,5,lambda u,t,k:stand(tau*(u-.5),t),cream)
 tube(coat,lambda t:stand(tau*(t-.5),1),.023,pink,52,8)
 def edge(y):
-    return -.73*smooth((1.53-y)/.84)
-tube(coat,lambda t:chest(edge(t*1.49),t*1.49,.012),.027,pink,36,8)
-for y in [1.405,1.109,.801]:
+    return -.73*smooth((1.32-y)/.84)
+tube(coat,lambda t:chest(edge(t*1.27),t*1.27,.012),.027,pink,36,8)
+for y in [1.203,.944,.656]:
     for s in (-1,1):
         for j in (-1,1):
-            tube(trim,lambda t:chest(edge(y)+s*(.034+.253*sin(pi*t)),y+j*(.045*sin(pi*t)+.022*sin(tau*t)),.052),.012,gold,14,6)
+            tube(trim,lambda t:chest(edge(y)+s*(.034+.253*sin(pi*t)),y+j*(.049*sin(pi*t)+.024*sin(tau*t)),.052),.012,gold,14,6)
     oval(trim,chest(edge(y),y,.058),(.041,.033,.037),gold)
 
 # 마름모 안에 두 잎씩 엇갈려 짠 비단 무늬.
 for row in range(5):
-    for j in range(11):
-        a = tau*(j+.5*(row%2))/11
-        h = .131+.263*row
+    for j in range(13):
+        a = tau*(j+.5*(row%2))/13
+        h = .118+.226*row
         for side in (-1,1):
             def leaf(u,t,k):
                 v = sin(pi*t)
                 return chest(a+side*(.128*sin(pi*t)+.022*(2*u-1)*v),h+.194*(t-.5),.004)
-            coat.grid(1,6,leaf,0xf4d8c3)
+            coat.grid(1,6,leaf,0xfff1e0)
             def bud(u,t,k):
                 return chest(a+side*(.071*t+.031*(2*u-1)*sin(pi*t)),h-.041+.083*t,.005)
-            coat.grid(1,4,bud,0xfadecc)
+            coat.grid(1,4,bud,0xfff6e9)
 coat.finish(.74)
 trim.finish(.32,.48)
 
@@ -470,8 +427,8 @@ def branch(part,surface,x,y,scale=1,flip=1):
         blossom(part,surface,x+flip*a*scale,y+b*scale,r*scale,c)
 
 
-branch(emb,lambda x,y,p:chest(x*1.86,y,p+.006),.253,.652,1.21)
-branch(emb,lambda x,y,p:chest(x*1.86,y,p+.006),.315,.971,.65,-1)
+branch(emb,lambda x,y,p:chest(x*1.86,y,p+.006),.245,.572,1.16)
+branch(emb,lambda x,y,p:chest(x*1.86,y,p+.006),.308,.868,.57,-1)
 tube(emb,lambda t:chest(t*tau,-.032,.008),.025,pink,54,6)
 tube(emb,lambda t:chest(t*tau,.002,.006),.006,0xffaf95,48,4)
 
@@ -483,8 +440,8 @@ def frill(part,fn,repeats):
             a = tau*u
             across, down = sin(a), cos(a)
             outer = .5/max(abs(across),abs(down))
-            x = across*mix(.145,outer,t)
-            y = .51+down*mix(.166,outer,t)
+            x = across*mix(.197,outer,t)
+            y = .51+down*mix(.217,outer,t)
             return fn((j+.5+x)/repeats,y*(.89+.11*cos(tau*x)),.018*cos(tau*x)+.014*sin(2*tau*x))
         part.grid(16,3,scallop,lambda u,t:rgb(ivory).lerp(rgb(0xe0af9f),.35*sin(pi*t)**2))
         def picot(u,t,k):
@@ -496,21 +453,21 @@ def frill(part,fn,repeats):
 def collar_lace(u,t,pad):
     a = tau*(u-.5)
     x,y,z = stand(a,1)
-    return x*(1+pad+.14*t),y+.078*t,z*(1+pad+.14*t)
+    return x*(1+pad+.14*t),y+.126*t,z*(1+pad+.14*t)
 frill(lace,collar_lace,16)
 
 
 def skirt_shape(a,t,pad=0):
-    fold = .052*cos(12*a+.65*t)*t+.014*sin(22*a-2*t)*t
-    r = .507+.739*t**1.26+fold+pad
-    return r*sin(a),.087-1.95*t,(.732*r+.017)*cos(a)
+    fold = .027*cos(16*a+.65*t)*t
+    r = .432+.98*t**1.12+fold+pad
+    return r*sin(a),.087-1.482*t,(.713*r+.022)*cos(a)
 
 
 def lining(u,t,k):
     return skirt_shape(tau*u,t*(.977+.025*cos(10*tau*u)))
 
 
-skirt.grid(100,10,lining,lambda u,t:rgb(0xc8637b)*(.92+.076*cos(12*tau*u)),True)
+skirt.grid(100,10,lining,lambda u,t:rgb(0xe27a93)*(.92+.076*cos(16*tau*u)),True)
 for j in range(10):
     def panel(u,t,k=None,pad=0):
         v = 2*u-1
@@ -519,7 +476,7 @@ for j in range(10):
         f = end*t
         return skirt_shape(a,f,pad+.016+.061*t*(1-.55*v*v)+.032*t*(1-j%2))
     def dye(u,t):
-        return rgb(0xf196a3 if j%2==0 else 0xda778b)*(.82+.09*sin(pi*u)+.085*cos(12*(tau*j/10+(2*u-1)*.37)+.65*t))
+        return rgb(0xff9cae if j%2==0 else 0xef839e)*(.905+.07*sin(pi*u)+.04*cos(12*u+t))
     skirt.grid(16,9,panel,dye,True)
     tube(skirt,lambda t:panel(t,1,pad=.005),.017,0xffbebd,20,4)
     for q in [0,1]:
@@ -528,22 +485,22 @@ for j in range(10):
 
 
 def petticoat(u,t,pad):
-    return skirt_shape(tau*u,.95+.152*t,pad-.026-.118*t)
-frill(lace,petticoat,34)
-loft(skirt,[(-1.73,1.118,.808),(-1.79,1.127,.821),(-1.81,.001,.001)],0xf4c5c1,60)
+    return skirt_shape(tau*u,.945+.197*t,pad-.026-.127*t)
+frill(lace,petticoat,36)
+loft(skirt,[(-1.312,1.305,.92),(-1.35,1.324,.94),(-1.362,.001,.001)],0xf4c5c1,60)
 
 
 # 등허리 매듭에서 길게 늘어지는 두 갈래 리본
 for s in (-1,1):
     def loop(u,t,k):
         v = 2*u-1
-        return s*(.042+.45*t-.048*v**4*t),.484+v*(.079+.11*sin(1.94*t)), -.39-.086*sin(pi*t)-.031*cos(6*v)*(.9-t)+.035*v*v
+        return s*(.042+.45*t-.048*v**4*t),.484+v*(.079+.11*sin(1.94*t)), -.362-.086*sin(pi*t)-.031*cos(6*v)*(.9-t)+.035*v*v
     bow.grid(12,9,loop,lambda u,t:rgb(pink)*(.91+.091*cos(12*u)),s<0)
     def sash(u,t,k=None,pad=0):
         v = 2*u-1
         x = .058+.24*t+v*(.071+.15*t)
-        y = .427-1.523*t+.125*v*t**3
-        z = -.442-.341*t**1.45-.025*sin(pi*t)-.027*cos(v*3)*sin(pi*t)-pad
+        y = .427-1.323*t+.125*v*t**3
+        z = -.414-.498*t**1.45-.025*sin(pi*t)-.027*cos(v*3)*sin(pi*t)-pad
         return s*x,y,z
     bow.grid(10,12,sash,0xf992a7,s<0)
     tube(bow,lambda u:sash(u,1),.013,pale,9,4)
@@ -571,14 +528,14 @@ for s in (-1,1):
     oval(legs,(c+s*.183,-2.908,.118),(.03,.049,.046),gold)
     blossom(legs,lambda x,y,p:(c+x,-2.94+y,.375-y*1.4+p),.074*s,-.035,.044,gold)
 
-# 허벅지와 종아리만 늘려 발목과 구두의 단면을 지킨다.
-legs.points = [(x,y,z-.392*smooth((-z-.89)/1.94)) for x,y,z in legs.points]
+# 치마 안쪽에서 무릎과 발목 사이만 줄여 신발은 원래 모양으로 둔다.
+legs.points = [(x,y,z+.265*smooth((-z-1.44)/1.31)) for x,y,z in legs.points]
 for part in [skirt,legs,bow,lace,emb]:
     part.finish(.61)
 
 # 양쪽 소매는 같은 스킨을 쓴다. 작은 손에 맞춰 손목에서부터 원본 손만 줄인다.
 arm = Part('Sleeve')
-human.upper,human.fore = 1.035,1.102
+human.upper,human.fore = .867,.935
 human.wrist = human.upper+human.fore
 base_hand = human.hand
 
@@ -586,7 +543,7 @@ base_hand = human.hand
 def small_hand(*args):
     x,y,z = base_hand(*args)
     bend = smooth((-y-human.wrist)/.31)
-    return .862*x-.092*bend,(y+human.wrist)*.813-human.wrist,.852*z
+    return .74*x-.09*bend,(y+human.wrist)*.68-human.wrist,.76*z
 
 
 human.hand = small_hand
@@ -594,9 +551,6 @@ rings = [(-.161,.006),(-.152,.091),(-.118,.152),(-.071,.185),(.04,.197),(.21,.19
          (.445,.201),(.687,.214),(.787,.223),(.864,.226),(.94,.227),(1.063,.228),
          (1.267,.252),(1.45,.286),(1.553,.311),(1.565,.316),(1.609,.321),(1.625,.319),
          (1.624,.291),(1.488,.261),(1.486,.119),(1.813,.103)]
-
-
-rings = [(h*human.wrist/1.802,r*(1.08-.31*smooth((h-.16)/1.32))) for h,r in rings]
 
 
 def cuff(a,h,pad=0):
@@ -609,8 +563,7 @@ def cuff(a,h,pad=0):
 
 def sleeve(u,t,k):
     h,r = rings[round(t*(len(rings)-1))]
-    r += .009*sin(7*tau*u+h*2)*g(h-.45,.62)+.009*sin(6*tau*u-3*h)*g(h-1.46,.55)
-    r += .019*cos(21*h+3*sin(tau*u))*g(h-1.04,.257)
+    r += .009*sin(7*tau*u+h*2)*g(h-.32,.5)
     return r*sin(tau*u),-h,r*cos(tau*u)
 
 
@@ -618,22 +571,14 @@ def sleeve_dye(u,t):
     j = round(t*(len(rings)-1))
     if j>=18:
         return 0xffd5be if j>19 else 0xbf8071
-    if j in (15,16,17):
-        return pink
-    return rgb(cream)*(.955+.04*cos(6*tau*u-3*rings[j][0]))
+    return pink if j in (15,16,17) else cream
 
 
 arm.grid(28,len(rings)-1,sleeve,sleeve_dye,True)
-branch(arm,lambda x,y,p:cuff(x*4.2,1.573-y,p+.01),0,0,.86)
-tube(arm,lambda t:cuff(t*tau,1.823,.008),.009,0xd48b57,30,5)
-frill(arm,lambda u,t,p:cuff(tau*u,1.884+.178*t,-.044+p),12)
+branch(arm,lambda x,y,p:cuff(x*3.3,1.357-y,p),0,0,.94)
+frill(arm,lambda u,t,p:cuff(tau*u,1.599+.186*t,-.059+p),12)
 human.rig_arm(arm,lambda x,y,z:rgb(0xffdbca).lerp(rgb(0xf48e84),.49*smooth((human.hand_space(x,y,z)[0]-104)/86)),
-              shoulder_start=-.123,shoulder_span=.414,elbow_span=.298)
-
-# 어깨와 깃은 목 쪽으로 당기고 옷단은 허리에 고정한다.
-for name in ('Jacket','Trim','Lace','Embroidery'):
-    for v in scene.objects[name].data.vertices:
-        v.co.z += .114*smooth(v.co.z/1.22)*(1-smooth((v.co.z-1.72)/.39))
+              shoulder_start=-.17,shoulder_span=.431,elbow_span=.234)
 
 # 새 모프의 기본 가중치가 1인 Blender에서도 기본 표정을 유지한다.
 for obj in scene.objects:
