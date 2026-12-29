@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { layoutTable, relOf } from './layout.js';
 import { createTableView } from './tableView.js';
-import { createTile, prepareFaces } from './tiles.js';
+import { createEffects } from './effects.js';
 import { createRiichiSticks, createRoom } from './room.js';
 import { CAST, defOf, loadMe, portraitOf, SEATED } from './characters/index.js';
 import { createCharacter, drawPortraits, EYE, prepareFigures } from './characters/rig.js';
@@ -24,6 +24,7 @@ const fonts = Promise.race([
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false; // 그림자는 두 장에 한 번 이하로만 새로 그린다 (아래 매 프레임)
 renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug'); // 켜 두면 셰이더마다 멈춰서 확인한다
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -34,7 +35,7 @@ document.body.prepend(canvas);
 
 const scene = new THREE.Scene();
 /** 세로 시야각. 폭이 좁은 화면에서는 넓혀서 내 손패 14장이 항상 다 보이게 한다 */
-const homeFov = () => 2 * THREE.MathUtils.radToDeg(Math.atan(Math.max(Math.tan(Math.PI / 6), 0.8 / (innerWidth / innerHeight))));
+const homeFov = () => 2 * THREE.MathUtils.radToDeg(Math.atan(Math.max(0.61, 0.86 / (innerWidth / innerHeight))));
 const camera = new THREE.PerspectiveCamera(homeFov(), 1, 0.1, 60);
 camera.rotation.order = 'YXZ';
 const HOME = { yaw: 0, pitch: -0.44 };
@@ -46,15 +47,16 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.fov = homeFov();
   camera.updateProjectionMatrix();
+  // 폭이 좁을 때 손패를 더 줄이지 않고 옆자리 얼굴이 보이도록 조금 뒤에 앉힌다.
+  const setback = THREE.MathUtils.clamp((1.75 - camera.aspect) * 2.5, 0, 1.35);
+  for (const b of bots) if (b.seat !== 2) b.root.position.z = -setback;
 }
-addEventListener('resize', resize);
 await prepareFigures(SEATED.map((id) => CAST[id]));
 const me = loadMe() ?? { animal: 'owl' };
 const myFace = me.animal ? portraitOf(me.animal) : drawPortraits(renderer, [defOf(me)]).me;
 const faces = [myFace, ...SEATED.map(portraitOf)];
 const names = ['나', ...SEATED.map((id) => id === 'cat' ? '냥봇' : CAST[id].name)];
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-resize();
 
 const updateRoom = createRoom(scene);
 const setRiichiSticks = createRiichiSticks(scene);
@@ -63,21 +65,22 @@ setRiichiSticks([]);
 const PERSON_SIZE = [1.15, 1.75, 1.15];
 const bots = SEATED.map((id, i) => createCharacter(CAST[id], i + 1, undefined, CAST[id].figure || CAST[id].paint ? PERSON_SIZE[i] : 1)); // bots[rel - 1]
 bots.forEach((b) => scene.add(b.root));
+addEventListener('resize', resize);
+resize();
+await fonts;
+const effects = createEffects(scene);
 const table = createTableView(scene, {
   onDiscard: (rel, point) => bots[rel - 1]?.reach(point, 0.75),
+  onLand(spot, point) {
+    if (spot.riichi && !calmMotion.matches && state.view?.phase.kind !== 'ended') effects.land(spot, point);
+  },
 });
 
-// 처음 보일 때 멈칫하지 않게, 대국에서 쓸 셰이더를 첫 화면 전에 다 준비한다
-await fonts;
-prepareFaces(renderer);
-const warmTile = createTile(0);
-warmTile.userData.frame.visible = true;
-scene.add(warmTile);
+// 첫 화면에서 탁자와 패의 셰이더를 미리 준비한다.
 setRiichiSticks([true, true, true, true]);
 await renderer.compileAsync(scene, camera).catch(() => {});
 renderer.shadowMap.needsUpdate = true;
 renderer.render(scene, camera);
-scene.remove(warmTile);
 setRiichiSticks([]);
 document.getElementById('loading').remove();
 
@@ -102,7 +105,7 @@ function render(opts) {
   const lift = (id) => id !== null && id === selected ? 0.18 : riichiTiles.has(id) ? 0.09 : 0;
   const callable = ask && view.phase.kind === 'response' ? view.phase.tile : null;
   const same = selected === null ? undefined : selected >> 2;
-  table.sync(layoutTable(view, { revealed, lift, callable, last, same }), opts);
+  table.sync(layoutTable(view, { revealed, lift, callable, last, same }), calmMotion.matches ? { snap: true } : opts);
   const won = view.phase.kind === 'ended' && view.phase.result.type === 'win' ? view.phase.result.wins : [];
   for (const b of bots) {
     const isMe = (s) => s !== null && relOf(s, view.seat) === b.seat;
@@ -150,6 +153,9 @@ function onRoundEnd(info) {
   if (info.draw) info.draw = info.draw.replace(/[가-힣]+/g, (name) => names[serverNames.indexOf(name)] ?? name);
   const open = [...info.wins.map((w) => [w.winner, w.hand]), ...info.tenpaiHands.map((t) => [t.seat, t.hand])];
   update({ ...NO_ASK, revealed: Object.fromEntries(open) });
+  if (!calmMotion.matches) {
+    for (const w of info.wins) effects.win(relOf(w.winner, state.view.seat), w.from === null, w.yaku.some((y) => y.yakuman > 0));
+  }
   // 국이 끝나 공개된 손을 보여 준 뒤 결과를 띄운다.
   resultTimer = setTimeout(() => hud.showRoundEnd(info, names, state.view.seat, state.view.doraIndicators, faces, server.next), 1600);
 }
@@ -159,6 +165,7 @@ function clearTable() {
   cancelInput();
   hud.closeDialog();
   state = { ...NO_ASK, view: null, last: null, revealed: {} };
+  effects.reset();
   table.sync([], { snap: true });
   setRiichiSticks([]);
   bots.forEach((b) => b.mood(null));
@@ -311,17 +318,25 @@ addEventListener('keydown', (e) => {
 
 /** 상대 명패를 가슴 앞에 붙인다. 맞은편은 몸이 작게 보여 손동작을 가리므로 옆에 둔다. 화면 밖으로는 나가지 않게, 등 뒤에 있으면 숨김 */
 const platePoint = new THREE.Vector3();
+const helper = document.getElementById('helper');
 function placePlates() {
+  if (!state.view) return;
+  const panel = helper.getBoundingClientRect();
   for (const b of bots) {
     const plate = hud.plates[b.seat];
     platePoint.copy(b.headPosition());
     const aside = b.seat === 2;
     platePoint.y -= (aside ? 0.9 : 1.6) * b.size;
-    if (aside) platePoint.x -= 1.9 * b.size; // 손을 들어 올렸을 때의 팔꿈치까지
+    if (aside) platePoint.x -= (camera.aspect < 1 ? 0.75 : 1.9) * b.size;
     platePoint.project(camera);
     const w = plate.offsetWidth / 2 + 8;
-    const x = THREE.MathUtils.clamp((platePoint.x + 1) / 2 * innerWidth - (aside ? w : 0), w, innerWidth - w);
-    const y = Math.max(plate.offsetHeight / 2 + 6, (1 - platePoint.y) / 2 * innerHeight);
+    let x = THREE.MathUtils.clamp((platePoint.x + 1) / 2 * innerWidth - (aside ? w : 0), w, innerWidth - w);
+    const h = plate.offsetHeight / 2 + 6;
+    let y = Math.max(h, (1 - platePoint.y) / 2 * innerHeight);
+    if (panel.height && !aside && x - w < panel.right && y + h > panel.top) {
+      y = panel.top - h;
+      if (b.seat === 3) x = w;
+    }
     plate.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
     plate.style.visibility = platePoint.z < 1 && Math.abs(platePoint.x) < 1.25 ? '' : 'hidden';
   }
@@ -349,17 +364,19 @@ function keepPace(ms) {
 }
 renderer.setAnimationLoop((now) => {
   keepPace(now - last);
-  const dt = Math.min(0.05, (now - last) / 1000), t = now / 1000;
+  const elapsed = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, elapsed), t = now / 1000;
   last = now;
-  table.update(dt);
-  updateRoom(t);
+  table.update(elapsed);
+  if (calmMotion.matches) effects.reset();
+  else effects.update(Math.min(elapsed, 0.1));
+  updateRoom(calmMotion.matches ? 0 : t);
   bots.forEach((b) => b.update(t, dt));
   const f = 1 - Math.exp(-dt * 11);
   lookNow.yaw += (look.yaw - lookNow.yaw) * f;
   lookNow.pitch += (look.pitch - lookNow.pitch) * f;
   camera.rotation.set(lookNow.pitch, lookNow.yaw, 0);
   shake = calmMotion.matches ? 0 : Math.max(0, shake - dt * 2.2);
-  if (document.body.dataset.mode === 'lobby') camera.position.set(Math.sin(t * 0.16) * 1.6, 4.4, 9.6); // 문가에서 탁자를 바라본다
+  if (document.body.dataset.mode === 'lobby') camera.position.set(calmMotion.matches ? 0 : Math.sin(t * 0.16) * 1.6, 4.4, 9.6); // 문가에서 탁자를 바라본다
   else camera.position.set(EYE.x + Math.sin(t * 71) * 0.06 * shake ** 2, EYE.y + Math.sin(t * 1.3) * 0.012 + Math.sin(t * 97) * 0.09 * shake ** 2, EYE.z);
   renderer.shadowMap.needsUpdate = frame++ % pace.shadow === 0;
   renderer.render(scene, camera);

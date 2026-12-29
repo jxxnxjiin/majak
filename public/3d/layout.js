@@ -47,7 +47,7 @@ function riverPlacements(v, seat, rel) {
     const side = turnNext, w = side ? H : W;
     turnNext = false;
     out.push({
-      key: `t${d.tile}`, zone: 'river', id: d.tile, rel, tsumogiri: d.tsumogiri,
+      key: `t${d.tile}`, zone: 'river', id: d.tile, rel, tsumogiri: d.tsumogiri, riichi: !!d.riichi,
       x: x + w / 2, y: D / 2 + 0.01, z: 1.25 + row * H, pose: 'up', side,
     });
     x += w;

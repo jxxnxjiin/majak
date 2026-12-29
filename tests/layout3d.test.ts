@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SEATS, viewFor, type PlayerView } from '../src/core/round.ts';
+import { SEATS, startRound, viewFor, type PlayerView } from '../src/core/round.ts';
 import { playRound } from '../src/game/playRound.ts';
 import { doraFromIndicator } from '../src/core/tiles.ts';
 import { RandomBot } from '../src/players/testBots.ts';
@@ -52,4 +52,15 @@ test('3D 배치: 모든 패가 한 번씩만 놓이고, 남의 패는 숨겨지�
   // 도라 순환이 엔진과 같은지
   for (let k = 0; k < 34; k++) assert.equal(doraKind(k * 4), doraFromIndicator(k));
   assert.ok(kans > 0, '깡이 나온 판도 검사해야 함');
+});
+
+test('3D 배치: 리치 선언패가 울려가도 다음에 눕힌 패에는 선언 효과를 반복하지 않는다', () => {
+  const v = viewFor(startRound({ seed: 1 }).state, 0);
+  v.discards[1] = [{ tile: 1, riichi: true, tsumogiri: false }, { tile: 2, tsumogiri: true }];
+  const river = () => layoutTable(v).filter((p: Placement) => p.zone === 'river');
+  assert.equal(river()[0].riichi, true);
+  v.discards[1][0].calledBy = 2;
+  const [next] = river();
+  assert.equal(next.side, true);
+  assert.equal(next.riichi, false);
 });
