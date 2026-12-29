@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { DEFAULT, fromRecipe } from './recipe.js';
 import { paintFace } from './paint.js';
-import { bodyY, GAZE, HAND, idleLook, moveWeights, reachWeight, TELLS } from './motion.js';
+import { bodyY, GAZE, gripWeight, HAND, idleLook, moveWeights, reachWeight, smooth, TELLS } from './motion.js';
 
 /** 공과 원뿔 대신 통째로 만든 인물. 캐릭터의 figure 에 이름을 적는다 */
 const FIGURES = {};
@@ -157,7 +157,9 @@ function createHead(def, kit, detail = 1024) {
     setMood,
     setGaze: (gaze) => eyeMat.color.setHex(GAZE[gaze].eye),
     /** 가끔 눈을 깜빡인다 */
-    blink(t) { const k = t % 3.7 < 0.13 ? 0.1 : 1; for (const e of eyes) e.open.scale.y = size * k; },
+    blink(t, dt, surprise, tension) {
+      const k = t % 3.7 < 0.13 ? .1 : 1 + .38 * surprise - .35 * tension; for (const e of eyes) e.open.scale.y = size * k;
+    },
   };
 }
 
@@ -167,6 +169,8 @@ function createHead(def, kit, detail = 1024) {
  * 대국 화면과 꾸미기 미리보기에서 쓰는 동작:
  *   tell               버릇이 나오는 중인가 (true/false)
  *   gaze               'away' 딴 데 봄 / 'turning' 고개를 돌리는 중 / 'watching' 나를 쳐다봄
+ *   watch(점)          버린 패나 상대의 월드 좌표 / null 자유 시선
+ *   react(종류)        call / riichi / ron / tsumo / surprise / null
  *   reach(점, 초)      손을 그 위치(월드 좌표)로 뻗었다가 되돌림
  *   move(종류, 초)     손장난. 'cheat' 소매에 손을 넣음(속임수) / 'fidget' 모자를 만짐 / null 멈춤
  *   mood(기분)         'happy' 화료 / 'sad' 방총, 들킴 / null 보통
@@ -222,7 +226,16 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
   const toPlayer = root.worldToLocal(EYE.clone()).sub(root.worldToLocal(head.getWorldPosition(new THREE.Vector3())));
   const facing = { x: Math.atan2(toPlayer.y, Math.hypot(toPlayer.x, toPlayer.z)), y: Math.atan2(-toPlayer.x, -toPlayer.z) };
 
-  let reaching = null, moving = null, happy = false;
+  let reaching = null, moving = null, mood = null, reaction = null, age = 0;
+  let watching = null, idle = 0, victory = 0;
+  const target = new THREE.Vector3(), pose = new THREE.Vector3();
+  // 승리할 때 손의 좌우 간격, 높이, 깊이와 고개 기울기.
+  const win = {
+    cat: [1.03, 2.43, 4.46, .18], yoyo: [.79, 1.80, 4.67, -.14], yeonhwa: [.23, 1.26, 4.48, .08],
+    dog: [1.4, 2.06, 4.1, -.23], chick: [1.62, 1.48, 4.62, .11], owl: [.46, 1.25, 4.38, -.06],
+    fox: [.72, 2.12, 4.74, .25], raccoon: [.36, 1.05, 4.2, -.21], otter: [.32, 1.55, 4.3, .13],
+    boss: [-.7, 1, 4.35, .05], madam: [.68, 2.12, 4.66, -.18], fighter: [1.1, 2.64, 4.54, -.07],
+  }[def.id] ?? [.85, 1.75, 4.45, .12];
   const chest = new THREE.Vector3(...HAND.chest);
   const goals = { cheat: new THREE.Vector3(...HAND.sleeve), fidget: new THREE.Vector3(...(def.touch ?? HAND.touch)) };
   goals.fidget.y -= sink;
@@ -242,6 +255,8 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
       root.traverse((m) => { if (m.isMesh) { if (m.geometry !== ball) m.geometry.dispose(); m.material.dispose(); } });
     },
     headPosition: () => head.getWorldPosition(new THREE.Vector3()),
+    watch(world) { watching = world && root.worldToLocal(target.copy(world)).sub(body.position).sub(head.position); },
+    react(kind) { reaction = kind; age = 0; },
     reach(world, seconds) {
       reaching = { to: root.worldToLocal(world.clone()).add(new THREE.Vector3(0, 0.3, 0.12).divideScalar(size)), seconds, time: 0 };
     },
@@ -249,30 +264,63 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
       moving = kind && { goal: goals[kind], seconds, time: 0 };
     },
     mood(next) {
-      happy = next === 'happy';
+      mood = next;
       face.setMood(next);
     },
     update(t, dt) {
       const p = t + seat * 1.7;
       const { bodyX = 0, handY = 0, look = idleLook(p, side) } = this.tell ? TELLS[def.tell](t, p) : {};
-      face.blink(p);
-      body.position.y = bodyY(t, p, happy) - sink;
+      age += dt;
+      const pulse = reaction ? smooth(age, 0, .14) * (1 - smooth(age, .56, 1.35)) : 0;
+      const surprise = reaction === 'surprise' ? pulse : 0;
+      const tension = reaction === 'call' ? pulse : 0;
+      const confidence = reaction === 'riichi' ? pulse : 0;
+      const happy = mood === 'happy', sad = mood === 'sad';
+      const winning = happy || reaction === 'tsumo' || reaction === 'ron';
+      const damp = 1 - Math.exp(-8 * dt);
+      victory += ((happy ? 1 : winning ? pulse : 0) - victory) * damp;
+      body.position.y = bodyY(t, p, happy && def.id !== 'yeonhwa') - sink + .12 * surprise - (sad ? .12 : 0);
       body.position.x = bodyX;
       const { toward } = GAZE[this.gaze];
       face.setGaze(this.gaze);
+      if (watching && !this.tell && !mood) {
+        look.x = Math.max(-.55, Math.min(.32, Math.atan2(watching.y, Math.hypot(watching.x, watching.z)) * .8));
+        look.y = Math.max(-.88, Math.min(.88, Math.atan2(-watching.x, -watching.z) * .78));
+      }
+      if (!this.tell) look.x += .19 * surprise + .16 * confidence - .12 * tension + .14 * victory - (sad ? .3 : 0);
+      head.rotation.z += ((win[3] * victory - .1 * confidence + (sad ? .13 : 0)) * (1 - toward) - head.rotation.z) * damp;
       for (const axis of ['x', 'y']) {
         const target = look[axis] + (facing[axis] - look[axis]) * toward;
-        head.rotation[axis] += (target - head.rotation[axis]) * Math.min(1, dt * 7);
+        head.rotation[axis] += (target - head.rotation[axis]) * damp;
       }
 
+      face.blink(p, dt, surprise, tension, confidence);
       const [left, right] = arms;
       left.pos.copy(left.rest);
       left.pos.y += handY;
       right.pos.copy(right.rest);
+      const phase = p % 9, gesture = Math.floor(p / 9 + seat) % 3;
+      const free = !this.tell && !moving && !reaching && !mood && !pulse && !toward;
+      idle += ((free ? smooth(phase, 1, 2) * (1 - smooth(phase, 4, 5)) : 0) - idle) * damp;
+      const lift = body.position.y;
+      if (gesture === 0) left.pos.lerp(pose.set(-.66, head.position.y + lift + .13 * Math.sin(p * 4), 4.99), idle);
+      if (gesture === 1) left.pos.lerp(pose.set(-.18, head.position.y + lift - .68, 4.89), idle);
+      if (gesture === 2) {
+        left.pos.lerp(pose.set(.65, .92 + lift, 4.43), idle);
+        right.pos.lerp(pose.set(-.65, .69 + lift, 4.27), idle);
+      }
+      if (!this.tell && !moving) {
+        left.pos.lerp(pose.set(-.76, 1.18 + lift, 4.3), surprise + confidence);
+        left.pos.lerp(pose.set(-win[0], win[1] + lift, win[2]), victory);
+        right.pos.lerp(pose.set(win[0], win[1] + lift + (def.id === 'yeonhwa' ? .32 : 0), win[2]), victory);
+      }
+      let grip = 0;
       if (reaching) {
         reaching.time += dt;
         const f = Math.min(1, reaching.time / reaching.seconds);
         right.pos.lerp(reaching.to, reachWeight(f));
+        right.pos.y += .16 * Math.sin(f * Math.PI * 2) ** 2;
+        grip = gripWeight(f);
         if (f === 1) reaching = null;
       }
       if (moving) {
@@ -283,7 +331,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
         right.pos.lerp(right.rest, w.back);
         if (f >= 1) moving = null;
       }
-      if (figure) arms.forEach((a, i) => figure.place(i, a.pos));
+      if (figure) arms.forEach((a, i) => figure.place(i, a.pos, i ? grip : 0, dt));
       else for (const a of arms) {
         a.hand.position.copy(a.pos);
         dir.subVectors(a.shoulder, a.pos);

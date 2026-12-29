@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { spring } from '../../motion.js';
 import { proxy, shadows } from './seated.js';
 
 const joints = ['Shoulder', 'Upper', 'Elbow', 'Fore', 'Palm'];
@@ -51,6 +52,7 @@ export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .
   const maps = { away: iris(irisColor), turning: iris('#ff9200'), watching: iris('#ff1c07') };
   const eyes = new T.MeshBasicMaterial({ map: maps.away, side: T.DoubleSide, vertexColors: true });
   const skeleton = new T.Skeleton([inner, inner]);
+  const follow = spring(), swing = { value: 0 };
   const shapes = [], clock = { value: 0 };
   for (const src of model.children) {
     if (!src.isMesh || bodyParts.includes(src.name)) continue;
@@ -102,10 +104,11 @@ export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .
     // 늘어진 술(바깥쪽)과 귀걸이(귀 밑)만 아래로 갈수록 크게 살랑거린다. 위에 달린 꽃과 비녀는 그대로다.
     if (sway.includes(src.name)) mat.onBeforeCompile = (shader) => {
       shader.uniforms.swayTime = clock;
-      shader.vertexShader = 'uniform float swayTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      shader.uniforms.swing = swing;
+      shader.vertexShader = 'uniform float swayTime, swing;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
-        float hang = abs(position.x) > .66 ? smoothstep(.22, -.3, position.y) : smoothstep(-.21, -.5, position.y);
-        transformed.x += hang * .035 * sin(swayTime * 2.1 + sign(position.x));
+        float hang = abs(position.x) > .66 ? smoothstep(-.22, .3, -position.y) : smoothstep(.21, .5, -position.y);
+        transformed.x += hang * (.035 * sin(swayTime * 2.1 + sign(position.x)) + swing);
         transformed.z += hang * .02 * sin(swayTime * 1.6 + position.x * 3.);
       `);
     };
@@ -118,16 +121,24 @@ export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .
   return {
     head,
     attach(body) {
-      skeleton.bones[1] = body;
+      skeleton.bones[1] = new T.Group();
+      body.add(skeleton.bones[1]);
       skeleton.boneInverses[1].makeRotationY(Math.PI).setPosition(head.position);
     },
     setMood(next) { mood = next; },
     setGaze(gaze) { eyes.map = maps[gaze]; },
-    blink(t) {
+    blink(t, dt, surprise, tension, confidence) {
       clock.value = t;
-      happy += ((mood === 'happy') - happy) * .12;
-      sad += ((mood === 'sad') - sad) * .12;
-      const blink = Math.max(0, 1 - Math.abs(t % 3.7 - .09) / .09);
+      const yaw = head.rotation.y + head.rotation.z;
+      swing.value = (follow(yaw, dt) - yaw) * .19;
+      skeleton.bones[1].position.x = -swing.value;
+      const map = eyes.map;
+      map.repeat.setScalar(1 + surprise * .23);
+      map.offset.set(-.18 * head.rotation.y - surprise * .115, .19 * head.rotation.x - surprise * .115);
+      const damp = 1 - Math.exp(-9 * dt);
+      happy += ((mood === 'happy' ? 1 : .46 * confidence) - happy) * damp;
+      sad += ((mood === 'sad' ? 1 : .32 * tension) - sad) * damp;
+      const blink = Math.max(.22 * tension, 1 - Math.abs(t % 3.7 - .09) / .09);
       for (const mesh of shapes) {
         const keys = mesh.morphTargetDictionary, values = mesh.morphTargetInfluences;
         const open = 'blink' in keys ? 1 - blink : 1;
@@ -158,6 +169,20 @@ function arm(model, root, side, shade) {
   const a = elbow.position.length(), b = palm.position.length() - a;
   base.quaternion.identity();
   for (const bone of [elbow, fore, palm]) bone.position.set(0, -bone.position.length(), 0);
+  // 손목 아래 정점만 한 번 구부려 쥐는 모양을 만든다. 손가락은 -Y, 손바닥 안쪽은 +Z.
+  const points = mesh.geometry.attributes.position, fist = points.clone();
+  for (let i = 0; i < points.count; i++) {
+    const x = points.getX(i), y = points.getY(i), z = points.getZ(i);
+    const length = -y - palm.position.length();
+    if (length < .18) continue;
+    const thumb = T.MathUtils.smoothstep(-x, .14, .19) * T.MathUtils.smoothstep(length, .18, .38);
+    const knuckle = Math.max(0, length - .39);
+    const tip = Math.max(0, length - .53);
+    fist.setXYZ(i, x + .085 * thumb, y + .22 * knuckle + .58 * tip, z + .08 * thumb + .58 * knuckle + .35 * tip);
+  }
+  mesh.geometry.morphAttributes.position = [fist];
+  mesh.updateMorphTargets();
+  const flutter = spring();
   rig.updateMatrixWorld(true);
   mesh.bind(skeleton);
   rig.scale.x = side;
@@ -168,7 +193,8 @@ function arm(model, root, side, shade) {
   const dir = new T.Vector3(), flat = new T.Vector3(), x = new T.Vector3(), basis = new T.Matrix4();
   return {
     skeleton,
-    place(body, target) {
+    place(body, target, grip, dt) {
+      mesh.morphTargetInfluences[0] = grip;
       rig.position.copy(body.position);
       rig.position.x += side * .744;
       rig.position.y += 1.344;
@@ -191,6 +217,8 @@ function arm(model, root, side, shade) {
       upper.quaternion.setFromUnitVectors(down, dir.copy(elbow.position).normalize());
       dir.subVectors(wrist, elbow.position).normalize();
       fore.quaternion.setFromUnitVectors(down, dir);
+      const drag = flutter(target.y, dt) - target.y;
+      fore.rotateY(T.MathUtils.clamp(drag * .18, -.15, .15));
       elbow.quaternion.slerpQuaternions(upper.quaternion, fore.quaternion, .5);
 
       const lift = T.MathUtils.smoothstep(target.y, .5, 1.5);
@@ -222,7 +250,7 @@ export function seatedModel(model, root, body, shade) {
     rest: [1.3, .15, 4],
     headAt: [0, 2.28, -.075],
     headScale: .86, // 어깨너비에 맞춘 머리 크기
-    place(i, target) { arms[i].place(body, target); },
+    place(i, target, grip, dt) { arms[i].place(body, target, grip, dt); },
     dispose() { for (const a of arms) a.skeleton.dispose(); },
   };
 }

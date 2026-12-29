@@ -50,3 +50,18 @@ export const GAZE = {
   turning: { toward: 0.5, eye: 0xff8a00 },
   watching: { toward: 1, eye: 0xff2a14 },
 };
+
+/** 패를 밀어 놓는 순간 손가락을 편다. */
+export const gripWeight = f => smooth(f, 0, .21) * (1 - smooth(f, .4, .57));
+
+/** 감쇠 진동의 해를 사용해 프레임 간격이 길어져도 튀지 않는다. */
+export function spring() {
+  let value = 0, speed = 0;
+  return (target, dt) => {
+    const x = value - target, fade = Math.exp(-7 * dt);
+    const c = Math.cos(11 * dt), s = Math.sin(11 * dt) / 11;
+    value = target + fade * (x * c + (speed + 7 * x) * s);
+    speed = fade * (speed * c - (7 * speed + 170 * x) * s);
+    return value;
+  };
+}

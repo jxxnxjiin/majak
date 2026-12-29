@@ -6,7 +6,7 @@ import { CAST, SEATED } from '../public/3d/characters/index.js';
 // @ts-expect-error 브라우저용 JS 라 타입 선언이 없음
 import { defineCharacter } from '../public/3d/characters/define.js';
 // @ts-expect-error 브라우저용 JS 라 타입 선언이 없음
-import { moveWeights, SPLIT, TELLS } from '../public/3d/characters/motion.js';
+import { gripWeight, moveWeights, SPLIT, spring, TELLS } from '../public/3d/characters/motion.js';
 
 // @ts-expect-error 브라우저용 JS 라 타입 선언이 없음
 import { DEFAULT, FIELDS, fromRecipe, normalize, PRESETS, randomRecipe } from '../public/3d/characters/recipe.js';
@@ -84,3 +84,17 @@ for (const [name, path] of [['요요', 'yoyo/yoyo.glb'], ['연화', 'yeonhwa/yeo
     assert.ok(triangles <= 100_000, `${triangles}개`);
   });
 }
+
+test('버리기 전에는 패를 쥐고, 놓은 뒤에는 손을 편다', () => {
+  assert.equal(gripWeight(0), 0);
+  assert.equal(gripWeight(.3), 1);
+  assert.equal(gripWeight(.6), 0);
+  assert.equal(gripWeight(1), 0);
+});
+
+test('머리카락과 옷의 흔들림은 프레임률에 관계없이 가라앉는다', () => {
+  const short = spring(), long = spring();
+  for (let i = 0; i < 11; i++) short(1, 1 / 60);
+  assert.ok(Math.abs(short(1, 1 / 60) - long(1, .2)) < 1e-10);
+  assert.ok(Math.abs(long(0, 2)) < .00001);
+});
