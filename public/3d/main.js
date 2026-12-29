@@ -12,6 +12,8 @@ import { createCharacter, drawPortraits, EYE, prepareFigures } from './character
 import { connect, sessionId } from './connection.js';
 import { createLobby } from './lobby.js';
 import * as hud from './hud.js';
+import { handHelp } from './generated/tools/3d/hints.js';
+import { practice } from './generated/tools/3d/practice.js';
 
 // 패 그림을 그리기 전에 글꼴을 받아 둔다. 늦으면 있는 글꼴로 그린다
 const fonts = Promise.race([
@@ -93,6 +95,8 @@ hints.addEventListener('change', () => {
   render();
 });
 
+let lesson = null;
+const coach = document.getElementById('coach');
 const NO_ASK = { ask: null, riichiMode: false, selected: null };
 let state = { ...NO_ASK, view: null, last: null, revealed: {} };
 const update = (patch, opts) => { state = { ...state, ...patch }; render(opts); };
@@ -101,8 +105,12 @@ const tileActions = () => (state.ask?.legal ?? []).filter((a) => a.type === 'dis
 function render(opts) {
   const { view, ask, riichiMode, selected, revealed, last } = state;
   if (!view) return;
+  const target = lesson ? ask?.legal[0] : null;
   const riichiTiles = new Set(riichiMode ? tileActions().map((a) => a.tile) : []);
-  const lift = (id) => id !== null && id === selected ? 0.18 : riichiTiles.has(id) ? 0.09 : 0;
+  const lift = (id) => {
+    if (id !== null && id === selected) return 0.18;
+    return riichiTiles.has(id) || target?.tile === id ? 0.09 : 0;
+  };
   const callable = ask && view.phase.kind === 'response' ? view.phase.tile : null;
   const same = selected === null ? undefined : selected >> 2;
   table.sync(layoutTable(view, { revealed, lift, callable, last, same }), calmMotion.matches ? { snap: true } : opts);
@@ -112,15 +120,17 @@ function render(opts) {
     b.mood(won.some((w) => isMe(w.winner)) ? 'happy' : won.some((w) => isMe(w.from)) ? 'sad' : null);
   }
   setRiichiSticks([0, 1, 2, 3].map((rel) => view.riichi[(view.seat + rel) % 4]));
-  hud.showInfo(view, names);
+  const help = hints.checked || lesson ? handHelp(view, ask, target?.tile ?? selected, riichiMode || !!target?.riichi) : null;
+  hud.showInfo(view, names, help?.tenpai);
   hud.showActions(ask, view, names, { act, riichiMode, toggleRiichi: () => update({ riichiMode: !riichiMode, selected: null }) });
-  hud.showHelper(hints.checked && selected !== null && ask?.hints.find((h) => h.kind === selected >> 2));
+  hud.showHelper(help);
 }
 
 function act(action) {
   if (!state.ask) return;
   update(NO_ASK);
-  server.act(action);
+  if (lesson) advanceLesson();
+  else server.act(action);
   canvas.focus({ preventScroll: true });
 }
 
@@ -174,6 +184,13 @@ function clearTable() {
 
 const lobby = createLobby({
   names, faces,
+  learn() {
+    clearTable();
+    document.body.dataset.mode = 'practice';
+    lesson = practice();
+    advanceLesson();
+    canvas.focus({ preventScroll: true });
+  },
   resume: () => server.resume(),
   play(length, level) {
     const start = () => server.start(length, level);
@@ -181,7 +198,40 @@ const lobby = createLobby({
     else start();
   },
 });
+function advanceLesson() {
+  const { value, done } = lesson.next();
+  if (done) {
+    update({ ...NO_ASK, view: value, revealed: { 0: value.hand } });
+    coach.replaceChildren();
+    hud.shout('쯔모! 自摸');
+    if (!calmMotion.matches) effects.win(0, true, false);
+    resultTimer = setTimeout(() => hud.showPracticeEnd(toLobby), 1200);
+    return;
+  }
+  const { view, action, hints, turn, between } = value;
+  const prompt = [
+    '올라온 北을 버리세요. 1만, 4만, 5만, 8만 중 하나가 오면 텐파이입니다.',
+    '리치를 누르고 發을 버리세요. 5만과 8만을 기다립니다.',
+    '기다리던 8만을 뽑았습니다. 쯔모를 누르세요.',
+  ];
+  if (turn === 2) hud.shout('리치! 立直');
+  coach.replaceChildren();
+  // 연습도 타패하는 순서대로 보여 준다. 나가면 clearTable에서 예약을 취소한다.
+  function show(i) {
+    if (!calmMotion.matches && i < between.length) {
+      update({ ...NO_ASK, view: between[i] });
+      resultTimer = setTimeout(() => show(i + 1), 460);
+      return;
+    }
+    coach.replaceChildren(hud.el('b', '', `첫판 연습  ${turn + 1} / 3`), prompt[turn]);
+    update({ ...NO_ASK, view, ask: { legal: [action], hints } }, { snap: turn === 0 });
+  }
+  show(0);
+}
+
 function toLobby() {
+  lesson = null;
+  coach.replaceChildren();
   document.body.dataset.mode = 'lobby';
   clearTable();
   lobby.show(!!sessionId());
@@ -203,6 +253,7 @@ const server = connect({
     } else if (sessionId()) server.resume();
   },
   onMessage(msg) {
+    if (lesson) return;
     if (msg.type === 'error') {
       if (msg.message === 'no-session') { toLobby(); hud.shout('하던 판이 남아 있지 않습니다'); }
       else hud.shout(msg.message);
@@ -279,7 +330,7 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   const id = tileAt(e);
-  select(id);
+  if (e.pointerType !== 'touch') select(id);
   canvas.style.cursor = id !== null || botAt(e) ? 'pointer' : 'grab';
 });
 canvas.addEventListener('pointerup', (e) => {
@@ -302,7 +353,7 @@ for (const type of ['pointercancel', 'lostpointercapture']) {
 canvas.addEventListener('contextmenu', (e) => e.preventDefault()); // 터치로 꾹 누를 때 메뉴가 뜨지 않게
 
 addEventListener('keydown', (e) => {
-  if (e.target.closest?.('button, dialog, summary, select, input, a')) return; // 버튼에 포커스가 있으면 버튼이 처리
+  if (e.target.closest?.('button, dialog, summary, select, input, a, #helper')) return; // 버튼에 포커스가 있으면 버튼이 처리
   if (e.code === 'Space') { turnHead(HOME.yaw, HOME.pitch); e.preventDefault(); }
   if (e.code === 'Enter') discardSelected();
   if (e.code === 'Escape') { const pass = state.ask?.legal.find((a) => a.type === 'pass'); if (pass) act(pass); }

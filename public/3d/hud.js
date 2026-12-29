@@ -40,7 +40,7 @@ const tileRow = (ids) => el('span', 'tiles', ...ids.map((id) => tileImg(id)));
 export const plates = [0, 1, 2, 3].map((rel) => el('div', `plate rel${rel}`));
 $('#plates').append(...plates);
 
-export function showInfo(v, names) {
+export function showInfo(v, names, tenpai) {
   const sticks = v.riichiSticks + v.riichi.filter(Boolean).length;
   $('#board').replaceChildren(
     el('div', 'round', el('b', '', WIND[v.roundWind - 27]), `${v.roundNumber}국`, el('small', '', `${v.honba}본장`)),
@@ -52,6 +52,7 @@ export function showInfo(v, names) {
     plate.classList.toggle('turn', v.phase.kind === 'turn' && v.phase.seat === s);
     const badges = el('div', 'badges');
     if (v.riichi[s]) badges.append(el('span', 'badge riichi', '리치'));
+    if (rel === 0 && tenpai) badges.append(el('span', 'badge tenpai', '텐파이'));
     if (rel === 0 && v.furiten) badges.append(el('span', 'badge furiten', '후리텐'));
     const wind = el('span', s === v.dealer ? 'wind dealer' : 'wind', WIND[(s - v.dealer + 4) % 4]);
     if (s === v.dealer) wind.title = '친';
@@ -72,7 +73,7 @@ export function showActions(ask, v, names, { act, riichiMode, toggleRiichi }) {
       out.push(button(`sign ${cls}`, onClick, ghost, el('span', 'label', label), ...tiles));
     };
     const add = (cls, a, ...rest) => sign(cls, () => act(a), ...rest);
-    if (ph.kind === 'turn' && !riichiMode) out.push(el('span', 'prompt', '내 차례 · 버릴 패를 고르세요'));
+    if (!riichiMode && ask.legal.some((a) => a.type === 'discard' && !a.riichi)) out.push(el('span', 'prompt', '내 차례 · 버릴 패를 고르세요'));
     for (const a of ask.legal) {
       switch (a.type) {
         case 'tsumo': add('win', a, '自摸', '쯔모'); break;
@@ -94,15 +95,35 @@ export function showActions(ask, v, names, { act, riichiMode, toggleRiichi }) {
   $('#actions').replaceChildren(...out);
 }
 
-export function showHelper(hint) {
+export function showHelper(help) {
   const box = $('#helper');
-  if (!hint) { box.replaceChildren(); return; }
-  const label = hint.shanten === 0 ? '텐파이' : `${hint.shanten}샹텐`;
-  box.replaceChildren(
-    el('h2', '', `${kindName(hint.kind)} 버리면 ${label}`),
-    el('div', 'note', `유효패 ${hint.ukeire.length}종 ${hint.ukeireCount}장`),
-    el('span', 'tiles', ...hint.ukeire.map((u) => kindImg(u.kind, u.remaining ? '' : 'gone'))),
-  );
+  if (!help) { box.replaceChildren(); return; }
+  const { discard, red, ready, waiting, useful, shanten, declaring, furiten } = help;
+  const rows = [];
+  const total = (list) => list.reduce((n, w) => n + w.remaining, 0);
+  const title = discard === null ? '현재' : `${red ? '적' : ''}${kindName(discard >> 2)} 버리면`;
+  if (waiting.length) {
+    rows.push(el('h2', '', `${title} ${declaring ? '리치' : '텐파이'}`, el('small', '', `${waiting.length}종 · ${total(waiting)}장`)));
+    if (furiten) rows.push(el('div', 'warn', '후리텐 · 론 불가'));
+    const score = (points) => points ? points.toLocaleString() : '—';
+    const table = el('table', '', el('tr', '', ...['대기', '남은 패', '론', '쯔모'].map((t) => el('th', '', t))));
+    for (const w of waiting) {
+      table.append(el('tr', w.remaining ? '' : 'gone', el('td', '', kindImg(w.kind)), el('td', '', `${w.remaining}장`),
+        el('td', '', score(w.ron)), el('td', '', score(w.tsumo))));
+    }
+    rows.push(table, el('small', '', '예상 · 본장·공탁·일발·뒷도라 제외'));
+  } else if (discard !== null && shanten !== undefined) {
+    rows.push(el('h2', '', `${title} ${shanten ? shanten + '샹텐' : '대기 없음'}`),
+      el('small', '', `유효패 ${useful.length}종 · ${total(useful)}장`),
+      el('span', 'tiles', ...useful.map((u) => kindImg(u.kind, u.remaining ? '' : 'gone'))));
+  }
+  if (discard === null && ready.length) rows.push(el('div', 'ready', '버리면 텐파이', el('span', 'tiles', ...ready.map((k) => kindImg(k)))));
+  box.replaceChildren(...rows);
+}
+
+export function showPracticeEnd(home) {
+  open(false, el('h2', '', '쯔모 성공'), el('p', '', '리치 후 기다리던 8만을 직접 뽑아 화료했습니다.'),
+    el('div', 'row', button('primary', home, '연습 마치기')));
 }
 
 let shoutTimer;

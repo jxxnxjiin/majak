@@ -25,6 +25,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* 도장처럼 찍힌 표시 */
 .badge { font-size: 12px; font-weight: 900; line-height: 1; padding: 4px 6px; border-radius: 2px; color: #fff3dd; white-space: nowrap; }
 .badge.riichi { background: #b3201f; box-shadow: 0 0 10px rgb(255 59 38 / .7); }
+.badge.tenpai { background: #176354; color: #c8ffeb; }
 .badge.furiten { background: #55321f; box-shadow: inset 0 0 0 1px #ff8a6a; color: #ffb9a3; }
 
 /* 왼쪽 위: 국과 도라 (옻칠 판) */
@@ -66,10 +67,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .paper { color: var(--ink); background: radial-gradient(ellipse at 20% 10%, rgb(255 250 225 / .5), transparent 55%), radial-gradient(circle at 88% 85%, rgb(120 70 20 / .35), transparent 38%), #d8c39a; box-shadow: 0 8px 22px rgb(0 0 0 / .7), inset 0 0 26px rgb(110 65 20 / .35); clip-path: polygon(0 1%, 18% 0, 46% 1%, 78% 0, 100% 1%, 99.4% 34%, 100% 70%, 99% 99%, 62% 100%, 30% 99%, 1% 100%, 0 62%, .7% 30%); }
 
 /* 손 도움말 */
-#helper { position: fixed; left: 18px; bottom: 136px; width: 270px; max-height: 46vh; overflow: auto; padding: 14px 16px; transform: rotate(-.7deg); }
-#helper:empty { display: none; }
-#helper h2 { font-size: 16px; font-weight: 900; margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
-#helper .note { color: #5f452a; font-size: 12px; margin-top: 4px; }
+#helper, #coach { position: fixed; color: var(--bone); border: 1px solid #936a39; background: linear-gradient(145deg, #251711f7, #100c0bf2); box-shadow: 0 6px 22px #0008, inset 0 0 0 3px #10090655; border-radius: 7px; }
+#helper { left: 18px; bottom: max(120px, 21vh); width: min(268px, 24vw); max-height: 43vh; padding: 12px 15px; overflow: auto; font-size: 13px; font-variant-numeric: tabular-nums; }
+#helper:empty, #coach:empty { display: none; }
+#helper h2, #helper .ready { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; margin: 0; font-size: 15px; font-weight: 900; }
+#helper h2 small, #helper .ready { color: #ffdc8c; }
+#helper small { color: #d4bea2; font-size: 12px; }
+#helper .warn { color: #ff9989; }
+#helper table { width: 100%; border-collapse: collapse; text-align: right; margin: 6px 0; }
+#helper th { color: var(--muted); font-size: 12px; }
+#helper td { padding: 3px 0; border-top: 1px solid #ebc48b33; }
+#helper td:first-child, #helper th:first-child { text-align: left; }
+#helper .t { width: 21px; height: 29px; }
+#helper .gone { opacity: .58; }
+#helper > .tiles { margin: 6px 0; }
+#helper .ready:not(:first-child) { padding-top: 8px; margin-top: 8px; border-top: 1px solid #ebc48b33; }
+#coach { left: 50%; top: 12px; transform: translateX(-50%); width: min(470px, 100vw - 400px); padding: 9px 16px; text-align: center; font-size: 14px; word-break: keep-all; }
+#coach b { display: block; font-size: 12px; color: #ffdc8c; margin-bottom: 2px; }
 
 /* 행동: 네온 간판 */
 #actions { position: fixed; right: 4vw; bottom: 24vh; max-width: 66vw; display: flex; gap: 16px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
@@ -144,19 +158,25 @@ dialog button:active { transform: translateY(3px); box-shadow: 0 1px 0 #160b05; 
   .plate .name { font-size: 11px; }
   .plate .score, .plate.rel0 .score { font-size: 15px; }
   .plate.rel0 { left: 8px; bottom: 8px; }
-  #helper { left: 8px; bottom: 72px; }
-  #helper { width: 230px; max-height: 38vh; }
+  #helper { left: 8px; bottom: max(80px, 21vh); width: min(215px, 29vw); max-height: 38vh; padding: 8px 10px; }
+  #helper h2, #helper .ready { font-size: 13px; }
+  #helper table { margin: 3px 0; }
+  #helper td { padding: 1px 0; }
+  #helper .t { width: 18px; height: 25px; }
+  #coach { top: 6px; padding: 6px 10px; width: 48vw; font-size: 12px; }
 }
 /* 세로로 든 휴대폰: 설정을 점수판 아래로 내리고, 창은 폭을 다 쓴다 */
-@media (max-width: 600px) {
+@media (max-width: 600px) and (orientation: portrait) {
   #menu { top: 112px; left: 8px; justify-content: flex-start; }
   .tag { margin-top: 6px; }
   .tag::before { display: none; }
   #settings .paper { left: 0; right: auto; top: 44px; }
-  /* 행동은 손패 위 탁자에, 도움말은 손패 아래 빈 곳에 */
-  #actions { left: 8px; right: 8px; bottom: 41vh; max-width: none; gap: 8px; justify-content: center; }
-  #helper { right: 8px; bottom: 62px; width: auto; max-height: 24vh; }
-  #actions .prompt { flex-basis: 100%; text-align: center; }
+  /* 세로 화면에서는 탁자 위쪽 빈 공간에 버튼을 둔다. */
+  #actions { left: 8px; right: 8px; bottom: 64vh; max-width: none; gap: 8px; justify-content: center; }
+  #helper { right: 8px; bottom: 84px; width: auto; max-height: min(19vh, calc(46vh - 84px - 33vw)); }
+  #shout { top: 18%; }
+  #coach { left: auto; right: 8px; top: 9px; transform: none; width: calc(100vw - 176px); }
+  #actions .prompt { flex-basis: 100%; text-align: center; padding-block: 0; }
   dialog { padding: 24px 18px 30px; }
   dialog .row { margin-inline: -18px; padding-inline: 18px; }
   dialog button { min-width: 0; padding: 12px 14px; }
@@ -164,12 +184,17 @@ dialog button:active { transform: translateY(3px); box-shadow: 0 1px 0 #160b05; 
 @media (max-height: 520px) {
   dialog { padding-top: 18px; }
   dialog p { margin: 4px 0; }
-  #helper .t { width: 19px; height: 26px; }
+  #board { padding-block: 5px; min-width: 120px; }
+  #board .dora { margin: 3px 0; }
+  #board .rest { gap: 8px; font-size: 11px; }
+  #shout { top: 15%; }
+  #shout span { font-size: 30px; }
 }
 @media (prefers-reduced-motion: reduce) { .sign, #shout.show span { animation: none; } .tag, .go { transition: none; transform: none; } }
 
 [data-mode=lobby] :is(#board, #plates, #helper, #actions, #leave),
-[data-mode=play] #lobby { display: none; }
+[data-mode=practice] :is(#settings, #net),
+body:not([data-mode=lobby]) #lobby { display: none; }
 
 /* 메인 화면: 왼쪽은 간판과 시작, 오른쪽은 나 */
 #lobby { position: fixed; inset: 0; overflow: auto; display: grid; grid-template: "title me" auto "go cards" 1fr / minmax(260px, 340px) minmax(300px, 420px); justify-content: space-between; align-content: center; gap: 26px 40px; padding: 84px 6vw 40px; background: linear-gradient(90deg, rgb(5 3 3 / .82), transparent 42% 55%, rgb(5 3 3 / .82)); }

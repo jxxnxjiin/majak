@@ -1,7 +1,7 @@
 /** 메인 화면. 꾸민 모습과 상대의 초상화는 대국 결과에도 쓴다. */
 import { button, el } from './hud.js';
 
-export function createLobby({ play, resume, faces, names }) {
+export function createLobby({ play, resume, learn, faces, names }) {
   const root = document.getElementById('lobby');
   const face = (i) => el('span', 'face', Object.assign(el('img'), { src: faces[i], alt: '' }));
   const edit = el('a', 'link', '내 캐릭터 꾸미기');
@@ -21,7 +21,8 @@ export function createLobby({ play, resume, faces, names }) {
   const east = button('go', () => play('east', level), '동풍전', el('small', '', '동 4국'));
   root.append(
     el('header', '', el('div', 'neon', '麻雀'), el('h1', '', '뒷골목 마작')),
-    el('nav', '', go, levels, south, east),
+    el('nav', '', go, levels, south, east,
+      button('go', learn, '첫판 연습', el('small', '', '리치와 쯔모 · 3단계'))),
     el('section', 'me', face(0), el('b', '', '나'), edit),
     el('section', 'cards', ...[1, 2, 3].map((i) => el('div', 'card', face(i), el('b', '', names[i]))),
       el('p', 'fine', '패를 클릭하거나 방향키로 고른 뒤 Enter를 누르세요. 터치 화면에서는 두 번 누르면 버립니다.'),
