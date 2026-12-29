@@ -13,8 +13,6 @@ const FIGURES = {};
 const FILES = {
   yoyo: () => import('./figures/yoyo/index.js'),
   yeonhwa: () => import('./figures/yeonhwa/index.js'),
-  rose: () => import('./figures/rose/index.js'),
-  myomyo: () => import('./figures/myomyo/index.js'),
 };
 const loading = {};
 
@@ -239,7 +237,6 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
     dog: [1.4, 2.06, 4.1, -.23], chick: [1.62, 1.48, 4.62, .11], owl: [.46, 1.25, 4.38, -.06],
     fox: [.72, 2.12, 4.74, .25], raccoon: [.36, 1.05, 4.2, -.21], otter: [.32, 1.55, 4.3, .13],
     boss: [-.7, 1, 4.35, .05], madam: [.68, 2.12, 4.66, -.18], fighter: [1.1, 2.64, 4.54, -.07],
-    rose: [.246, 1.361, 4.332, -.164], myomyo: [.69, 1.39, 4.21, .14],
   }[def.id] ?? [.85, 1.75, 4.45, .12];
   const [templeX, templeY, templeZ] = figure?.temple ?? [.66, 0, 4.99];
   const [chinX, chinY, chinZ] = figure?.chin ?? [.18, -.68, 4.89];
