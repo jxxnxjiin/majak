@@ -233,9 +233,9 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
   let reaching = null, moving = null, mood = null, reaction = null, age = 0;
   let watching = null, idle = 0, victory = 0;
   const target = new THREE.Vector3(), pose = new THREE.Vector3();
-  // 승리할 때 손의 좌우 간격, 높이, 깊이와 고개 기울기.
+  // 승리할 때 손의 좌우 간격, 높이, 깊이, 고개 기울기와 양손 중심.
   const win = {
-    cat: [1.03, 2.43, 4.46, .18], yoyo: [.79, 1.80, 4.67, -.14], yeonhwa: [.23, 1.26, 4.48, .08],
+    cat: [1.03, 2.43, 4.46, .18], yoyo: [.79, 1.80, 4.67, -.14], yeonhwa: [.116, 1.41, 4.1, .16, .542],
     dog: [1.4, 2.06, 4.1, -.23], chick: [1.62, 1.48, 4.62, .11], owl: [.46, 1.25, 4.38, -.06],
     fox: [.72, 2.12, 4.74, .25], raccoon: [.36, 1.05, 4.2, -.21], otter: [.32, 1.55, 4.3, .13],
     boss: [-.7, 1, 4.35, .05], madam: [.68, 2.12, 4.66, -.18], fighter: [1.1, 2.64, 4.54, -.07],
@@ -295,7 +295,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
       const winning = happy || reaction === 'tsumo' || reaction === 'ron';
       const damp = 1 - Math.exp(-8 * dt);
       victory += ((happy ? 1 : winning ? pulse : 0) - victory) * damp;
-      body.position.y = bodyY(t, p, happy && def.id !== 'yeonhwa') - sink + .12 * surprise - (sad ? .12 : 0);
+      body.position.y = bodyY(t, p, happy) - sink + .12 * surprise - (sad ? .12 : 0);
       body.position.x = bodyX;
       const { toward } = GAZE[this.gaze];
       face.setGaze(this.gaze);
@@ -327,8 +327,8 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
       }
       if (!this.tell && !moving) {
         left.pos.lerp(pose.set(-.76, 1.18 + lift, 4.3), surprise + confidence);
-        left.pos.lerp(pose.set(-win[0], win[1] + lift, win[2]), victory);
-        right.pos.lerp(pose.set(win[0], win[1] + lift + (def.id === 'yeonhwa' ? .32 : 0), win[2]), victory);
+        left.pos.lerp(pose.set((win[4] ?? 0) - win[0], win[1] + lift, win[2]), victory);
+        right.pos.lerp(pose.set((win[4] ?? 0) + win[0], win[1] + lift, win[2]), victory);
       }
       let grip = 0;
       if (reaching) {
