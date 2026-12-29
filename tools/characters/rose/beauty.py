@@ -26,7 +26,7 @@ def render(root,eye_level,args):
     for ob in list(scene.objects):
         if ob.type!='MESH':
             continue
-        if ob.name in ['Face','Lids','Eyes','Hair','Fall','Bows','Crown','Band']:
+        if ob.name in ['Face','Lids','Eyes','Hair','Fall','Lock','Bows','Crown','Band']:
             ob.location.z += eye_level
         tree = ob.active_material.node_tree
         shader = tree.nodes.get('Principled BSDF')
@@ -42,7 +42,7 @@ def render(root,eye_level,args):
             socket = m.outputs[0]
             shader.inputs['Emission Strength'].default_value = .46
         else:
-            shader.inputs['Emission Strength'].default_value = .236 if ob.name=='Face' else .064
+            shader.inputs['Emission Strength'].default_value = .343 if ob.name=='Face' else .081
         tree.links.new(socket,shader.inputs['Base Color'])
         tree.links.new(socket,shader.inputs['Emission Color'])
     arm = bpy.data.objects['Sleeve']
@@ -55,7 +55,7 @@ def render(root,eye_level,args):
         ob.scale.x = s
         ob.rotation_euler = (.244,.323*s,3.14159)
     reverse = 'back' in args
-    for p,power,size,tint in [((-3,-4,6),190,4,(1,.88,.79)),((4,-3,3),128,4,(.8,.88,1)),((2,2,5),216,3,(1,.85,.71)), ((-1,-4,-1.8),115,5,(1,.854,.86))]:
+    for p,power,size,tint in [((-3,-4,6),156,4,(1,.88,.79)),((4,-3,3),128,4,(.8,.88,1)),((2,2,5),180,4,(1,.85,.71)), ((-1,-4,-1.8),148,5,(1,.854,.86))]:
         if reverse:
             p = (p[0],-p[1],p[2])
         bpy.ops.object.light_add(type='AREA',location=p)

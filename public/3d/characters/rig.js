@@ -186,13 +186,13 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
   const root = new THREE.Group(); // 클릭 판정에도 쓴다
   root.rotation.y = seat * Math.PI / 2;
   // 손이 놓이는 탁자 끝을 기준으로 키운다. 패를 집는 손은 크기와 상관없이 제자리에 닿는다
+  const sink = (size - 1) * 0.85 + (def.figure && seat !== 2 && size > 1 ? 0.22 : 0); // 크게 앉히면 그만큼 낮게 앉혀 얼굴이 화면 위로 나가지 않게 한다
+  // 앉는 높이는 좌석 기준으로 두고 머리 장식까지 들어오게 크기만 조절한다.
+  size = FIGURES[def.figure]?.seatSize?.(seat, size) ?? size;
   root.scale.setScalar(size);
   root.position.set(0, 0, (1 - size) * HANDS_Z).applyEuler(root.rotation);
 
   const body = new THREE.Group();
-  // 맞은편 묘묘가 기뻐서 들썩일 때도 선 귀까지 들어오게 한다.
-  const earRoom = def.figure === 'myomyo' && seat === 2 ? .76 * (size - 1) : 0;
-  const sink = earRoom + (size - 1) * 0.85 + (def.figure && seat !== 2 && size > 1 ? 0.22 : 0); // 크게 앉히면 그만큼 낮게 앉혀 얼굴이 화면 위로 나가지 않게 한다
   body.position.set(0, -sink, 5.5);
   root.add(body);
   const figure = def.figure && FIGURES[def.figure].createBody(root, body);
@@ -238,10 +238,13 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
     cat: [1.03, 2.43, 4.46, .18], yoyo: [.79, 1.80, 4.67, -.14], yeonhwa: [.23, 1.26, 4.48, .08],
     dog: [1.4, 2.06, 4.1, -.23], chick: [1.62, 1.48, 4.62, .11], owl: [.46, 1.25, 4.38, -.06],
     fox: [.72, 2.12, 4.74, .25], raccoon: [.36, 1.05, 4.2, -.21], otter: [.32, 1.55, 4.3, .13],
-    boss: [-.7, 1, 4.35, .05], madam: [.68, 2.12, 4.66, -.18], fighter: [1.1, 2.64, 4.54, -.07], rose: [.3, 1.2, 4.42, -.1], myomyo: [.69, 1.39, 4.21, .14],
+    boss: [-.7, 1, 4.35, .05], madam: [.68, 2.12, 4.66, -.18], fighter: [1.1, 2.64, 4.54, -.07],
+    rose: [.246, 1.361, 4.332, -.164], myomyo: [.69, 1.39, 4.21, .14],
   }[def.id] ?? [.85, 1.75, 4.45, .12];
+  const [templeX, templeY, templeZ] = figure?.temple ?? [.66, 0, 4.99];
+  const [chinX, chinY, chinZ] = figure?.chin ?? [.18, -.68, 4.89];
   const chest = new THREE.Vector3(...HAND.chest);
-  const goals = { cheat: new THREE.Vector3(...HAND.sleeve), fidget: new THREE.Vector3(...(def.touch ?? HAND.touch)) };
+  const goals = { cheat: new THREE.Vector3(...(figure?.sleeve ?? HAND.sleeve)), fidget: new THREE.Vector3(...(def.touch ?? HAND.touch)) };
   goals.fidget.y -= sink;
   const dir = new THREE.Vector3();
 
@@ -316,8 +319,8 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
       const free = !this.tell && !moving && !reaching && !mood && !pulse && !toward;
       idle += ((free ? smooth(phase, 1, 2) * (1 - smooth(phase, 4, 5)) : 0) - idle) * damp;
       const lift = body.position.y;
-      if (gesture === 0) left.pos.lerp(pose.set(-.66, head.position.y + lift + .13 * Math.sin(p * 4), 4.99), idle);
-      if (gesture === 1) left.pos.lerp(pose.set(-.18, head.position.y + lift - .68, 4.89), idle);
+      if (gesture === 0) left.pos.lerp(pose.set(-templeX, head.position.y + lift + templeY + .13 * Math.sin(p * 4), templeZ), idle);
+      if (gesture === 1) left.pos.lerp(pose.set(-chinX, head.position.y + lift + chinY, chinZ), idle);
       if (gesture === 2) {
         left.pos.lerp(pose.set(.65, .92 + lift, 4.43), idle);
         right.pos.lerp(pose.set(-.65, .69 + lift, 4.27), idle);

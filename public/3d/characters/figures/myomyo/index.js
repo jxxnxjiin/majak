@@ -48,6 +48,11 @@ export function createHead() {
   return { ...face, portraitScale: .92 };
 }
 
+// 맞은편에서 기뻐 들썩일 때도 선 귀 끝이 화면 안에 남는다.
+export function seatSize(seat, size) {
+  return seat === 2 ? Math.min(size, 1.41) : size;
+}
+
 export function createBody(root, body) {
   for (const name of bodyParts) {
     const mesh = copyPart(model.getObjectByName(name));
@@ -55,7 +60,7 @@ export function createBody(root, body) {
     soften(mesh.material);
     body.add(mesh);
   }
-  const rig = seatedModel(model, root, body, 0x180d09, [.462, 1.07]);
+  const rig = seatedModel(model, root, body, 0x180d09, { shoulder: [.462, 1.07] });
   root.traverse((m) => {
     if (m.name !== 'Sleeve') return;
     soften(m.material);

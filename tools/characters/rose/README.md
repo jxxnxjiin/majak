@@ -22,3 +22,12 @@ build_rose beauty back
 ```
 
 서버는 `PORT=8792 node src/server/server.ts`로 실행한다. 꾸미기는 `/characters.html`, 세 자리 확인은 `/3d.html?seats=rose,rose,rose`에서 한다. 초상화를 갱신하려면 `/characters.html?portraits`에서 로제의 PNG만 골라 `public/3d/characters/portraits/rose.png`에 넣는다.
+
+## 2차 수정 확인
+
+페이지를 열기 전에 브라우저 저장소의 `majak3d.quality`를 `medium`으로 설정한다. 기본값 `low`에서는 초상화만 보인다. `majak3d.me`에 `{"animal":"rose"}`를 저장하면 처음부터 로제를 불러온다. 초상화를 192×192로 만들 때는 모델을 불러온 뒤 `rig.js`의 `drawPortraits`에 로제 한 명과 크기 192를 넘긴다.
+
+- `Hair`는 앞머리와 뒤통수, `Lock`은 귀 옆의 가는 가닥, `Fall`은 큰 롤과 목덜미의 작은 롤이다. 귀 옆 가닥과 롤은 머리에서 몸 쪽으로 뼈의 영향을 옮긴다.
+- 눈 그림은 가로 세 칸이다. `Eyes`의 기본 UV는 첫 칸에 놓고, 시선과 놀람을 반영할 때도 가로 이동량을 한 칸 폭에 맞춘다.
+- 맞은편 배율과 손의 기본 위치, 턱과 옆머리를 만지는 위치, 팔꿈치 방향은 `figures/rose/index.js`에서 조정한다. 승리할 때 양손의 간격과 높이, 깊이, 고개 기울기는 `rig.js`의 `win.rose` 값으로 맞춘다.
+- 내보낸 뒤 `node --test tests/characters3d.test.ts`로 양팔을 포함한 삼각형 수와 파일 크기, 표정 키와 뼈를 확인한다.

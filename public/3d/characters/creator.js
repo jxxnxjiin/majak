@@ -122,6 +122,8 @@ $('cancel').onclick = () => { location.href = '3d.html'; };
 $('save').onclick = () => { saveMe(me); location.href = '3d.html'; };
 if (studio) {
   await prepareFigures(download ? Object.values(CAST) : [defOf(me)]);
+  // 첫 모델이 로드되기 전에 표정 단추를 누르면 아직 대상이 없다.
+  for (const [label, act] of studio.actions) $('act').append(Object.assign(document.createElement('button'), { textContent: label, onclick: act }));
   studio.start(() => queue.shift()?.());
 }
 seat();
