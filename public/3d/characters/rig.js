@@ -235,7 +235,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
   const target = new THREE.Vector3(), pose = new THREE.Vector3();
   // 승리할 때 손의 좌우 간격, 높이, 깊이, 고개 기울기와 양손 중심.
   const win = {
-    cat: [1.03, 2.43, 4.46, .18], yoyo: [.83, 1.43, 4.08, -.12], yeonhwa: [.116, 1.41, 4.1, .16, .542],
+    cat: [1.03, 2.43, 4.46, .18], yoyo: [.83, 1.43, 4.08, -.12], yeonhwa: [.092, 1.279, 4.49, .105, .122],
     dog: [1.4, 2.06, 4.1, -.23], chick: [1.62, 1.48, 4.62, .11], owl: [.46, 1.25, 4.38, -.06],
     fox: [.72, 2.12, 4.74, .25], raccoon: [.36, 1.05, 4.2, -.21], otter: [.32, 1.55, 4.3, .13],
     boss: [-.7, 1, 4.35, .05], madam: [.68, 2.12, 4.66, -.18], fighter: [1.1, 2.64, 4.54, -.07],
@@ -347,7 +347,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
         right.pos.lerp(right.rest, w.back);
         if (f >= 1) moving = null;
       }
-      if (figure) arms.forEach((a, i) => figure.place(i, a.pos, i ? grip : 0, dt));
+      if (figure) arms.forEach((a, i) => figure.place(i, a.pos, i ? grip : 0, dt, victory));
       else for (const a of arms) {
         a.hand.position.copy(a.pos);
         dir.subVectors(a.shoulder, a.pos);
