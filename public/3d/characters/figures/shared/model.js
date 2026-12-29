@@ -45,11 +45,11 @@ function iris(color) {
   return map;
 }
 
-export function modelHead(model, { irisColor, irisMaps, skin, hair, sheen = [.017, .019, .045], bodyParts = [], sway = [], glow = .115 }) {
+export function modelHead(model, { irisColor, irisMaps, makeIris = iris, skin, hair, sheen = [.017, .019, .045], bodyParts = [], sway = [], glow = .115 }) {
   const head = new T.Group(), inner = new T.Group();
   inner.rotation.y = Math.PI;
   head.add(inner);
-  const maps = irisMaps ?? { away: iris(irisColor), turning: iris('#ff9200'), watching: iris('#ff1c07') };
+  const maps = irisMaps ?? { away: makeIris(irisColor), turning: makeIris('#ff9200'), watching: makeIris('#ff1c07') };
   const eyes = new T.MeshBasicMaterial({ map: maps.away, side: T.DoubleSide, vertexColors: true });
   const skeleton = new T.Skeleton([inner, inner]);
   const follow = spring(), swing = { value: 0 };
@@ -155,7 +155,7 @@ export function modelHead(model, { irisColor, irisMaps, skin, hair, sheen = [.01
 }
 
 const down = new T.Vector3(0, -1, 0);
-function arm(model, root, side, shade) {
+function arm(model, root, side, shade, [xOffset, height] = [.744, 1.344]) {
   const rig = clone(model.getObjectByName('Arm'));
   const mesh = rig.getObjectByName('Sleeve');
   mesh.geometry = mesh.geometry.clone();
@@ -193,11 +193,20 @@ function arm(model, root, side, shade) {
   const dir = new T.Vector3(), flat = new T.Vector3(), x = new T.Vector3(), basis = new T.Matrix4();
   return {
     skeleton,
-    place(body, target, grip, dt) {
+    place(body, target, grip, dt, pose, tilt) {
       mesh.morphTargetInfluences[0] = grip;
       rig.position.copy(body.position);
-      rig.position.x += side * .744;
-      rig.position.y += 1.344;
+      rig.position.x += side * xOffset;
+      rig.position.y += height;
+      // 서 있는 전신에서는 팔을 펴서 내린다.
+      if (pose) {
+        for (const bone of [upper, elbow, fore, palm]) bone.rotation.set(0, 0, pose.arm);
+        elbow.position.set(0, -a, 0).applyQuaternion(upper.quaternion);
+        fore.position.copy(elbow.position);
+        palm.position.set(0, -a - b, 0).applyQuaternion(upper.quaternion);
+        palm.rotation.set(0, pose.hand, pose.arm, 'ZYX');
+        return;
+      }
       // 양팔을 같은 좌표계에서 풀고 어깨에서 좌우를 뒤집는다.
       wrist.subVectors(target, rig.position);
       wrist.x *= side;
@@ -228,6 +237,7 @@ function arm(model, root, side, shade) {
       flat.addScaledVector(dir, -flat.dot(dir)).normalize();
       x.crossVectors(dir, flat);
       palm.quaternion.setFromRotationMatrix(basis.makeBasis(x, dir, flat));
+      if (tilt) palm.rotateX(tilt);
     },
   };
 }
@@ -243,14 +253,14 @@ export function copyPart(template) {
   return part;
 }
 
-export function seatedModel(model, root, body, shade) {
+export function seatedModel(model, root, body, shade, shoulder) {
   proxy(body, 0, .6, 1.2);
-  const arms = [-1, 1].map(side => arm(model, root, side, shade));
+  const arms = [-1, 1].map(side => arm(model, root, side, shade, shoulder));
   return {
     rest: [1.3, .15, 4],
     headAt: [0, 2.28, -.075],
     headScale: .86, // 어깨너비에 맞춘 머리 크기
-    place(i, target, grip, dt) { arms[i].place(body, target, grip, dt); },
+    place(i, target, grip, dt, pose, tilt) { arms[i].place(body, target, grip, dt, pose, tilt); },
     dispose() { for (const a of arms) a.skeleton.dispose(); },
   };
 }
