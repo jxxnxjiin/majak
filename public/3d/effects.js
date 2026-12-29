@@ -10,7 +10,7 @@ export function createEffects(scene) {
     const ring = new THREE.Mesh(ripple, new THREE.MeshBasicMaterial({ ...light, color: 0xffc763 }));
     ring.rotation.x = -Math.PI / 2;
     ring.visible = false;
-    const sparks = new THREE.InstancedMesh(gem, new THREE.MeshBasicMaterial(light), 48);
+    const sparks = new THREE.InstancedMesh(gem, new THREE.MeshBasicMaterial(light), 96);
     sparks.rotation.y = rel * Math.PI / 2;
     sparks.frustumCulled = false;
     sparks.visible = false;
@@ -40,9 +40,21 @@ export function createEffects(scene) {
     }
   }
 
-  function burst({ sparks, tsumo }, t) {
+  function burst({ ring, sparks, tsumo, yakuman }, t) {
+    const wave = yakuman ? (t * 2) % 1 : t;
+    ring.scale.setScalar(0.2 + (yakuman ? 2.7 : 1.65) * (1 - (1 - wave) ** 3));
+    ring.material.opacity = (1 - wave) ** 2;
     for (let i = 0; i < sparks.count; i++) {
       const a = i * 2.4;
+      if (yakuman && i >= 40) {
+        const p = Math.max(0, t - (i % 9) * 0.033);
+        const radius = 2.3 * (1 - (1 - p) ** 4);
+        const y = 0.34 + p * (5 + i % 4) - 5.5 * p * p;
+        shape.rotation.set(p * 4, a, a + p * 6);
+        spark(sparks, i, Math.sin(a) * radius, y, 3.45 - Math.abs(Math.cos(a)) * radius,
+          0.046 * Math.min(1, p * 10) * (1 - t), 2.6);
+        continue;
+      }
       const p = Math.max(0, t - (i % 7) * 0.03);
       const reach = (1 - (1 - p) ** 3) * (0.6 + 0.1 * (i % 6));
       const x = (tsumo ? 1.9 : 0.6 + reach) * Math.sin(a);
@@ -56,6 +68,7 @@ export function createEffects(scene) {
     land(spot, point) {
       const seat = seats[spot.rel];
       const { ring } = seat;
+      ring.material.color.set(0xffc763);
       ring.position.copy(point);
       ring.position.y += D / 2 + 0.012;
       ring.visible = true;
@@ -66,10 +79,12 @@ export function createEffects(scene) {
     },
     win(rel, tsumo, yakuman) {
       const seat = seats[rel];
-      seat.ring.visible = false;
-      Object.assign(seat, { spot: null, tsumo, elapsed: 0, duration: tsumo ? 1.1 : 0.78 });
+      seat.ring.position.set(0, D + 0.04, 3.45).applyQuaternion(seat.sparks.quaternion);
+      seat.ring.visible = true;
+      Object.assign(seat, { spot: null, tsumo, yakuman, elapsed: 0, duration: yakuman ? 1.5 : tsumo ? 1.1 : 0.78 });
       seat.sparks.material.color.set(yakuman ? 0xffde76 : tsumo ? 0x85efff : 0xff7345);
-      seat.sparks.count = yakuman ? 48 : 32;
+      seat.ring.material.color.copy(seat.sparks.material.color);
+      seat.sparks.count = yakuman ? 96 : 40;
       seat.sparks.visible = true;
     },
     reset() {
@@ -86,7 +101,7 @@ export function createEffects(scene) {
           seat.ring.visible = false;
           continue;
         }
-        shape.rotation.x = spot || seat.tsumo ? 0 : -1.12;
+        shape.rotation.set(spot || seat.tsumo ? 0 : -1.12, 0, 0);
         if (spot) riichi(seat, t);
         else burst(seat, t);
         sparks.instanceMatrix.needsUpdate = true;

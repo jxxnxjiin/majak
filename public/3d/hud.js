@@ -1,6 +1,6 @@
 /** 3D 화면 위에 얹는 글자와 버튼 (점수판, 행동 버튼, 국 결과) */
-import { faceCanvas } from './tiles.js';
-import { doraKind } from './layout.js';
+import { faceCanvas } from './faces.js';
+import { doraKind, isRed } from './layout.js';
 
 const $ = (sel) => document.querySelector(sel);
 const WIND = ['東', '南', '西', '北'];
@@ -47,6 +47,12 @@ export function showInfo(v, names, tenpai) {
     el('div', 'dora', el('span', '', '도라'), el('span', 'tiles', ...v.doraIndicators.map((t) => kindImg(doraKind(t), 'is-dora')))),
     el('div', 'rest', el('span', '', '남은 패 ', el('b', '', v.tilesLeft)), el('span', '', '공탁 ', el('b', '', sticks))),
   );
+  const center = $('#centerScore');
+  center.replaceChildren(el('b', '', WIND[v.roundWind - 27] + v.roundNumber),
+    ...plates.map((_, rel) => {
+      const seat = (v.seat + rel) % 4;
+      return el('span', v.phase.seat === seat ? 'active' : '', String(v.scores[seat]));
+    }));
   plates.forEach((plate, rel) => {
     const s = (v.seat + rel) % 4;
     plate.classList.toggle('turn', v.phase.kind === 'turn' && v.phase.seat === s);
@@ -200,4 +206,25 @@ export function showMatchEnd(ranking, home) {
   open(false, el('h2', '', '종국'),
     el('table', '', ...ranking.map((r, i) => el('tr', '', el('td', '', `${i + 1}위  ${r.name}`), el('td', '', r.score.toLocaleString())))),
     el('div', 'row', button('primary', home, '메인으로')));
+}
+
+export function positionCenter(x, y, width, hide = false) {
+  const center = $('#centerScore');
+  center.hidden = !!hide;
+  if (!hide) center.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%) scale(${Math.min(1.25, width / 116)})`;
+}
+
+export function preview(id) {
+  const box = $('#preview');
+  if (id === null) box.replaceChildren();
+  else box.replaceChildren(tileImg(id), (isRed(id) ? '적' : '') + kindName(id >> 2));
+}
+
+export function winFlash(tsumo, yakuman) {
+  const shade = $('#vignette');
+  shade.getAnimations().forEach((a) => a.cancel());
+  const color = yakuman ? '#ffca42' : tsumo ? '#70efff' : '#fa3218';
+  shade.animate([{ boxShadow: `inset 0 0 14vw ${color}`, backdropFilter: tsumo ? 'none' : 'blur(2px)' },
+    { boxShadow: 'inset 0 0 0 transparent', backdropFilter: 'none' }], { duration: yakuman ? 1300 : tsumo ? 680 : 360, easing: 'ease-out' });
+  if (yakuman) shout('역만  役満');
 }

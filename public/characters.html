@@ -13,6 +13,8 @@
   </script>
   <style>
     body { margin: 0; background: #0a0706; color: #f3e6d0; font: 15px/1.5 system-ui, sans-serif; overflow: hidden; }
+    #portrait { position:fixed; left:calc(50% - 200px); top:48%; transform:translate(-50%,-50%); width:min(46vw,65vh); border:3px solid #936633; background:#541e16; border-radius:50%; }
+    @media (max-width:760px) { #portrait { left:50%; top:19%; width:min(68vw,32vh); } }
     canvas { position: fixed; inset: 0; touch-action: none; }
     #panel { position: fixed; right: 0; top: 0; bottom: 0; width: 400px; box-sizing: border-box; display: flex; flex-direction: column; background: #1c1210ee; border-left: 1px solid #6d4a30; }
     header, footer { padding: 14px 16px; display: flex; gap: 8px; align-items: center; }

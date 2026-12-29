@@ -5,7 +5,7 @@ import { playRound } from '../src/game/playRound.ts';
 import { doraFromIndicator } from '../src/core/tiles.ts';
 import { RandomBot } from '../src/players/testBots.ts';
 // @ts-expect-error 브라우저용 JS 라 타입 선언이 없음
-import { doraKind, layoutTable, W, H, D } from '../public/3d/layout.js';
+import { doraKind, handStrip, layoutTable, W, H, D } from '../public/3d/layout.js';
 
 interface Placement { key: string; zone: string; id: number | null; rel: number; x: number; y: number; z: number; pose: string; side: boolean }
 
@@ -63,4 +63,24 @@ test('3D 배치: 리치 선언패가 울려가도 다음에 눕힌 패에는 선
   const [next] = river();
   assert.equal(next.side, true);
   assert.equal(next.riichi, false);
+});
+
+test('3D 배치: 내 손패 하나만 선택하고 숨긴 패는 선택하지 않는다', () => {
+  const v = viewFor(startRound({ seed: 7 }).state, 0);
+  const selected = v.hand.concealed[0];
+  const picked = (id: number | null) => layoutTable(v, { selected: id })
+    .filter((p: { selected?: boolean }) => p.selected).map((p: Placement) => p.id);
+  assert.deepEqual(picked(selected), [selected]);
+  assert.deepEqual(picked(null), []);
+});
+
+test('CPU 화면: 시야를 확대해도 첫 패와 쯔모한 패까지 화면 안에 들어온다', () => {
+  const v = viewFor(startRound({ seed: 'mobile' }).state, 0);
+  const hand = layoutTable(v).filter((p: Placement) => p.zone === 'hand' && !p.rel);
+  assert.equal(hand.length, 14);
+  for (const [w, h] of [[320, 640], [390, 844], [844, 390], [1024, 768], [1920, 1080]]) {
+    const { tile, x, y } = handStrip(w, h, 1.08);
+    for (const p of hand) assert.ok(x(p, 0) >= tile / 2 && x(p, 0) + tile / 2 <= w);
+    assert.ok(y + tile * 0.9 < h);
+  }
 });

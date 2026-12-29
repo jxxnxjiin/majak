@@ -26,7 +26,7 @@ function handPlacements(v, seat, rel, opts) {
   const open = !!opts.revealed?.[seat];
   return ids.map((id, i) => ({
     key: id === null ? `h${rel}:${i}` : `t${id}`,
-    zone: 'hand', id, rel,
+    zone: 'hand', id, rel, selected: rel === 0 && id !== null && id === opts.selected,
     x: (i - 6) * W - v.melds[seat].length * 0.25 + (i === gapAt ? 0.16 : 0),
     y: open ? D / 2 + 0.01 : H / 2 + (rel === 0 ? 0.05 : 0) + (opts.lift?.(id) ?? 0),
     z: HAND_Z,
@@ -107,6 +107,7 @@ function markOf(p, v, opts, dora) {
 /**
  * opts.callable: 지금 울거나 론할 수 있는 버림패, opts.last: 마지막 버림패, opts.same: 강조할 패 종류
  * opts.revealed: 국이 끝나고 공개된 손 { 좌석: Hand }
+ * opts.selected: 고른 손패 id
  * opts.lift(id): 내 손패를 얼마나 들어 올릴지
  */
 export function layoutTable(v, opts = {}) {
@@ -119,4 +120,15 @@ export function layoutTable(v, opts = {}) {
     }),
   ];
   return all.map((p) => ({ ...p, mark: markOf(p, v, opts, dora) }));
+}
+
+/** CPU 화면에서 명패와 확대 미리보기 사이에 손패 14장과 쯔모 간격을 확보한다. */
+export function handStrip(width, height, zoom) {
+  const available = width > height ? width - (width > 900 ? 350 : 246) : width - 10;
+  const tile = Math.min(Math.max(width * .52, available) / 14.7, height * .085) * Math.min(zoom, 1.02);
+  return {
+    tile,
+    x: (p, melds) => width / 2 + (p.x + melds * .25 - .24) * tile / W,
+    y: height * (width > height ? .9 : .89),
+  };
 }

@@ -240,3 +240,64 @@ body:not([data-mode=lobby]) #lobby { display: none; }
 #lobby .me b { font-size: 20px; }
 .portrait { width: 58px; height: 58px; border-radius: 50%; box-shadow: 0 0 0 2px var(--brass); }
 .link { padding: 0; color: #ffd98a; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; }
+
+/* 렌더러와 관계없이 글자와 입력은 화면 해상도 그대로 둔다. */
+#settings .paper { width: min(280px, 90vw); max-height: calc(100dvh - 90px); overflow: auto; }
+#settings label { justify-content: space-between; }
+#settings select, #settings button { background: #372218; color: #fff0cd; border: 1px solid #775634; border-radius: 4px; font: inherit; padding: 6px; }
+#settings select { min-width: 140px; }
+#settings small { display: block; line-height: 1.4; padding: 6px 0; }
+#settings .paper input[type=range] { width: 65%; }
+#settings button { margin: 6px 3px 8px 0; }
+#centerScore { position: fixed; left: 0; top: 0; width: 116px; height: 62px; box-sizing: border-box; background: radial-gradient(#192932, #050d13); color: #a7ffc7; box-shadow: 0 3px 0 #080706, inset 0 0 12px #000; border: 2px solid #987443; border-radius: 14px; pointer-events:none; font: 700 12px/1 monospace; text-shadow:0 0 6px #38ffb577; }
+#centerScore span,#centerScore b {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);}
+#centerScore b {color:#f1d695;font-size:13px}
+#centerScore span:nth-child(2){top:82%}
+#centerScore span:nth-child(3){left:79%}
+#centerScore span:nth-child(4){top:18%}
+#centerScore span:nth-child(5){left:21%}
+#centerScore .active {color:#ffd260;text-shadow:0 0 8px #ff9900}
+#preview { position: fixed; right: 15px; bottom: 14px; pointer-events: none; display:grid; justify-items:center; gap:6px; text-shadow:0 1px 4px #000; color:#ffe7ae; font-size:14px; }
+#preview .t {width:54px;height:74px;box-shadow:0 3px #7e2930,0 0 16px #ffc9559e}
+#preview:empty, [data-mode=lobby] #centerScore, #centerScore:empty {display:none}
+body[data-theme=cyber] { --red: #2edcf7; --wood:linear-gradient(#153858,#10152f); --brass:#70edff; --brass-dark:#426997; }
+body[data-theme=ryokan] { --wood:linear-gradient(#75402d,#442115); --red:#ea585c; }
+body[data-theme=casino] { --red:#ffbb49; --wood:linear-gradient(#631833,#2c111c); }
+body[data-theme=hongkong] { --red:#ef428d; --wood:linear-gradient(#2c2f59,#140f29); }
+[data-quality=low] .plate {background: #1a100cf5; border-color:#9d7646; }
+[data-quality=low] .plate.turn {border-color:#ffdb85}
+[data-quality=low] #lobby { background:linear-gradient(90deg,#070404bd,transparent 48%,#070404b3); }
+@media(max-height:540px),(max-width:720px) {
+  #preview .t {width:36px;height:50px}
+  #preview {font-size:12px;right:6px;bottom:4px}
+  [data-quality=low] .plate:not(.rel0) {font-size:10px;column-gap:3px;padding:2px 5px}
+  [data-quality=low] .plate:not(.rel0) .wind {width:17px;height:17px;font-size:11px}
+  [data-quality=low] .plate:not(.rel0) .score {font-size:12px}
+}
+@media (max-width:600px) and (orientation:portrait) {
+  [data-quality=low] #actions {bottom:auto;top:23%;justify-content:center}
+  [data-quality=low] #helper {bottom:17vh;max-height:14vh}
+  [data-quality=low] .plate.rel0 {bottom:6px;top:auto}
+  [data-quality=low] #preview {top:12%;bottom:auto}
+  #settings .paper { max-height:calc(100dvh - 170px); }
+}
+
+[data-quality=low] .plate:not(.rel0) {font-size:12px; padding:3px 7px;column-gap:4px;}
+[data-quality=low] .plate:not(.rel0) .wind {width:22px;height:22px;font-size:13px}
+[data-quality=low] .plate:not(.rel0) .score {font-size:15px}
+[data-quality=low] #coach {left:17%;transform:none;width:25vw}
+@media (max-height:520px) and (orientation:landscape) {
+  [data-quality=low] #coach {left:18%;width:26vw;font-size:11px}
+  [data-quality=low] #helper {bottom:21vh;max-height:34vh;width:24vw}
+  [data-quality=low] .plate.rel3 {left:0; top:-18px}
+}
+@media (orientation:portrait) {
+  [data-quality=low] #coach {left:auto;width:calc(100vw - 176px)}
+  [data-quality=low] #actions {bottom:auto;top:21%}
+  [data-quality=low] #helper {bottom:17vh;max-height:14vh}
+  [data-quality=low] #preview {top:12%;bottom:auto}
+  [data-quality=low] .plate.rel0 {bottom:4px;padding:2px 5px;display:flex}
+  [data-quality=low] .plate:not(.rel0) {padding:2px 4px}
+  [data-quality=low] .plate.rel1 {left:-16px}
+  [data-quality=low] .plate.rel3 {left:16px}
+}

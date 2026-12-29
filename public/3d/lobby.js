@@ -20,7 +20,7 @@ export function createLobby({ play, resume, learn, faces, names }) {
   const south = button('go', () => play('south', level), '반장전', el('small', '', '동·남 8국'));
   const east = button('go', () => play('east', level), '동풍전', el('small', '', '동 4국'));
   root.append(
-    el('header', '', el('div', 'neon', '麻雀'), el('h1', '', '뒷골목 마작')),
+    el('header', '', el('div', 'neon', '麻雀'), el('h1', '', document.getElementById('theme').selectedOptions[0].textContent + ' 마작')),
     el('nav', '', go, levels, south, east,
       button('go', learn, '첫판 연습', el('small', '', '리치와 쯔모 · 3단계'))),
     el('section', 'me', face(0), el('b', '', '나'), edit),
