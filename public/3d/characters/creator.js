@@ -8,7 +8,7 @@ const START = '시작 모습';
 const THUMBS = ['mouth', 'eyes', 'brows', 'hair', 'bangs', 'beard', 'hat', 'glasses', 'earrings', 'mark', 'nose']; // 얼굴 그림으로 고르는 항목
 
 const download = new URLSearchParams(location.search).has('portraits');
-const quality = localStorage.getItem('majak3d.quality') || 'low';
+const quality = localStorage.getItem('majak3d.quality') || 'medium';
 let studio, prepareFigures;
 if (download || quality !== 'low') {
   try {

@@ -17,6 +17,13 @@ function preference(id) {
 export async function createDisplay(me, calmMotion) {
   const theme = preference('theme');
   let quality = preference('quality');
+  const url = new URL(location.href);
+  if (url.searchParams.get('quality') === 'medium') {
+    quality = $('quality').value = 'medium';
+    url.searchParams.delete('quality');
+    history.replaceState(null, '', url);
+    localStorage.setItem(key('quality'), quality);
+  }
   const slider = $('zoom');
   slider.value = localStorage.getItem(key('zoom')) || '100';
   const options = { me, theme, quality, calmMotion, zoom: slider.value / 100 };
@@ -27,7 +34,6 @@ export async function createDisplay(me, calmMotion) {
     } catch (error) {
       console.warn('WebGL 화면 대신 CPU 모드로 전환합니다.', error);
       quality = $('quality').value = 'low';
-      localStorage.setItem(key('quality'), quality);
       $('qualityNote').textContent = '3D 화면을 초기화하지 못해 CPU 모드로 열었습니다.';
     }
   }
