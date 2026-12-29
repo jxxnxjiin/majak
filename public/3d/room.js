@@ -1,4 +1,5 @@
-/** 뒷골목 도박장: 방, 탁자, 조명, 연기 */
+/** 마작방, 탁자, 조명, 연기 */
+import { drawBackdrop } from './venues.js';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -21,16 +22,6 @@ function grain() {
   seed = seed * 16807 % 2147483647;
   return seed / 2147483647;
 }
-
-const brick = canvasTexture(256, 256, (g) => {
-  g.fillStyle = '#17110e'; g.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 8; y++) for (let x = -1; x < 4; x++) {
-    g.fillStyle = `hsl(${12 + grain() * 8} 28% ${15 + grain() * 8}%)`;
-    g.fillRect(x * 64 + (y % 2) * 32 + 2, y * 32 + 2, 60, 28);
-  }
-});
-brick.wrapS = brick.wrapT = THREE.RepeatWrapping;
-brick.repeat.set(5, 2.5);
 
 const felt = canvasTexture(1024, 1024, (g) => {
   const fibers = canvasTexture(256, 256, (f) => {
@@ -103,7 +94,33 @@ export function createRiichiSticks(scene) {
   return (riichi) => sticks.forEach((s, rel) => { s.visible = !!riichi[rel]; });
 }
 
-export function createRoom(scene) {
+// 벽의 색과 천장 조명을 선형 HDR로 담는다. Three가 scene.environment에서 PMREM을 생성한다.
+function roomRadiance(wall) {
+  const w = 256, h = 128;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 4; i++) g.drawImage(wall, 64 * i, 44, 64, 40);
+  const pixels = g.getImageData(0, 0, w, h).data;
+  const data = new Float32Array(pixels.length);
+  for (let i = 0; i < data.length; i += 4) {
+    const y = Math.floor(i / (4 * w));
+    const lamp = 14 * Math.exp(-((y / 10) ** 2));
+    data[i] = lamp + 3 * (pixels[i] / 255) ** 2.2;
+    data[i + 1] = lamp * 0.86 + 3 * (pixels[i + 1] / 255) ** 2.2;
+    data[i + 2] = lamp * 0.7 + 3 * (pixels[i + 2] / 255) ** 2.2;
+    data[i + 3] = 1;
+  }
+  const map = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType);
+  map.mapping = THREE.EquirectangularReflectionMapping;
+  map.flipY = true;
+  map.needsUpdate = true;
+  return map;
+}
+
+export function createRoom(scene, { theme = 'alley', quality = 'high' } = {}) {
+  const high = quality === 'high';
+  const accent = { alley: 0xff3a22, ryokan: 0xff8c64, hongkong: 0x198adf, casino: 0xffb93e, cyber: 0xcc28ff }[theme];
   scene.background = new THREE.Color(0x050404);
   scene.fog = new THREE.Fog(0x0a0706, 10, 26);
 
@@ -117,14 +134,48 @@ export function createRoom(scene) {
   const box = (w, h, d, ...args) => mesh(new THREE.BoxGeometry(w, h, d), ...args);
   const std = (color, roughness = 0.8, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, ...extra });
 
-  const room = new THREE.Mesh(new THREE.BoxGeometry(24, 12, 24), new THREE.MeshStandardMaterial({ map: brick, roughness: 0.95, side: THREE.BackSide }));
-  room.position.y = FLOOR + 6;
-  scene.add(room);
-  box(24, 0.1, 24, std(0x1a120d, 0.7), 0, FLOOR, 0);
+  const wall = canvasTexture(1440, 600, g => drawBackdrop(g, theme, 1440, 600));
+  if (high) {
+    scene.environment = roomRadiance(wall.image);
+    scene.environmentIntensity = 0.5;
+  }
+  const art = new THREE.MeshBasicMaterial({ map: wall, fog: false, toneMapped: false, vertexColors: true });
+  const walls = [];
+  for (let i = 0; i < 4; i++) {
+    const panel = new THREE.PlaneGeometry(24, 10).translate(0, FLOOR + 5, -12).rotateY(i * Math.PI / 2);
+    panel.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12).fill(i === 0 ? 1 : 0.42), 3));
+    walls.push(panel);
+  }
+  const backdrop = mesh(mergeGeometries(walls), art, 0, 0, 0);
+  backdrop.castShadow = backdrop.receiveShadow = false;
+  const floor = canvasTexture(512, 512, g => {
+    g.fillStyle = { ryokan: '#ac9056', casino: '#594447', cyber: '#0d142d' }[theme] ?? '#271914';
+    g.fillRect(0, 0, 512, 512);
+    if (theme === 'ryokan') {
+      for (let i = 0; i < 512; i += 4) {
+        g.fillStyle = '#e8df9090'; g.fillRect(0, i, 512, 2);
+        g.fillStyle = '#62442388'; g.fillRect(i, 0, 1, 512);
+      }
+      g.fillStyle = '#24332a'; g.fillRect(0, 0, 512, 20);
+    }
+    if (theme === 'casino') {
+      for (let i = 0; i < 60; i++) {
+        const y = grain() * 512;
+        g.beginPath(); g.moveTo(0, y);
+        g.bezierCurveTo(250, y - 120, 270, y + 115, 512, y);
+        g.strokeStyle = '#ecd6c336'; g.stroke();
+      }
+    }
+    g.strokeStyle = { casino: '#debb73', cyber: '#29d4ff' }[theme] ?? '#100b0b';
+    g.lineWidth = 6; g.strokeRect(0, 0, 512, 512);
+  });
+  floor.wrapS = floor.wrapT = THREE.RepeatWrapping;
+  floor.repeat.set(6, theme === 'ryokan' ? 12 : 6);
+  box(24, 0.1, 24, std(0xffffff, theme === 'casino' ? 0.22 : 0.7, { map: floor }), 0, FLOOR, 0);
 
   // 탁자
-  const wood = std(0xffffff, 0.34, { map: walnut });
-  const brass = std(0xd8a054, 0.32, { metalness: 0.48 });
+  const wood = std(theme === 'cyber' ? 0x435894 : 0xffffff, 0.34, { map: walnut });
+  const brass = theme === 'cyber' ? new THREE.MeshBasicMaterial({ color: 0x35edff }) : std(0xd8a054, 0.32, { metalness: 0.48 });
   box(TABLE * 2, 0.3, TABLE * 2, std(0xffffff, 0.94, { map: felt }), 0, -0.15, 0);
   // 긴 축을 따라 결을 낸 뒤 돌려 붙여서 재질당 한 번만 그린다.
   const rails = [], trim = [];
@@ -162,7 +213,9 @@ export function createRoom(scene) {
   lamp.add(shade, bulb, cord, spot, spot.target);
   scene.add(lamp);
 
-  scene.add(new THREE.HemisphereLight(0x8898a3, 0x35241b, 1.55));
+  const ambient = new THREE.HemisphereLight(0x8898a3, 0x35241b, 1.55);
+  const turnLight = new THREE.SpotLight(0xffedb7, 0, 10, 0.54, 0.9);
+  scene.add(ambient, turnLight, turnLight.target);
 
   // 천장 등은 내 패의 뒤를 비추므로, 내 쪽에서 앞면을 읽을 만큼만 비춤
   const fill = new THREE.PointLight(0xffedd2, 30, 9);
@@ -173,55 +226,16 @@ export function createRoom(scene) {
   bounce.position.set(0, 2.45, 0);
   scene.add(bounce);
 
-  // 벽의 목재 골조와 종이 등. 등살과 빛 번짐은 미리 그려 광원을 늘리지 않는다.
-  const frame = [0, 2.8, 5.6].map(y => new THREE.BoxGeometry(24, 0.16, 0.18).translate(0, y, -11.85));
-  for (let x = -10; x <= 10; x += 4) {
-    frame.push(new THREE.BoxGeometry(0.22, 12, 0.28).translate(x, 2.6, -11.82));
-  }
-  mesh(mergeGeometries(frame), std(0x301811), 0, 0, 0).castShadow = false;
-  const paper = canvasTexture(128, 256, (g) => {
-    const glow = g.createLinearGradient(0, 0, 0, 256);
-    glow.addColorStop(0, '#8e1909'); glow.addColorStop(0.5, '#ffd695'); glow.addColorStop(1, '#912209');
-    g.fillStyle = glow; g.fillRect(0, 0, 128, 256);
-    g.fillStyle = '#53100777';
-    for (let y = 0; y < 256; y += 12) g.fillRect(0, y, 128, 2);
-  });
-  const lantern = new THREE.MeshBasicMaterial({ map: paper, fog: false });
-  const halo = new THREE.SpriteMaterial({ map: smokeTex, color: 0xff7326, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-  const fittings = [];
-  for (const [x, y] of [[-8.4, 3.1], [4.4, 3.5], [8.4, 2.8]]) {
-    const body = mesh(new THREE.SphereGeometry(0.42, 20, 16), lantern, x, y, -9.2);
-    body.scale.y = 1.65;
-    body.castShadow = false;
-    fittings.push(new THREE.CylinderGeometry(0.022, 0.022, 5).translate(x, y + 3, -9.2));
-    for (const dy of [-0.59, 0.59]) {
-      fittings.push(new THREE.CylinderGeometry(0.29, 0.29, 0.15).translate(x, y + dy, -9.2));
-    }
-    const glow = new THREE.Sprite(halo);
-    glow.position.copy(body.position); glow.scale.setScalar(3.6);
-    scene.add(glow);
-  }
-  mesh(mergeGeometries(fittings), std(0x18100c), 0, 0, 0).castShadow = false;
-
-  // 네온 간판
-  const neonTex = canvasTexture(512, 256, (g) => {
-    g.font = 'bold 170px "Noto Serif CJK JP", serif';
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.shadowColor = '#ff2a1a'; g.shadowBlur = 36;
-    g.strokeStyle = '#ff6a55'; g.lineWidth = 6;
-    g.strokeText('麻雀', 256, 128); g.strokeText('麻雀', 256, 128);
-  });
-  const neon = new THREE.Mesh(new THREE.PlaneGeometry(5, 2.5), new THREE.MeshBasicMaterial({ map: neonTex, transparent: true, fog: false }));
-  neon.position.set(-4, 4.2, -11.6);
-  const neonLight = new THREE.PointLight(0xff3a22, 90, 18);
+  const neonLight = new THREE.PointLight(accent, 90, 18);
   neonLight.position.set(-3.6, 3.8, -9.8);
-  scene.add(neon, neonLight);
-  // 옆에서 새어 드는 차가운 빛
-  const cold = new THREE.PointLight(0x3f78a8, 60, 18);
-  cold.position.set(9.5, 3, 5);
-  scene.add(cold);
+  scene.add(neonLight);
+  if (high) {
+    const cold = new THREE.PointLight(0x3f78a8, 60, 18);
+    cold.position.set(9.5, 3, 5);
+    scene.add(cold);
+  }
 
-  const smoke = Array.from({ length: 12 }, (_, i) => {
+  const smoke = Array.from({ length: high && theme === 'alley' ? 12 : 0 }, (_, i) => {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0.045, depthWrite: false }));
     s.userData.phase = i * 2.4;
     s.scale.setScalar(3 + (i % 4));
@@ -229,11 +243,19 @@ export function createRoom(scene) {
     return s;
   });
 
-  return function update(t) {
+  return function update(t, { turn = null, riichi = 0 } = {}) {
+    art.color.setScalar(0.76 - riichi * 0.55);
+    ambient.intensity = 1.55 - riichi;
+    spot.intensity = 248 - riichi * 98;
+    turnLight.intensity = turn === null ? 0 : 62 + Math.sin(t * 3) * 6;
+    if (turn !== null) {
+      const angle = turn * Math.PI / 2;
+      turnLight.position.set(3.5 * Math.sin(angle), 4, 3.5 * Math.cos(angle));
+      turnLight.target.position.set(turnLight.position.x, 0, turnLight.position.z);
+    }
     lamp.rotation.z = Math.sin(t * 0.7) * 0.018;
     lamp.rotation.x = Math.sin(t * 0.53) * 0.012;
     const flicker = Math.sin(t * 31) * Math.sin(t * 3.7) > 0.9 ? 0.8 : 1;
-    neon.material.opacity = flicker;
     neonLight.intensity = 90 * flicker;
     for (const s of smoke) {
       const p = s.userData.phase + t * 0.06;
