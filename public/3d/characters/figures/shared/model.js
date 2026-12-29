@@ -56,6 +56,13 @@ export function modelHead(model, {
   const maps = irisAtlas ? null : { away: makeIris(irisColor), turning: makeIris('#ff9200'), watching: makeIris('#ff1c07') };
   let column = 0;
   const eyes = new T.MeshBasicMaterial({ map: irisAtlas ?? maps.away, side: T.DoubleSide, vertexColors: true });
+  // 눈동자 그림의 끝 색이 흰자로 늘어나 가로줄이 생기지 않게, 눈동자 원 밖은 흰자색으로 칠한다.
+  if (!irisAtlas) eyes.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .955, .925), smoothstep(.97, 1.03, 2. * distance(vMapUv, vec2(.5))));
+    `);
+  };
   const skeleton = new T.Skeleton([inner, inner]);
   const follow = spring(), swing = { value: 0 };
   const shapes = [], clock = { value: 0 };
