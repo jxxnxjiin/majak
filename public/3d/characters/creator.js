@@ -127,10 +127,6 @@ if (studio) {
   studio.start(() => queue.shift()?.());
 }
 seat();
-// 캐릭터가 앉은 뒤에 동작 단추를 보여 준다. 먼저 누르면 움직일 캐릭터가 없다
-if (studio) {
-  for (const [label, act] of studio.actions) $('act').append(Object.assign(document.createElement('button'), { textContent: label, onclick: act }));
-}
 draw();
 if (studio && download) {
   for (const def of Object.values(CAST)) queue.push(() => Object.assign(document.createElement('a'), { href: studio.portrait(def), download: def.id + '.png' }).click());
