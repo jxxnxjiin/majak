@@ -19,7 +19,32 @@ export function createStudio(quality) {
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 60),
     controls = new OrbitControls(camera, renderer.domElement);
   Object.assign(controls, { enablePan: false, minDistance: 2, maxDistance: 11 });
+  // 다리와 신발까지 만든 인물은 전신 보기에서 탁자를 치우고 별도 조명을 쓴다.
+  const stage = new THREE.Scene();
+  stage.background = new THREE.Color(0x32212b);
+  const key = new THREE.DirectionalLight(0xfff4eb, 1.65);
+  key.position.set(-2, 5, 4);
+  stage.add(key, new THREE.HemisphereLight(0xfff6fb, 0xd7b2bc, 1.2));
+  let bot, view = 'face';
   function look(kind) {
+    view = kind;
+    const full = !!bot?.canStand && kind === 'body';
+    if (bot) {
+      (full ? stage : scene).add(bot.root);
+      bot.stand(full);
+    }
+    if (bot?.canStand && kind !== 'game') {
+      // 구두까지 보여 주고 아래쪽 동작 단추 자리를 비운다.
+      const back = kind === 'back';
+      const aspect = innerWidth > 760 ? (innerWidth - 400) / innerHeight : innerWidth / (innerHeight * 0.44);
+      const distance = full ? 14.2 : Math.max(5.9, 5.7 / aspect);
+      controls.maxDistance = Math.max(distance, 14);
+      controls.target.set(0, full ? -0.53 : 1.95, -5.5);
+      camera.position.set(back ? 1.5 : 0, full ? 0.45 : 2.53, -5.5 + (back ? -distance : distance));
+      controls.update();
+      return;
+    }
+    controls.maxDistance = 11;
     const far = Math.max(1, 0.95 / (innerWidth > 760 ? (innerWidth - 400) / innerHeight : innerWidth / (innerHeight * 0.44)));
     controls.target.set(0, kind === 'body' ? 1.5 : 2.05, -5.6);
     if (kind === 'game') camera.position.copy(EYE);
@@ -44,15 +69,16 @@ export function createStudio(quality) {
   resize();
   look('face');
 
-  let bot;
   const clock = new THREE.Clock();
   function seat(me) {
+    const stood = bot?.canStand;
     if (bot) {
-      scene.remove(bot.root);
+      bot.root.removeFromParent();
       bot.dispose();
     }
     bot = createCharacter(defOf(me), 2, 0);
     scene.add(bot.root);
+    if (stood || bot.canStand) look(view);
     bot.update(clock.elapsedTime, 1); // 고개를 바로 제자리로
   }
   const small = new THREE.WebGLRenderer({ antialias: true }); // 단추 그림용
@@ -104,7 +130,7 @@ export function createStudio(quality) {
           t = clock.elapsedTime;
         updateRoom(t);
         bot.update(t, dt);
-        renderer.render(scene, camera);
+        renderer.render(bot.root.parent, camera);
         next();
       });
     },

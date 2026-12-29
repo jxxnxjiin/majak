@@ -45,11 +45,11 @@ function iris(color) {
   return map;
 }
 
-export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .045], bodyParts = [], sway = [], glow = .115 }) {
+export function modelHead(model, { irisColor, irisMaps, skin, hair, sheen = [.017, .019, .045], bodyParts = [], sway = [], glow = .115 }) {
   const head = new T.Group(), inner = new T.Group();
   inner.rotation.y = Math.PI;
   head.add(inner);
-  const maps = { away: iris(irisColor), turning: iris('#ff9200'), watching: iris('#ff1c07') };
+  const maps = irisMaps ?? { away: iris(irisColor), turning: iris('#ff9200'), watching: iris('#ff1c07') };
   const eyes = new T.MeshBasicMaterial({ map: maps.away, side: T.DoubleSide, vertexColors: true });
   const skeleton = new T.Skeleton([inner, inner]);
   const follow = spring(), swing = { value: 0 };

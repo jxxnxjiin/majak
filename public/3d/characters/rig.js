@@ -13,6 +13,7 @@ const FIGURES = {};
 const FILES = {
   yoyo: () => import('./figures/yoyo/index.js'),
   yeonhwa: () => import('./figures/yeonhwa/index.js'),
+  rose: () => import('./figures/rose/index.js'),
 };
 const loading = {};
 
@@ -234,7 +235,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
     cat: [1.03, 2.43, 4.46, .18], yoyo: [.79, 1.80, 4.67, -.14], yeonhwa: [.23, 1.26, 4.48, .08],
     dog: [1.4, 2.06, 4.1, -.23], chick: [1.62, 1.48, 4.62, .11], owl: [.46, 1.25, 4.38, -.06],
     fox: [.72, 2.12, 4.74, .25], raccoon: [.36, 1.05, 4.2, -.21], otter: [.32, 1.55, 4.3, .13],
-    boss: [-.7, 1, 4.35, .05], madam: [.68, 2.12, 4.66, -.18], fighter: [1.1, 2.64, 4.54, -.07],
+    boss: [-.7, 1, 4.35, .05], madam: [.68, 2.12, 4.66, -.18], fighter: [1.1, 2.64, 4.54, -.07], rose: [.3, 1.2, 4.42, -.1],
   }[def.id] ?? [.85, 1.75, 4.45, .12];
   const chest = new THREE.Vector3(...HAND.chest);
   const goals = { cheat: new THREE.Vector3(...HAND.sleeve), fidget: new THREE.Vector3(...(def.touch ?? HAND.touch)) };
@@ -253,6 +254,13 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
       figure?.dispose?.();
       face.dispose?.();
       root.traverse((m) => { if (m.isMesh) { if (m.geometry !== ball) m.geometry.dispose(); m.material.dispose(); } });
+    },
+    /** 다리와 신발까지 있어 서 있는 전신을 보여 줄 수 있는가 */
+    canStand: !!figure?.standing,
+    stand(on) {
+      if (!figure?.standing) return;
+      const [x, y, z] = on ? figure.standing : figure.rest;
+      arms.forEach((arm, i) => arm.rest.set(i ? x : -x, y, z));
     },
     headPosition: () => head.getWorldPosition(new THREE.Vector3()),
     watch(world) { watching = world && root.worldToLocal(target.copy(world)).sub(body.position).sub(head.position); },
@@ -361,6 +369,7 @@ export function drawPortraits(renderer, defs, SIZE = 192) {
     key.position.set(-2, 3, -4);
     const kit = createKit(def), face = createHead(def, kit, 256);
     if (def.paint) def.hat?.(face.head, kit);
+    if (face.portraitScale) face.head.scale.setScalar(face.portraitScale);
     scene.add(face.head, key, new THREE.HemisphereLight(0xffffff, 0x8a5a44, 2));
     renderer.render(scene, def.paint ? wide : camera);
     face.dispose?.();
