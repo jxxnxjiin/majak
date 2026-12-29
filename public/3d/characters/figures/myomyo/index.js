@@ -10,11 +10,11 @@ export async function load() {
 }
 
 // 네온 반대편에서도 얼굴의 정점색을 조금 남긴다.
-function soften(material) {
+function soften(material, light) {
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
-      totalEmissiveRadiance += .154 * diffuseColor.rgb;
+      totalEmissiveRadiance += ${light} * diffuseColor.rgb;
     `);
   };
 }
@@ -27,10 +27,11 @@ export function createHead() {
   face.head.traverse((m) => {
     if (m.name === 'Eyes' || m.name === 'Lids') m.castShadow = false;
     if (m.name === 'Eyes') m.material.color.setHex(0xf0e8df);
-    if (m.name === 'Face') soften(m.material);
+    if (m.name === 'Face') soften(m.material, '.34');
+    if (['Ears', 'Flowers'].includes(m.name)) soften(m.material, '.16');
   });
   const hair = face.head.getObjectByName('Hair');
-  hair.material.emissiveIntensity = .15;
+  hair.material.emissiveIntensity = .3;
   hair.material.onBeforeCompile = (shader) => {
     shader.vertexShader = 'varying vec2 fiber;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nfiber = uv;');
     shader.fragmentShader = 'varying vec2 fiber;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
@@ -58,6 +59,7 @@ export function createBody(root, body) {
   for (const name of bodyParts) {
     const mesh = copyPart(model.getObjectByName(name));
     mesh.rotation.y = Math.PI;
+    soften(mesh.material, '.17');
     body.add(mesh);
   }
   const rig = seatedModel(model, root, body, 0x180d09, { shoulder: [.604, 1.374], elbowPole: [.43, -1, -.06] });
@@ -65,6 +67,7 @@ export function createBody(root, body) {
   root.traverse((m) => {
     if (m.name !== 'Sleeve') return;
     m.material.emissiveIntensity = .15;
+    soften(m.material, '.17');
     // 작은 손에 맞춰 손바닥 끝부터 손가락이 안쪽으로 감기게 한다.
     const points = m.geometry.attributes.position;
     const fist = m.geometry.morphAttributes.position[0];
