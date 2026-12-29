@@ -11,7 +11,6 @@ import { bodyY, GAZE, gripWeight, HAND, idleLook, moveWeights, reachWeight, smoo
 const FIGURES = {};
 /** 모델 파일(.glb)을 읽어야 하는 인물. 앉힐 때만 받는다 */
 const FILES = {
-  myomyo: () => import('./figures/myomyo/index.js'),
   yoyo: () => import('./figures/yoyo/index.js'),
   yeonhwa: () => import('./figures/yeonhwa/index.js'),
   rose: () => import('./figures/rose/index.js'),
@@ -191,7 +190,9 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
   root.position.set(0, 0, (1 - size) * HANDS_Z).applyEuler(root.rotation);
 
   const body = new THREE.Group();
-  const sink = (size - 1) * 0.85 + (def.figure && seat !== 2 && size > 1 ? 0.22 : 0); // 크게 앉히면 그만큼 낮게 앉혀 얼굴이 화면 위로 나가지 않게 한다
+  // 맞은편 묘묘가 기뻐서 들썩일 때도 선 귀까지 들어오게 한다.
+  const earRoom = def.figure === 'myomyo' && seat === 2 ? .76 * (size - 1) : 0;
+  const sink = earRoom + (size - 1) * 0.85 + (def.figure && seat !== 2 && size > 1 ? 0.22 : 0); // 크게 앉히면 그만큼 낮게 앉혀 얼굴이 화면 위로 나가지 않게 한다
   body.position.set(0, -sink, 5.5);
   root.add(body);
   const figure = def.figure && FIGURES[def.figure].createBody(root, body);
@@ -237,7 +238,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
     cat: [1.03, 2.43, 4.46, .18], yoyo: [.79, 1.80, 4.67, -.14], yeonhwa: [.23, 1.26, 4.48, .08],
     dog: [1.4, 2.06, 4.1, -.23], chick: [1.62, 1.48, 4.62, .11], owl: [.46, 1.25, 4.38, -.06],
     fox: [.72, 2.12, 4.74, .25], raccoon: [.36, 1.05, 4.2, -.21], otter: [.32, 1.55, 4.3, .13],
-    boss: [-.7, 1, 4.35, .05], madam: [.68, 2.12, 4.66, -.18], fighter: [1.1, 2.64, 4.54, -.07], rose: [.3, 1.2, 4.42, -.1], myomyo: [.62, 1.75, 4.5, .16],
+    boss: [-.7, 1, 4.35, .05], madam: [.68, 2.12, 4.66, -.18], fighter: [1.1, 2.64, 4.54, -.07], rose: [.3, 1.2, 4.42, -.1], myomyo: [.69, 1.39, 4.21, .14],
   }[def.id] ?? [.85, 1.75, 4.45, .12];
   const chest = new THREE.Vector3(...HAND.chest);
   const goals = { cheat: new THREE.Vector3(...HAND.sleeve), fidget: new THREE.Vector3(...(def.touch ?? HAND.touch)) };

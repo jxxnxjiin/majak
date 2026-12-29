@@ -15,8 +15,8 @@ def render(root,args):
         if o.type!='MESH':
             continue
         if o.name not in ['Jacket','Trim','Skirt','Legs','Bow','Sleeve','Lace','Embroidery']:
-            o.scale = (1.22,)*3
-            o.location = (0,-.072,2.11)
+            o.scale = (1.375,)*3
+            o.location = (0,-.072,2.21)
             if not full:
                 o.rotation_euler.y = radians(-7)
                 o.rotation_euler.z = radians(6)
@@ -95,8 +95,8 @@ def render(root,args):
         light.rotation_euler=(Vector((0,0,1.4))-light.location).to_track_quat('-Z','Y').to_euler()
     a=radians(angle)
     # 종이 배경을 바닥에 둥글게 이어 그림자를 받는다.
-    points = [(-12,-3.14),(2,-3.14)]
-    points += [(2+2*sin(radians(i)),-1.14-2*cos(radians(i))) for i in range(5,91,5)]
+    points = [(-12,-2.875),(2,-2.875)]
+    points += [(2+2*sin(radians(i)),-.875-2*cos(radians(i))) for i in range(5,91,5)]
     points += [(4,14)]
     data = bpy.data.meshes.new('스튜디오')
     data.from_pydata([(x,y,z) for y,z in points for x in (-15,15)],[],
@@ -111,11 +111,11 @@ def render(root,args):
     bsdf.inputs['Emission Color'].default_value=(1,.855,.825,1)
     bsdf.inputs['Emission Strength'].default_value=.45
     paper.data.materials.append(mat)
-    focus = Vector((0,0,.15 if full else 2.22))
+    focus = Vector((0,0,.345 if full else 2.365))
     bpy.ops.object.camera_add(location=focus+Vector((10*sin(a),-10*cos(a),.37 if full else .1)))
     camera=scene.camera=bpy.context.object
     camera.data.type='ORTHO'
-    camera.data.ortho_scale=7.24 if full else 2.94
+    camera.data.ortho_scale=7.1 if full else 3.19
     camera.rotation_euler=(focus-camera.location).to_track_quat('-Z','Y').to_euler()
     scene.render.filepath=str(root/'renders'/f'beauty-{mode}.png')
     bpy.ops.render.render(write_still=True)
