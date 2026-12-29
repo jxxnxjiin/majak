@@ -7,5 +7,5 @@ export default defineCharacter({
   figure: 'yoyo',
   tell: 'shake',
   hint: '표정은 그대로인데 어깨가 잘게 떨린다…',
-  touch: [0.72, 2.32, 4.77],
+  touch: [1.06, 1.85, 4.22],
 });
