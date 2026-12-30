@@ -1,14 +1,18 @@
 """묘묘의 얼굴과 탁자 위에 보이는 상반신."""
+import json
 import sys
-import bpy
 from pathlib import Path
 from math import sin, cos, pi, tau
+
+import bpy
+import numpy as np
 from mathutils import Vector
+from mathutils.kdtree import KDTree
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from shared.human import (
-    BVHTree, Part, bed, export, g, hand_space, head, make_eyes, make_face, mix,
+    base, BVHTree, Part, bed, export, g, hand_space, head, make_eyes, make_face, mix,
     rgb, rig_arm, sculpt, smooth, upper, wrist,
 )
 
@@ -36,10 +40,14 @@ def shape(x,y,z,k):
     return sculpt(x,y,z,k,smile_scale=.44, curl=1.32, cheek=1.3)
 
 
-face = make_face(lambda x,y,z: 1413 < z < 1592 and y < -5, shape, skin, 0xffc6b6)
+def keep(x,y,z):
+    return 1413 < z < 1592 and y < -5
 
 
-# 입술이 닫히는 자리의 곡면. 원본 입 안의 빈틈은 따로 덮는다.
+face = make_face(keep, shape, skin, 0xffc6b6)
+
+
+# 입술이 닫히는 자리의 곡면. 입술과 그 밑의 피부가 함께 따른다.
 def muzzle(a,h):
     cheek = smooth((abs(a)-9)/23)
     roundness = .0036*(h+59-16*cheek)**2
@@ -85,12 +93,63 @@ def depth(x,h):
     return 52-p.y/.00555
 
 
-def closed(u,t,k):
-    x,h = 46*u-23, -77+24*t
-    return head(x,h,muzzle(x,h)+.28*g(h+65,6)*g(x,17)-.09)
+# 눈과 입 안쪽의 접힌 면을 덜고 주변 피부와 정점을 공유한다.
+raw = [v.co*1000 for v in base.vertices if keep(*(v.co*1000))]
+links = [set() for _ in face.points]
+opposite = {}
+for poly in face.faces:
+    for i,j in zip(poly,poly[1:]+poly[:1]):
+        for a,b in [(i,j),(j,i)]:
+            links[a].add(b)
+            opposite.setdefault((a,b),set()).update(poly)
 
 
-face.grid(24,12,closed,lambda u,t:rgb(0xffdfce).lerp(rgb(0xee817d),.24*g(u-.5,.42)*g(t-.5,.4)))
+def close_ring(center, span, rows, eye=False):
+    # 원본 윗입술이나 눈꺼풀 중앙에서 시작해 사각 면의 가로 모서리를 따라간다.
+    start = min(range(len(raw)),key=lambda i: (raw[i]-center).length)
+    ring = [start, max(links[start],key=lambda i: raw[i].x)]
+    while len(ring) <= 4*span:
+        i,j = ring[-2:]
+        nxt, = links[j]-opposite[i,j]
+        if nxt == start:
+            break
+        ring.append(nxt)
+    assert len(ring) == 4*span
+    inside = set()
+    stack = [min(links[start]-set(ring),key=lambda i: -raw[i].y if eye else raw[i].z)]
+    while stack:
+        i = stack.pop()
+        if i not in inside and i not in ring:
+            inside.add(i)
+            stack.extend(links[i])
+    assert 0 < len(inside) < len(raw)//3
+    face.faces = [f for f in face.faces if not inside.intersection(f)]
+    prev = ring[-span:]+ring[:span+1]
+    for row in range(1,rows+1):
+        t = row/rows
+        line = [ring[-span]]
+        for j in range(1-span,span):
+            top, bottom = ring[j], ring[2*span-j]
+            if row == rows:
+                line.append(bottom)
+                continue
+            def fill(key):
+                ps = face.points if key=='rest' else face.shapes[key]
+                x,_,z = Vector(ps[top]).lerp(Vector(ps[bottom]),t)
+                a,h = abs(x)/.00606,z/.00603
+                return head(x/.00606,h,bed(a,h) if eye else muzzle(a,h))
+            line.append(len(face.points))
+            color = face.colors[top].lerp(face.colors[bottom],t)
+            face.add(fill,color if eye else color.lerp(rgb(0xffd2c0),.58*sin(pi*t)))
+        line.append(ring[span])
+        for a,b,c,d in zip(prev,prev[1:],line[1:],line):
+            face.faces.append(list(dict.fromkeys([d,c,b,a])))
+        prev = line
+
+
+close_ring(Vector((0,-155,1479.3)),20,10)
+for s in [-1,1]:
+    close_ring(Vector((32.9*s,-132.7,1539.9)),12,8,eye=True)
 
 
 def lips(u,t,k):
@@ -132,13 +191,6 @@ for pts in [face.points,*face.shapes.values()]:
         rise = 11.8*smooth((-h-9)/54)+8.7*smooth((-h-77)/42)
         rise += 1.45*nose+.23*g(a,6)*g(h+29,8)*front
         pts[i] = x,-(d-52)*.00555,z+.00603*rise
-# 웃을 때 눈 밑에 드러나는 안와를 눈두덩과 같은 곡률로 막는다.
-for s in [-1,1]:
-    def socket(u,t,k):
-        x = 14+37.7*u
-        h = (t-.5)*18*sin(pi*u)**.5
-        return head(s*x,h,bed(x,h)+.42-1.4*(2*t-1)**4)
-    face.grid(24,8,socket,lambda u,t: rgb(0xffdecc).lerp(rgb(0xd98076),.33*t),s<0)
 
 face.shorten()
 obj = face.finish()
@@ -151,33 +203,11 @@ for v in obj.data.vertices:
     x,y,z = v.co
     v.select = abs(x)>.16 or z>-.075 or z<-.37
 bpy.ops.object.mode_set(mode='EDIT')
-bpy.ops.mesh.decimate(ratio=.36)
+bpy.ops.mesh.decimate(ratio=.87)
 bpy.ops.object.mode_set(mode='OBJECT')
 
 
-# 미간의 삼각면만 주변 깊이에 섞는다. 눈썹과 눈두덩의 경계는 고정한다.
-bridge = {}
-for v in obj.data.vertices:
-    x,y,z = v.co
-    w = smooth((.107-abs(x))/.05)*smooth((z-.008)/.064)*smooth((.20-z)/.074)
-    if w and y < -.41:
-        bridge[v.index] = w
-for key in obj.data.shape_keys.key_blocks:
-    verts = key.data
-    links = {i: [] for i in bridge}
-    for edge in obj.data.edges:
-        i,j = edge.vertices
-        for a,b in ((i,j),(j,i)):
-            if a in bridge:
-                links[a].append((b,1/max(.00001,(verts[a].co-verts[b].co).length)))
-    for _ in range(9):
-        avg = {i: sum(verts[j].co.y*r for j,r in row)/sum(r for _,r in row)
-               for i,row in links.items()}
-        for i,w in bridge.items():
-            verts[i].co.y = mix(verts[i].co.y,avg[i],.64*w)
-obj.data.update()
-
-# 평상시 겉면에서 볼의 범위를 한 번 정해 표정이 바뀌어도 입 안이나 턱이 따라오지 않게 한다.
+# 평상시 겉면에서 볼의 범위를 정해 모든 표정에 적용한다.
 keys = obj.data.shape_keys.key_blocks
 cheek_surface = BVHTree.FromPolygons([v.co for v in keys[0].data],
                                      [p.vertices[:] for p in obj.data.polygons])
@@ -203,6 +233,109 @@ for i,v in enumerate(keys[0].data):
         co.x += .00606*delta*sign
         co.y -= .00555*delta
 obj.data.update()
+
+
+# 변형이 모두 끝난 다음 표정별로 같은 이웃을 써서 짧은 굴곡만 편다.
+def soften(mesh):
+    points = np.array([[v.co[:] for v in key.data] for key in keys])
+    colors = mesh.color_attributes['Tone'].data
+    tone = np.array([v.color_srgb[:] for v in colors])
+    edges = np.array([e.vertices[:] for e in mesh.edges])
+    i,j = np.concatenate((edges,edges[:,::-1])).T
+    # 눈꺼풀과 입술, 콧구멍 등 따로 그린 면은 고정한다.
+    adjacent = [set() for _ in tone]
+    for a,b in edges:
+        adjacent[a].add(b)
+        adjacent[b].add(a)
+    skin = set()
+    stack = [int(points[0,:,2].argmin())]
+    while stack:
+        v = stack.pop()
+        if v not in skin:
+            skin.add(v)
+            stack.extend(adjacent[v]-skin)
+    assert len(skin)>3000
+    weight = np.zeros(len(tone))
+    for v in skin:
+        x,y,z = points[0,v]
+        a,h,d = abs(x)/.00606,-z/.00603,52-y/.00555
+        nose = smooth((17-a)/10)*smooth((h-6)/10)*smooth((35-h)/9)
+        eye = smooth((a-7)/10)*smooth((58-a)/10)*smooth((16-abs(h))/9)
+        w = smooth((d-65)/32)*smooth((h+55)/15)*smooth((82-h)/14)
+        weight[v] = w*(1-nose)*(1-.78*eye)
+    dist = np.linalg.norm(points[0,i]-points[0,j],axis=1)
+    w = 1/np.maximum(dist,.003)
+    w /= np.bincount(i,w,minlength=len(tone))[i]
+
+    def step(data,amount):
+        change = np.zeros_like(data)
+        np.add.at(change,i,(data[j]-data[i])*w[:,None])
+        data += amount*weight[:,None]*change
+
+    # 타우빈 이완의 두 번째 단계에서 볼과 턱이 줄어드는 것을 막는다.
+    for ps,key in zip(points,keys):
+        for _ in range(16):
+            step(ps,.65)
+            step(ps,-.635)
+        for v in skin:
+            key.data[v].co = ps[v]
+    for _ in range(5):
+        step(tone,.54)
+    for v in skin:
+        colors[v].color_srgb = tone[v]
+    mesh.update()
+    return sorted(skin), weight
+
+
+skin_ids, skin_weights = soften(obj.data)
+
+
+def blend_normals(path, mesh):
+    # 블렌더의 사용자 법선은 표정끼리 공유된다. 내보낸 각 표정의 법선을 따로 고른다.
+    data = bytearray(path.read_bytes())
+    end = 20+int.from_bytes(data[12:16],'little')
+    gltf = json.loads(data[20:end])
+    part = next(m for m in gltf['meshes'] if m['name']=='Face')['primitives'][0]
+
+    def array(index):
+        acc = gltf['accessors'][index]
+        view = gltf['bufferViews'][acc['bufferView']]
+        assert acc['componentType']==5126 and 'byteStride' not in view
+        start = end+8+view.get('byteOffset',0)+acc.get('byteOffset',0)
+        return np.frombuffer(data,'<f4',3*acc['count'],start).reshape(-1,3)
+
+    pos = array(part['attributes']['POSITION'])
+    normal = array(part['attributes']['NORMAL'])
+    # 내보낼 때 정점 순서가 달라져도 같은 위치의 피부는 같은 법선을 쓴다.
+    index = {tuple(keys[0].data[i].co): i for i in skin_ids if skin_weights[i]>0}
+    source = np.array([index.get((x,-z,y),-1) for x,y,z in pos])
+    selected = source>=0
+    assert len(np.unique(source[selected])) == len(index)
+    triangles = np.array([t.vertices[:] for t in mesh.loop_triangles])
+    for key,attr in zip(keys,[part['attributes'],*part['targets']],strict=True):
+        # 면적과 실제 거리를 써서 촘촘한 입가와 성긴 볼의 경계도 잇는다.
+        ps = np.array([v.co[:] for v in key.data])
+        a,b,c = ps[triangles].transpose(1,0,2)
+        area = np.linalg.norm(np.cross(b-a,c-a),axis=1)
+        areas = np.bincount(triangles.ravel(),weights=area.repeat(3),minlength=len(ps))
+        normals = np.array(key.normals_vertex_get()).reshape(-1,3)
+        tree = KDTree(len(skin_ids))
+        for i in skin_ids:
+            tree.insert(ps[i],i)
+        tree.balance()
+        result = normals.copy()
+        for i in index.values():
+            row = tree.find_range(ps[i],.115)
+            idx = [j for _,j,_ in row]
+            dist = np.array([r for _,_,r in row])
+            avg = (areas[idx]*np.exp(-(dist/.046)**2)) @ normals[idx]
+            w = skin_weights[i]
+            n = normals[i]*(1-w)+avg*w/max(1e-12,np.linalg.norm(avg))
+            result[i] = n/np.linalg.norm(n)
+        # glTF는 기본 법선에서의 차이를 저장한다.
+        target = result[source[selected]][:,[0,2,1]] * [1,1,-1]
+        array(attr['NORMAL'])[selected] = target if key==keys[0] else target-normal[selected]
+    path.write_bytes(data)
 
 
 def lid(s,u,t,k,offset=0,pad=0):
@@ -288,6 +421,7 @@ def cap(u,t,k):
 
 
 hair.grid(84,19,cap,lambda u,t:silk(tau*(u-.5),cap(u,t,None)[1])*.9,True)
+fringe_start = len(hair.points)
 # 가르마에서 둥글게 내려오며 끝에서 가볍게 갈라지는 앞머리
 cuts = [-.98,-.782,-.58,-.371,-.234,.04,.196,.46,.654,.81,.95]
 ends = [1.21,1.022,.913,.876,.853,.836,.875,.905,1.04,1.18]
@@ -309,6 +443,7 @@ for i,(a,b) in enumerate(zip(cuts,cuts[1:])):
             return bob(a2+(.017+.036*j+.006*sin(i))*(u-.5)*(1-t**3),v,.044*smooth(t*1.75)-.038*t**6)
         hair.grid(1,12,flyaway,lambda u,t:silk(a+.035*(j+u),flyaway(u,t,None)[1])*.91,True)
 
+fringe_end = len(hair.points)
 # 볼을 감싸는 겉단과 그 안으로 흩어지는 짧은 잔머리
 for s in [-1,1]:
     for j in range(10):
@@ -412,7 +547,14 @@ for i,(x,y,z) in enumerate(hair.points):
     outward = .066*smooth((-y-.095)/.18)*smooth((.388-abs(x))/.149)
     # 고개를 기울일 때 깃에 가까워지는 옆머리의 안단을 살짝 벌린다.
     side = smooth((.32-abs(y))/.13)*smooth((.48-abs(x))/.12)*smooth((-z-.34)/.195)
-    hair.points[i] = x*(1+outward*tip*3.9+.24*side),y,z+(.20*inside+1.47*outward+.035*side)*tip
+    x *= 1+outward*tip*3.9+.24*side
+    z += (.20*inside+1.47*outward+.035*side)*tip
+    if not fringe_start <= i < fringe_end:
+        # 볼 옆 앞단의 폭만 줄이고 관자놀이와 목에서는 원래 가닥으로 잇는다.
+        w = smooth((.16-z)/.25)*smooth((z+.36)/.12)*smooth((-y-.10)/.24)
+        x += (.030 if x>0 else -.030)*w*smooth((.51-abs(x))/.2)
+        y += .011*w*smooth((.54-abs(x))/.18)
+    hair.points[i] = x,y,z
 
 # 짧은 겉가닥의 뿌리는 정수리와 법선을 공유한다.
 hair.uv = [(2.16*u+.038*sin(9*u+3*t)+.012*sin(21*u+2*t),t) for u,t in hair.uv]
@@ -721,3 +863,4 @@ rig_arm(arm,fingers,upper=upper*scale,wrist=wrist*scale,hand_scale=.93,
         shoulder_start=-.19,shoulder_span=.55,
         elbow_span=.35,elbow_weight=lambda t: mix(min(1,max(0,t)),smooth(t),.32))
 export(out)
+blend_normals(out, obj.data)

@@ -209,6 +209,6 @@ export function createBody(root, body) {
     headAt: [0, 2.035, -.075],
     sleeve: [-.98, .59, 4.13],
     temple: [.93, -.12, 4.68],
-    chin: [.27, -.805, 4.70],
+    chin: [.27, -.85, 4.663],
   };
 }
