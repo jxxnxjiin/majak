@@ -11,7 +11,7 @@ from mathutils.kdtree import KDTree
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from myomyo.skirt import outfit
+from myomyo.skirt import outfit, fit
 from shared.human import (
     base, BVHTree, Part, bed, export, g, hand_space, head, make_eyes, make_face, mix,
     rgb, rig_arm, sculpt, smooth, upper, wrist,
@@ -651,7 +651,8 @@ def cloth(a,y,pad=0):
     sag = y+.17*cos(a)+.052*sin(3*a+.3)
     fold = (.008+.015*sin(a)**2)*g(y-.375,.38)*sin(27*sag+1.26*sin(9*y+a))
     fold += .009*sin(12*a+2*y)+.012*g(y-.52,.41)*cos(7*a-3*y)
-    fold += .019*g(y-1.18,.24)*g(abs(a)-.88,.52)*sin(32*y-8*abs(a)+1.2*sin(5*a))
+    fold += .013*g(y-1.18,.19)*g(abs(sin(a))-.86,.21)*sin(44*y-12*abs(sin(a))+1.2*sin(5*a))
+    y -= .1*g(y-1.35,.22)*smooth((abs(sin(a))-.44)/.56)*smooth((abs(mix(w,w1,t)*sin(a))-.28)/.26)
     return (mix(w,w1,t)+pad+fold)*sin(a),y,(mix(d,d1,t)+pad+fold)*cos(a)
 
 
@@ -660,14 +661,19 @@ def seam(y):
 
 
 # 매화 자수를 놓은 앞판과 어두운 안섶을 비스듬히 맞댄다.
-for side in [-1,1]:
+def panels(y):
+    edge = -pi/2+.072*cos(3*y)
+    return [(seam(y),edge,12,0x93203e),(edge,-pi,14,ivory),(seam(y),pi,32,ivory)]
+
+
+for j in range(3):
+    lo,hi,n,color = panels(0)[j]
     def panel(u,t,k):
         y = rows[round(t*(len(rows)-1))][0]
-        return cloth(mix(seam(y),side*pi,u),y)
+        return cloth(mix(*panels(y)[j][:2],u),y)
     def brocade(u,t):
-        c = 0x93203e if side<0 else ivory
-        return rgb(c)*(.953+.047*cos(u*34+6*t))
-    jacket.grid(20 if side<0 else 32,len(rows)-1,panel,brocade,side<0)
+        return rgb(color)*(.953+.047*cos(u*34+6*t))
+    jacket.grid(n,len(rows)-1,panel,brocade,lo>hi)
 
 for off,r,c in [(0,.032,plum),(-.055,.009,light),(.056,.01,gold)]:
     tube(trim,lambda t:cloth(seam(2.183*t-.74)+off,2.183*t-.74,.013),r,c,37,5)
@@ -759,11 +765,14 @@ for a,y,turn in [(.36,1.228,1.03),(.51,1.143,1.46),(.63,.91,.8),(.19,.716,2.3),(
 for piece in (jacket,trim,collar,braid):
     piece.points = [(x,y,z-.095*smooth((z+.63)/.97)) for x,y,z in piece.points]
 # 깊이 숙일 때 탁자 뒤로 보이는 안자락
-for side in [-1,1]:
+for lo,hi,n,color in panels(-.78):
     def hem(u,t,k):
-        x,y,z = cloth(mix(seam(-.78),side*pi,u),-.78)
+        x,y,z = cloth(mix(lo,hi,u),-.78)
         return x,y-1.22*(1-t),z
-    jacket.grid(20 if side<0 else 32,1,hem,0x93203e if side<0 else ivory,side<0)
+    jacket.grid(n,1,hem,color,lo>hi)
+
+for piece in (jacket,trim,collar,braid):
+    fit(piece)
 
 
 # 앉았을 때 이어지는 천과 금선은 통째로 법선을 구한 뒤 허리띠 안에서 나눈다.
@@ -774,7 +783,7 @@ def divide(piece, lower, roughness, metal):
     top = Part(piece.name)
     indices = {top: {}, lower: {}}
     for face in piece.faces:
-        part = lower if min(piece.points[i][2] for i in face)<.15 else top
+        part = lower if min(piece.points[i][2] for i in face)<.26 else top
         ids = indices[part]
         for i in face:
             if i not in ids:
@@ -815,7 +824,7 @@ rings = [
 
 
 def pleat(a,h):
-    shoulder = g(h-.169,.213)*(.019*sin(8*a+4*h)+.012*sin(5*a-12*h))
+    shoulder = g(h-.032,.195)*(.014*sin(9*a+5*h)+.008*sin(6*a-12*h))
     elbow = g(abs(h-upper)-.19,.21)*sin(33*h+2.3*sin(a+.8)+.7*sin(3*a))
     return shoulder+.016*elbow+.009*g(h-.86,.29)*sin(23*h+2.7*sin(2*a))
 
@@ -835,7 +844,7 @@ def fabric(u,t):
     return rgb(c[0] if c else ivory)*(.942+.035*sin(7*u*tau+2*h)+3.0*pleat(u*tau,h))
 
 
-arm.grid(24,len(rings)-1,sleeve,fabric,True)
+arm.grid(32,len(rings)-1,sleeve,fabric,True)
 
 
 def ruffle(u,t,k):
@@ -882,17 +891,32 @@ def fingers(x,y,z):
     return rgb(0xffd8c4).lerp(rgb(0xd87576),.42*smooth((l-122)/56)+.16*g(l-90,8))
 
 
-# 띠와 소맷부리는 통째로 옮기고 그 사이의 천에서만 길이를 던다.
-scale = .85
+# 소매의 길이를 두 뼈에 맞춘다. 소맷단은 레이스와 함께 축소한다.
+scale = .705
 for i,(x,y,z) in enumerate(arm.points):
-    h = -z
-    shift = .06*smooth(h/.36)
-    shift += (upper*(1-scale)-.06)*smooth((h-.54)/.66)
-    shift += (wrist-upper)*(1-scale)*smooth((h-1.55)/.75)
-    arm.points[i] = x,y,z+shift
+    cap = smooth((z+.29)/.44)
+    width = .835-.075*cap
+    x = width*x-.049*cap
+    arm.points[i] = x,width*y,scale*z+.013*cap-.32*x*cap
 
-rig_arm(arm,fingers,upper=upper*scale,wrist=wrist*scale,hand_scale=.93,
-        shoulder_start=-.19,shoulder_span=.55,
-        elbow_span=.35,elbow_weight=lambda t: mix(min(1,max(0,t)),smooth(t),.32))
+hand_start = len(arm.points)
+rig_arm(arm,fingers,upper=upper*scale,wrist=wrist*scale,hand_scale=.806,
+        shoulder_start=-.13,shoulder_span=.41,
+        elbow_span=.297,elbow_weight=lambda t: mix(min(1,max(0,t)),smooth(t),.32))
+
+# 손바닥 폭은 남기고 마디부터 길이를 줄여 손끝을 둥글린다.
+sleeve_mesh = bpy.data.objects['Sleeve'].data
+for v in sleeve_mesh.vertices[hand_start:]:
+    length = -v.co.z-wrist*scale
+    if length > .17:
+        v.co.z += .24*max(0,length-.303)
+        v.co.y *= 1+.09*smooth((length-.17)/.15)
+        # 4개 손가락의 중심 간격만 모아 끝이 뾰족해지지 않게 한다.
+        x = v.co.x
+        center = -.108 if x<-.067 else -.027 if x<.012 else .047 if x<.089 else .119
+        v.co.x -= (center*.25-.21*(x-center))*smooth((length-.322)/.16)
+        v.co.x += .035*smooth((-x-.105)/.056)*g(length-.27,.088)
+        v.co -= v.normal*(.003*smooth((length-.275)/.12))
+sleeve_mesh.update()
 export(out)
 blend_normals(out, obj.data)

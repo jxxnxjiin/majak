@@ -90,8 +90,16 @@ for (const [name, path] of [['요요', 'yoyo/yoyo.glb'], ['연화', 'yeonhwa/yeo
       // 어깨를 기준으로 저장된 두 관절에서 위팔과 아래팔 길이를 각각 잰다.
       const distance = (joint: string) => Math.hypot(...scene.nodes.find((n: { name: string }) => n.name === joint).translation);
       const upper = distance('Elbow'), fore = distance('Palm') - upper;
-      assert.ok(upper >= 1.39 * .82 && upper <= 1.39 * .88);
-      assert.ok(fore >= 1.435 * .82 && fore <= 1.435 * .88);
+      assert.ok(upper >= .96 && upper <= 1);
+      assert.ok(fore >= .99 && fore <= 1.03);
+      // 귀를 뺀 정수리와 밑창, 팔을 편 상태의 중지 끝을 기준으로 한다.
+      const bounds = (name: string) => scene.accessors[parts[name].primitives[0].attributes.POSITION];
+      const height = 2.035 + .86 * bounds('Hair').max[1] - bounds('Shoes').min[1];
+      const arm = -bounds('Sleeve').min[1];
+      const face = .86 * (bounds('Face').max[1] - bounds('Face').min[1]);
+      assert.ok(arm / height >= .41 && arm / height <= .43);
+      const hand = arm - distance('Palm');
+      assert.ok(hand / face >= .67 && hand / face <= .73);
     }
   });
 }

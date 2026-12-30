@@ -1,5 +1,32 @@
 import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
-import { damask } from '../shared/mesh.js';
+
+// 펴 놓은 천에 꽃잎 다섯 장짜리 매화를 엇갈려 짠다. 소매는 팔을 굽히기 전 좌표를 쓴다.
+export function plumWeave(material, sleeve = false) {
+  material.customProgramCacheKey = () => sleeve ? 'myomyo-sleeve' : 'myomyo-silk';
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 woven;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nwoven = position;');
+    shader.fragmentShader = 'varying vec3 woven;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      ${sleeve ? `
+        float h = -woven.y;
+        if (!gl_FrontFacing && h < 1.55) discard;
+        float fabric = (1. - smoothstep(1.52, 1.62, h)) * smoothstep(.055, .08, abs(h - .32));
+        vec2 p = vec2(atan(woven.x, woven.z) * 6. / 6.2831853, h * 6.5);
+      ` : `
+        float fabric = 1.;
+        vec2 p = vec2(woven.x + .42 * woven.z, woven.y) * 6.;
+      `}
+      float aa = clamp(length(fwidth(p)) * .48, .009, .15);
+      p.x += .5 * mod(floor(p.y), 2.);
+      vec2 q = fract(p) - .5;
+      float r = length(q);
+      float petal = r - .238 - .045 * cos(5. * atan(q.y, q.x + .00001));
+      float flower = 1. - smoothstep(.012, .025 + aa, abs(petal));
+      flower += 1. - smoothstep(.033, .056 + aa, r);
+      diffuseColor.rgb *= 1. + .135 * flower * fabric * (1. - smoothstep(.045, .135, aa));
+    `);
+  };
+}
 
 // 자락마다 방향이 다른 매화 가지를 놓고 금사를 둘러 준다.
 export function embroider(material) {
@@ -65,7 +92,7 @@ export function embroider(material) {
   map.colorSpace = SRGBColorSpace;
   map.flipY = false;
   material.map = map;
-  damask(material, 1.45);
+  plumWeave(material);
   const weave = material.onBeforeCompile;
   material.customProgramCacheKey = () => 'myomyo-skirt';
   material.onBeforeCompile = shader => {
@@ -104,6 +131,6 @@ export function contactShadow() {
     map: new CanvasTexture(canvas), transparent: true, depthWrite: false,
   }));
   shadow.rotation.x = -Math.PI / 2;
-  shadow.position.set(0, -3.181, -.16);
+  shadow.position.set(0, -3.396, -.16);
   return shadow;
 }
