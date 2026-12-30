@@ -13,6 +13,7 @@ const FIGURES = {};
 const FILES = {
   yoyo: () => import('./figures/yoyo/index.js'),
   yeonhwa: () => import('./figures/yeonhwa/index.js'),
+  myomyo: () => import('./figures/myomyo/index.js'),
 };
 const loading = {};
 
