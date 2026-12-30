@@ -76,6 +76,8 @@ const smokeTex = canvasTexture(128, 128, (g) => {
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
 });
 
+export const stickPosition = rel => new THREE.Vector3(0, .035, .86).applyAxisAngle(new THREE.Vector3(0, 1, 0), rel * Math.PI / 2);
+
 /** 리치한 사람 앞에 놓이는 천점봉. set([rel 별 리치 여부]) */
 export function createRiichiSticks(scene) {
   const white = new THREE.MeshStandardMaterial({ color: 0xf4efe2, roughness: 0.3 });
@@ -86,7 +88,7 @@ export function createRiichiSticks(scene) {
     bar.castShadow = true;
     const mark = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.06, 12), dot);
     g.add(bar, mark);
-    g.position.set(0, 0.035, 0.86).applyAxisAngle(new THREE.Vector3(0, 1, 0), rel * Math.PI / 2);
+    g.position.copy(stickPosition(rel));
     g.rotation.y = rel * Math.PI / 2;
     scene.add(g);
     return g;

@@ -1,4 +1,4 @@
-import { CanvasTexture, SRGBColorSpace, Vector3, MathUtils } from 'three';
+import { CanvasTexture, SRGBColorSpace, Vector3, Quaternion, Euler, MathUtils } from 'three';
 import { loadModel, modelHead, copyPart, seatedModel } from '../shared/model.js';
 import { damask } from '../shared/mesh.js';
 
@@ -6,15 +6,15 @@ const bodyParts = ['Jacket', 'Trim', 'Collar'];
 let model;
 
 export async function load() {
-  model = await loadModel(new URL('./myomyo.glb', import.meta.url), ['Pins', 'Flowers', 'Ears', ...bodyParts]);
+  model = await loadModel(new URL('./myomyo.glb', import.meta.url), ['Pins', 'Flowers', 'Ears', 'Ribbons', ...bodyParts]);
 }
 
 export function seatSize(seat, size) {
   // 왼쪽 위 국 정보판 아래로 귀까지 들어오게 한다.
-  return seat === 3 ? Math.min(size, .99) : size;
+  return seat === 3 ? Math.min(size, .96) : size;
 }
 
-// 짙은 테두리 안쪽에 빛을 받는 초록색 띠를 둔다. 시선 신호도 같은 무늬를 쓴다.
+// 짙은 테두리 안쪽에 빛을 받는 적갈색 띠를 둔다. 시선 신호도 같은 무늬를 쓴다.
 function makeIris(color) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
@@ -29,9 +29,9 @@ function makeIris(color) {
   ctx.fillRect(0, 0, 256, 256);
   const glow = ctx.createLinearGradient(0, 16, 0, 237);
   glow.addColorStop(0, '#101222');
-  glow.addColorStop(.4, color === green ? '#155344' : color);
+  glow.addColorStop(.4, color === chestnut ? '#632930' : color);
   glow.addColorStop(.77, color);
-  glow.addColorStop(1, color === green ? '#164538' : '#69231d');
+  glow.addColorStop(1, color === chestnut ? '#52242a' : '#69231d');
   circle(128, 128, 124, '#150f20');
   circle(128, 128, 108, glow);
   circle(128, 124, 60, '#100b19');
@@ -44,7 +44,7 @@ function makeIris(color) {
   return map;
 }
 
-const green = '#60bb82';
+const chestnut = '#a85646';
 
 // 귀의 굽은 면을 따라 솜털을 겹친다. 멀어지면 가는 결부터 걷어 낸다.
 function fur(shader) {
@@ -74,10 +74,25 @@ function fur(shader) {
   `);
 }
 
+// 얼굴을 다듬은 뒤의 좌표로 볼마다 원을 그린다. 표정이 바뀌면 피부와 함께 움직인다.
+function blush(shader) {
+  shader.vertexShader = 'varying vec3 cheek;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ncheek = position;');
+  shader.fragmentShader = 'varying vec3 cheek;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+    #include <color_fragment>
+    vec2 offset = vec2(abs(cheek.x) - .227, cheek.y + .16);
+    float pink = 1. - smoothstep(.0, .108, length(offset));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .184, .198), .72 * pink * smoothstep(.23, .35, cheek.z));
+  `);
+}
+
 export function createHead() {
   const face = modelHead(model, {
-    makeIris, irisColor: green, skin: 0xffc2ae, hair: 0x402516, sheen: [.012, .007, .004], bodyParts, glow: .125,
+    makeIris, irisColor: chestnut, skin: 0xffc2ae, hair: 0x402516, sheen: [.012, .007, .004], bodyParts, glow: .125,
   });
+  face.head.getObjectByName('Face').material.onBeforeCompile = blush;
+  const ribbon = face.head.getObjectByName('Ribbons').material;
+  ribbon.emissive.setHex(0xa60616);
+  ribbon.emissiveIntensity = .34;
   face.head.getObjectByName('Ears').material.onBeforeCompile = fur;
   face.head.getObjectByName('Hair').material.roughness = .59;
   return face;
@@ -90,9 +105,9 @@ function weave(shader) {
     #include <color_fragment>
     float h = -sleeve.y;
     // 소매 안쪽 면이 굽힌 팔꿈치에 점선으로 비치지 않게 한다.
-    if (!gl_FrontFacing && h < 2.29) discard;
-    float cloth = 1. - smoothstep(2.28, 2.37, h);
-    cloth *= smoothstep(.065, .09, abs(h - .458));
+    if (!gl_FrontFacing && h < 1.866) discard;
+    float cloth = 1. - smoothstep(1.856, 1.946, h);
+    cloth *= smoothstep(.065, .09, abs(h - .398));
     float a = atan(sleeve.x, sleeve.z) * 8.;
     float b = h * 39.;
     float leaf = cos(b + sin(a) * 1.55) * cos(a + sin(b) * 1.35);
@@ -108,30 +123,92 @@ export function createBody(root, body) {
     if (name === 'Jacket') damask(mesh.material, 1.85);
     body.add(mesh);
   }
-  const seated = seatedModel(model, root, body, 0x291420, {
-    shoulder: [.65, 1.214], elbowPole: [.92, -1.05, .12],
-  });
+  // 허리 밑단은 깊이 숙여도 무릎 쪽으로 늘어진다.
+  const jacket = body.getObjectByName('Jacket');
+  const hem = jacket.geometry.attributes.position.clone();
+  const maxBend = .3;
+  for (let i = 0; i < hem.count; i++) {
+    const drop = -.78 - hem.getY(i);
+    if (drop <= 0) continue;
+    hem.setY(i, -.78 - drop * Math.cos(maxBend));
+    hem.setZ(i, hem.getZ(i) + drop * Math.sin(maxBend));
+  }
+  jacket.geometry.morphAttributes.position = [hem];
+  jacket.updateMorphTargets();
+
+  const shoulder = [.65, 1.119];
+  const elbowPole = [.78, -1.05, .12];
+  const seated = seatedModel(model, root, body, 0x291420, { shoulder, elbowPole });
   root.traverse(mesh => {
     if (mesh.name === 'Sleeve') mesh.material.onBeforeCompile = weave;
   });
-  const wrist = new Vector3();
+  const wrist = new Vector3(), direction = new Vector3(), delta = new Vector3();
+  const hand = new Quaternion();
+  const reach = model.getObjectByName('Palm').position.length() * .986;
+  const restTilt = .35 + .068 * MathUtils.smoothstep(root.scale.y, 1.15, 1.75);
+  const back = body.position.z;
+  let extension = 0;
   return {
     ...seated,
+    // 기쁠 때도 왼쪽 국 정보판 밑으로 귀가 보이는 범위에서 들썩인다.
+    seatLift(y, seat) {
+      return seat === 3 ? y - .066 - .82 * Math.max(0, y) : y;
+    },
+    // 손끝으로 윗면에 닿도록 손목에서 손가락까지의 수평 거리와 높이를 뺀다.
+    aim(point) {
+      const height = point.y * root.scale.y;
+      // 천점봉, 비스듬히 건네받는 패, 탁자에 누운 패 순이다.
+      const top = height < .08 ? .025 : height > .5 ? .176 : .143;
+      point.y += top / root.scale.y + .421;
+      direction.set(point.x - shoulder[0], 0, point.z - back).normalize();
+      hand.setFromEuler(new Euler(1.06, Math.atan2(-direction.x, -direction.z), 0, 'YXZ'));
+      return point.addScaledVector(direction, -.19);
+    },
+    // 손을 멀리 뻗을 때만 허리를 숙이고 몸을 조금 따라 보낸다. 얼굴이 가려지지 않게, 그래도 모자란 거리는 던져 놓는다.
+    lean(target, weight) {
+      extension = weight;
+      body.position.z = back;
+      body.rotation.set(0, 0, 0);
+      jacket.morphTargetInfluences[0] = 0;
+      if (!weight) return;
+      const distance = () => {
+        delta.set(...shoulder, 0).applyQuaternion(body.quaternion).add(body.position).sub(target);
+        return Math.hypot(Math.hypot(delta.x, delta.z) - .24, delta.y);
+      };
+      const extra = Math.max(0, distance() - reach);
+      const bend = Math.min(maxBend, .56 * extra);
+      jacket.morphTargetInfluences[0] = bend / maxBend;
+      body.rotation.set(-bend, .54 * bend, 0, 'YXZ');
+      body.position.y += 1.05 * bend + .24 * MathUtils.smoothstep(extra, 1.62, 2.05);
+      const shift = Math.min(.4, Math.max(0, distance() - reach));
+      delta.y = 0;
+      body.position.addScaledVector(delta.normalize(), -shift * 1.08);
+    },
     // 팔짱을 낄 때 넓은 소맷부리를 위아래로 엇갈리게 놓는다.
     place(i, target, ...args) {
       const across = i ? -target.x : target.x;
-      const cross = MathUtils.smoothstep(across, -.75, -.2)
+      const cross = (1 - extension) * MathUtils.smoothstep(across, -.75, -.2)
         * (1 - MathUtils.smoothstep(across, .7, 1.01))
         * MathUtils.smoothstep(target.z, 3.96, 4.09)
         * (1 - MathUtils.smoothstep(target.z, 4.43, 4.55));
       wrist.copy(target);
-      wrist.y += cross * (i ? -.135 : .20);
+      if (!i) {
+        wrist.x += body.rotation.x * .61;
+        wrist.z += body.rotation.x * MathUtils.smoothstep(target.y, .31, .65);
+      }
+      wrist.y += cross * (i ? -.19 : .254);
       wrist.z -= cross * (i ? .61 : .047);
-      seated.place(i, wrist, ...args);
+      // 멀리 놓을 때만 패산 위로 팔꿈치를 들어 올린다.
+      const lift = i ? MathUtils.smoothstep(extension, .12, .87) : 0;
+      elbowPole[1] = -1.05 + lift * (1.08 + 1.1 * MathUtils.smoothstep(4 - target.z, .64, 1.56));
+      const palm = seated.place(i, wrist, ...args);
+      palm.rotateX(-restTilt * (1 - lift) * (1 - MathUtils.smoothstep(target.y, .25, .47)));
+      if (i && extension) palm.quaternion.slerp(hand, MathUtils.smoothstep(extension, .52, .98));
     },
-    headAt: [0, 2.13, -.075],
-    sleeve: [-1.03, .62, 4.03],
-    temple: [.98, -.13, 4.61],
-    chin: [.29, -.755, 4.55],
+    rest: [1.125, .245, 4.22],
+    headAt: [0, 2.035, -.075],
+    sleeve: [-.98, .59, 4.13],
+    temple: [.93, -.12, 4.68],
+    chin: [.27, -.805, 4.70],
   };
 }

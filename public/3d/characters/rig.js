@@ -172,7 +172,7 @@ function createHead(def, kit, detail = 1024) {
  *   gaze               'away' 딴 데 봄 / 'turning' 고개를 돌리는 중 / 'watching' 나를 쳐다봄
  *   watch(점)          버린 패나 상대의 월드 좌표 / null 자유 시선
  *   react(종류)        call / riichi / ron / tsumo / surprise / null
- *   reach(점, 초)      손을 그 위치(월드 좌표)로 뻗었다가 되돌림
+ *   reach(점, 초, 다음 점)  손을 뻗었다가 되돌림. 다음 점이 있으면 이어서 뻗는다
  *   move(종류, 초)     손장난. 'cheat' 소매에 손을 넣음(속임수) / 'fidget' 모자를 만짐 / null 멈춤
  *   mood(기분)         'happy' 화료 / 'sad' 방총, 들킴 / null 보통
  *   update(t, dt)      매 프레임 호출
@@ -234,7 +234,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
   const target = new THREE.Vector3(), pose = new THREE.Vector3();
   // 승리할 때 손의 좌우 간격, 높이, 깊이와 고개 기울기.
   const win = {
-    myomyo: [.76, 1.35, 4.39, .12],
+    myomyo: [.73, 1.29, 4.46, .12],
     cat: [1.03, 2.43, 4.46, .18], yoyo: [.79, 1.80, 4.67, -.14], yeonhwa: [.23, 1.26, 4.48, .08],
     dog: [1.4, 2.06, 4.1, -.23], chick: [1.62, 1.48, 4.62, .11], owl: [.46, 1.25, 4.38, -.06],
     fox: [.72, 2.12, 4.74, .25], raccoon: [.36, 1.05, 4.2, -.21], otter: [.32, 1.55, 4.3, .13],
@@ -272,8 +272,10 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
     headPosition: () => head.getWorldPosition(new THREE.Vector3()),
     watch(world) { watching = world && root.worldToLocal(target.copy(world)).sub(body.position).sub(head.position); },
     react(kind) { reaction = kind; age = 0; },
-    reach(world, seconds) {
-      reaching = { to: root.worldToLocal(world.clone()).add(new THREE.Vector3(0, 0.3, 0.12).divideScalar(size)), seconds, time: 0 };
+    reach(world, seconds, next) {
+      const point = root.worldToLocal(world.clone());
+      const to = figure?.aim?.(point) ?? point.add(new THREE.Vector3(0, 0.3, 0.12).divideScalar(size));
+      reaching = { to, seconds, time: 0, next };
     },
     move(kind, seconds) {
       moving = kind && { goal: goals[kind], seconds, time: 0 };
@@ -282,7 +284,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
       mood = next;
       face.setMood(next);
     },
-    update(t, dt) {
+    update(t, dt, elapsed = dt) {
       const p = t + seat * 1.7;
       const { bodyX = 0, handY = 0, look = idleLook(p, side) } = this.tell ? TELLS[def.tell](t, p) : {};
       age += dt;
@@ -294,7 +296,8 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
       const winning = happy || reaction === 'tsumo' || reaction === 'ron';
       const damp = 1 - Math.exp(-8 * dt);
       victory += ((happy ? 1 : winning ? pulse : 0) - victory) * damp;
-      body.position.y = bodyY(t, p, happy && def.id !== 'yeonhwa') - sink + .12 * surprise - (sad ? .12 : 0);
+      const rise = bodyY(t, p, happy && def.id !== 'yeonhwa') + .12 * surprise - (sad ? .12 : 0);
+      body.position.y = (figure?.seatLift?.(rise, seat) ?? rise) - sink;
       body.position.x = bodyX;
       const { toward } = GAZE[this.gaze];
       face.setGaze(this.gaze);
@@ -329,14 +332,19 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
         left.pos.lerp(pose.set(-win[0], win[1] + lift, win[2]), victory);
         right.pos.lerp(pose.set(win[0], win[1] + lift + (def.id === 'yeonhwa' ? .32 : 0), win[2]), victory);
       }
-      let grip = 0;
+      let grip = 0, extension = 0;
       if (reaching) {
-        reaching.time += dt;
+        reaching.time += elapsed;
         const f = Math.min(1, reaching.time / reaching.seconds);
-        right.pos.lerp(reaching.to, reachWeight(f));
+        extension = reachWeight(f);
+        right.pos.lerp(reaching.to, extension);
         right.pos.y += .16 * Math.sin(f * Math.PI * 2) ** 2;
         grip = gripWeight(f);
-        if (f === 1) reaching = null;
+        if (f === 1) {
+          const next = reaching.next;
+          reaching = null;
+          if (next) this.reach(next, .76);
+        }
       }
       if (moving) {
         moving.time += dt;
@@ -346,6 +354,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
         right.pos.lerp(right.rest, w.back);
         if (f >= 1) moving = null;
       }
+      figure?.lean?.(right.pos, extension);
       if (figure) arms.forEach((a, i) => figure.place(i, a.pos, i ? grip : 0, dt));
       else for (const a of arms) {
         a.hand.position.copy(a.pos);

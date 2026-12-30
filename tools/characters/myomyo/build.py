@@ -9,7 +9,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from shared.human import (
     BVHTree, Part, bed, export, g, hand_space, head, make_eyes, make_face, mix,
-    rgb, rig_arm, sculpt, smooth, upper,
+    rgb, rig_arm, sculpt, smooth, upper, wrist,
 )
 
 out = Path(__file__).resolve().parents[3] / 'public/3d/characters/figures/myomyo/myomyo.glb'
@@ -21,7 +21,6 @@ def skin(x, y, z):
     for color, weight in [
         (0xbe6d6b, .25*smooth((a-48)/27)+.19*smooth((y+88)/48)),
         (0x9d4854, .42*smooth((h-10)/35)),
-        (0xff777b, .69*g(a-41, 21)*g(h+31, 19)),
         (0xb66166, .38*g(a-39, 22)*g(h-4, 12)),
         (0xffedcf, .38*g(a-34, 16)*g(h+10, 4)),
         (0xfc8882, .33*g(a, 11)*g(h+35, 10)),
@@ -236,7 +235,7 @@ def tube(part,path,r,color,n=14,m=5):
     part.grid(m,n,point,color)
 
 
-# 정수리에서 턱선까지 같은 곡면을 따라 결을 낸다.
+# 정수리에서 목 중간까지 같은 곡면을 따라 결을 낸다.
 def silk(a,y):
     grain = .5+.125*cos(79*a)+.088*sin(151*a)+.06*cos(293*a)+.061*sin(31*a)
     glint = g(y-.36+.051*sin(6*a)+.013*cos(21*a),.122)*(.72+.28*cos(7*a))
@@ -247,8 +246,8 @@ def silk(a,y):
 def bob(a,v,lift=0):
     b = min(1,v)*pi/2
     curl = smooth((v-1.43)/.62)
-    y = .052+.668*cos(b)-.553*max(0,v-1)
-    r = sin(b)*(1+.068*g(v-1.48,.33)-.246*curl)
+    y = .052+.668*cos(b)-.553*max(0,v-1)-.137*smooth((v-1.22)/.78)
+    r = sin(b)*(1+.068*g(v-1.48,.33)-.211*curl)
     x = (.512+lift)*r*sin(a)-.082*cos(b)**3
     z = -.027+(.603+lift)*r*cos(a)+.047*curl
     return x,y,z
@@ -327,7 +326,7 @@ for s in [-1,1]:
         a = .72+(pi-.72)*u
         x,y,z = bob(a,1.903+.035*sin(21*a)-.956*t,-.093-.104*t)
         return s*x,y,z-.074*(1-t)
-    hair.grid(24,5,lining,0x362018,s<0)
+    hair.grid(18,4,lining,0x362018,s<0)
 
 # 접히는 곳에서 단면을 얇게 한 뒤 끝을 앞쪽으로 떨어뜨린다.
 ears = Part('Ears')
@@ -384,7 +383,9 @@ for i,(x,y,z) in enumerate(hair.points):
     inside = smooth((.409-(x*x+y*y)**.5)/.178)
     tip = smooth((-z-.265)/.204)
     outward = .066*smooth((-y-.095)/.18)*smooth((.388-abs(x))/.149)
-    hair.points[i] = x*(1+outward*tip*3.9),y,z+(.126*inside+outward)*tip
+    # 고개를 기울일 때 깃에 가까워지는 옆머리의 안단을 살짝 벌린다.
+    side = smooth((.32-abs(y))/.13)*smooth((.48-abs(x))/.12)*smooth((-z-.34)/.195)
+    hair.points[i] = x*(1+outward*tip*3.9+.24*side),y,z+(.20*inside+1.47*outward+.035*side)*tip
 
 # 짧은 겉가닥의 뿌리는 정수리와 법선을 공유한다.
 hair.uv = [(2.16*u+.038*sin(9*u+3*t)+.012*sin(21*u+2*t),t) for u,t in hair.uv]
@@ -428,6 +429,33 @@ oval(pins,(.541,.043,.375),(.059,.058,.059),gold,18,10)
 tube(pins,lambda t:(.541+.059*sin(t*tau),.048,.375+.059*cos(t*tau)),.006,light,22)
 oval(petals,(.541,.024,.431),(.011,.011,.004),0x47171d)
 tube(petals,lambda t:(.541,.024-.037*t,.432-.024*t*t),.003,0x47171d,6,4)
+
+# 귀 바깥에 묶은 좁은 공단 끈. 접힌 귀에서는 끝을 바깥으로 흘린다.
+ribbons = Part('Ribbons')
+for s in [-1,1]:
+    cx,cy,cz = (.457,.508,.225) if s<0 else (.486,.573,.341)
+
+    def bow(x,y,z):
+        return s*(cx+x),cy+y+.24*x,cz+z-.32*x+(.084*smooth(-x/.118) if s<0 else 0)
+
+    for side in [-1,1]:
+        def loop(u,t,k):
+            a = tau*t
+            w = .014*(2*u-1)
+            x = side*(.063*(1-cos(a))-w*cos(a))
+            y = (.045+w)*sin(a)+.32*abs(x)
+            return bow(x,y,.026*sin(a)+.013*sin(pi*t)+.005*cos(2*a))
+        def satin(u,t):
+            return rgb(0xb70729).lerp(rgb(0xff3c43),.36+.56*sin(pi*u)+.08*sin(4*pi*t))
+        ribbons.grid(2,14,loop,satin)
+        def streamer(u,t,k):
+            w = .015*(2*u-1)
+            x = (.063 if s>0 else .027)*t+side*(.083*t+.013*sin(5*t))+w
+            y = -(.15+.023*side)*t+.38*side*w+.011*abs(2*u-1)*t**6
+            return bow(x,y,.006+.072*t+.015*sin(7*t+side))
+        ribbons.grid(2,7,streamer,satin)
+    oval(ribbons,bow(0,0,.012),(.029,.034,.021),0xf62237,8,5)
+ribbons.finish(.38,.08)
 pins.finish(.26,.52)
 petals.finish(.41,.11)
 
@@ -554,6 +582,16 @@ for a,y,turn in [(.36,1.228,1.03),(.51,1.143,1.46),(.63,.91,.8),(.19,.716,2.3),(
         w = .032*sin(pi*t)*(u*2-1)
         return cloth(a+.18*t*sin(turn)+w*cos(turn),y+.114*t*cos(turn)-w*sin(turn),.019)
     trim.grid(2,5,leaf,lambda u,t:rgb(0xc38343).lerp(rgb(light),t))
+
+# 허리 아랫부분에서만 길이를 덜고 선 깃과 꽃의 비율은 유지한다.
+for piece in (jacket,trim,collar):
+    piece.points = [(x,y,z-.095*smooth((z+.63)/.97)) for x,y,z in piece.points]
+# 깊이 숙일 때 탁자 뒤로 보이는 안자락
+for side in [-1,1]:
+    def hem(u,t,k):
+        x,y,z = cloth(mix(seam(-.78),side*pi,u),-.78)
+        return x,y-1.22*(1-t),z
+    jacket.grid(20 if side<0 else 32,1,hem,0x93203e if side<0 else ivory,side<0)
 jacket.finish(.57,.08)
 trim.finish(.39,.26)
 collar.finish(.62)
@@ -643,6 +681,16 @@ def fingers(x,y,z):
     return rgb(0xffd8c4).lerp(rgb(0xd87576),.42*smooth((l-122)/56)+.16*g(l-90,8))
 
 
-rig_arm(arm,fingers,shoulder_start=-.19,shoulder_span=.55,
+# 띠와 소맷부리는 통째로 옮기고 그 사이의 천에서만 길이를 던다.
+scale = .85
+for i,(x,y,z) in enumerate(arm.points):
+    h = -z
+    shift = .06*smooth(h/.36)
+    shift += (upper*(1-scale)-.06)*smooth((h-.54)/.66)
+    shift += (wrist-upper)*(1-scale)*smooth((h-1.55)/.75)
+    arm.points[i] = x,y,z+shift
+
+rig_arm(arm,fingers,upper=upper*scale,wrist=wrist*scale,hand_scale=.93,
+        shoulder_start=-.19,shoulder_span=.55,
         elbow_span=.35,elbow_weight=lambda t: mix(min(1,max(0,t)),smooth(t),.32))
 export(out)

@@ -7,5 +7,5 @@ export default defineCharacter({
   figure: 'myomyo',
   tell: 'tap',
   hint: '궁금한 게 생기면 고양이처럼 탁자를 톡톡 두드린다…',
-  touch: [.97, 2.37, 4.65],
+  touch: [.92, 2.24, 4.7],
 });

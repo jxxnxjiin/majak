@@ -82,6 +82,16 @@ for (const [name, path] of [['요요', 'yoyo/yoyo.glb'], ['연화', 'yeonhwa/yeo
       }
     }
     assert.ok(triangles <= 100_000, `${triangles}개`);
+    if (name === '묘묘') {
+      assert.ok(parts.Ribbons);
+      assert.ok(file.length <= 2_300_000);
+      assert.ok(triangles <= 75_000);
+      // 어깨를 기준으로 저장된 두 관절에서 위팔과 아래팔 길이를 각각 잰다.
+      const distance = (joint: string) => Math.hypot(...scene.nodes.find((n: { name: string }) => n.name === joint).translation);
+      const upper = distance('Elbow'), fore = distance('Palm') - upper;
+      assert.ok(upper >= 1.39 * .82 && upper <= 1.39 * .88);
+      assert.ok(fore >= 1.435 * .82 && fore <= 1.435 * .88);
+    }
   });
 }
 

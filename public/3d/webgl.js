@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { relOf } from './layout.js';
 import { createTableView } from './tableView.js';
 import { createEffects } from './effects.js';
-import { createRiichiSticks, createRoom } from './room.js';
+import { createRiichiSticks, createRoom, stickPosition } from './room.js';
 import { CAST, defOf, portraitOf, SEATED } from './characters/index.js';
 import { createCharacter, drawPortraits, EYE, prepareFigures } from './characters/rig.js';
 import * as hud from './hud.js';
@@ -62,9 +62,18 @@ export async function createStage({ quality, theme, calmMotion, me, zoom }) {
   const table = createTableView(scene, {
     quality,
     theme,
-    onDraw: (rel, point) => bots[rel - 1]?.reach(point, 0.42),
-    onDiscard(rel, point) {
-      bots[rel - 1]?.reach(point, 0.75);
+    onDraw(rel, point, pickup) {
+      const bot = bots[rel - 1];
+      bot?.reach(point, bot.id === 'myomyo' ? 2 * pickup : .42);
+    },
+    onMeld(rel, point, arrival) {
+      const bot = bots[rel - 1];
+      if (bot?.id === 'myomyo') bot.reach(point, 2 * arrival);
+    },
+    onDiscard(rel, point, riichi, arrival) {
+      const bot = bots[rel - 1];
+      if (bot?.id === 'myomyo') bot.reach(point, 2 * arrival, riichi && stickPosition(rel));
+      else bot?.reach(point, .75);
       for (const b of bots) b.watch(point);
       watchUntil = performance.now() + 510;
     },
@@ -161,7 +170,8 @@ export async function createStage({ quality, theme, calmMotion, me, zoom }) {
       watchUntil = 0;
       for (const b of bots) b.watch(turn && b.seat !== turn ? bots[turn - 1].headPosition() : null);
     }
-    bots.forEach((b) => b.update(calmMotion.matches ? 0 : t, dt));
+    // 묘묘가 패를 짚는 시각은 패 이동에 쓴 경과 시간과 맞춘다.
+    bots.forEach((b) => b.update(calmMotion.matches ? 0 : t, dt, b.id === 'myomyo' ? elapsed : dt));
     const f = 1 - Math.exp(-dt * 11);
     lookNow.yaw += (look.yaw - lookNow.yaw) * f;
     lookNow.pitch += (look.pitch - lookNow.pitch) * f;

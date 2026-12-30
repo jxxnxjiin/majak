@@ -215,9 +215,7 @@ function arm(model, root, side, shade, [xOffset, height], elbowPole) {
     skeleton,
     place(body, target, grip, dt, pose, tilt) {
       mesh.morphTargetInfluences[0] = grip;
-      rig.position.copy(body.position);
-      rig.position.x += side * xOffset;
-      rig.position.y += height;
+      rig.position.set(side * xOffset, height, 0).applyQuaternion(body.quaternion).add(body.position);
       // 서 있는 전신에서는 팔을 펴서 내린다.
       if (pose) {
         for (const bone of [upper, elbow, fore, palm]) bone.rotation.set(0, 0, pose.arm);
@@ -259,6 +257,7 @@ function arm(model, root, side, shade, [xOffset, height], elbowPole) {
       x.crossVectors(dir, flat);
       palm.quaternion.setFromRotationMatrix(basis.makeBasis(x, dir, flat));
       if (tilt) palm.rotateX(tilt);
+      return palm;
     },
   };
 }
@@ -282,7 +281,7 @@ export function seatedModel(model, root, body, shade, { shoulder = [.744, 1.344]
     rest: [1.3, .15, 4],
     headAt: [0, 2.28, -.075],
     headScale: .86, // 어깨너비에 맞춘 머리 크기
-    place(i, target, grip, dt, pose, tilt) { arms[i].place(body, target, grip, dt, pose, tilt); },
+    place(i, target, grip, dt, pose, tilt) { return arms[i].place(body, target, grip, dt, pose, tilt); },
     dispose() { for (const a of arms) a.skeleton.dispose(); },
   };
 }
