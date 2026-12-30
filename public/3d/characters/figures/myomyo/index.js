@@ -1,8 +1,10 @@
 import { CanvasTexture, SRGBColorSpace, Vector3, Quaternion, Euler, MathUtils } from 'three';
 import { loadModel, modelHead, copyPart, seatedModel } from '../shared/model.js';
 import { damask } from '../shared/mesh.js';
+import { embroider, contactShadow } from './skirt.js';
 
-const bodyParts = ['Jacket', 'Trim', 'Collar'];
+const lower = ['Sash', 'Silk', 'Petticoat', 'Lace', 'Stockings', 'Shoes'];
+const bodyParts = ['Jacket', 'Trim', 'Collar', 'Lap', 'Braid', ...lower];
 let model;
 
 export async function load() {
@@ -117,30 +119,40 @@ function weave(shader) {
 }
 
 export function createBody(root, body) {
+  let standing = false;
+  const outfit = [];
   for (const name of bodyParts) {
+    if (lower.includes(name)) continue;
     const mesh = copyPart(model.getObjectByName(name));
     mesh.rotation.y = Math.PI;
-    if (name === 'Jacket') damask(mesh.material, 1.85);
+    if (name === 'Jacket' || name === 'Lap') damask(mesh.material, 1.85);
     body.add(mesh);
   }
-  // 허리 밑단은 깊이 숙여도 무릎 쪽으로 늘어진다.
-  const jacket = body.getObjectByName('Jacket');
-  const hem = jacket.geometry.attributes.position.clone();
+  // 앉아서 깊이 숙일 때는 저고리 끝부터 안자락과 여밈을 함께 내린다.
+  const lap = ['Lap', 'Braid'].map(name => body.getObjectByName(name));
   const maxBend = .3;
-  for (let i = 0; i < hem.count; i++) {
-    const drop = -.78 - hem.getY(i);
-    if (drop <= 0) continue;
-    hem.setY(i, -.78 - drop * Math.cos(maxBend));
-    hem.setZ(i, hem.getZ(i) + drop * Math.sin(maxBend));
+  const hemY = -.29;
+  for (const mesh of lap) {
+    const hem = mesh.geometry.attributes.position.clone();
+    for (let i = 0; i < hem.count; i++) {
+      const drop = hemY - hem.getY(i);
+      if (drop <= 0) continue;
+      hem.setY(i, hemY - drop * Math.cos(maxBend));
+      hem.setZ(i, hem.getZ(i) + drop * Math.sin(maxBend));
+    }
+    mesh.geometry.morphAttributes.position = [hem];
+    mesh.updateMorphTargets();
   }
-  jacket.geometry.morphAttributes.position = [hem];
-  jacket.updateMorphTargets();
 
   const shoulder = [.65, 1.119];
   const elbowPole = [.78, -1.05, .12];
   const seated = seatedModel(model, root, body, 0x291420, { shoulder, elbowPole });
+  const arms = [];
   root.traverse(mesh => {
-    if (mesh.name === 'Sleeve') mesh.material.onBeforeCompile = weave;
+    if (mesh.name !== 'Sleeve') return;
+    mesh.material.onBeforeCompile = weave;
+    const [upper, elbow, fore, palm] = ['Upper', 'Elbow', 'Fore', 'Palm'].map(name => mesh.skeleton.getBoneByName(name));
+    arms.push({ upper, elbow, fore, palm, length: palm.position.length() - elbow.position.length() });
   });
   const wrist = new Vector3(), direction = new Vector3(), delta = new Vector3();
   const hand = new Quaternion();
@@ -150,8 +162,31 @@ export function createBody(root, body) {
   let extension = 0;
   return {
     ...seated,
+    stand(on) {
+      standing = on;
+      if (on && !outfit.length) {
+        const shadow = contactShadow();
+        outfit.push(shadow);
+        body.add(shadow);
+        for (const name of lower) {
+          const mesh = copyPart(model.getObjectByName(name));
+          mesh.rotation.y = Math.PI;
+          if (name === 'Silk') embroider(mesh.material);
+          if (name === 'Sash') damask(mesh.material, 1.35);
+          outfit.push(mesh);
+          body.add(mesh);
+        }
+      }
+      for (const mesh of outfit) mesh.visible = on;
+      for (const mesh of lap) mesh.visible = !on;
+    },
+    dispose() {
+      for (const mesh of outfit) mesh.material.map?.dispose();
+      seated.dispose();
+    },
     // 기쁠 때도 왼쪽 국 정보판 밑으로 귀가 보이는 범위에서 들썩인다.
     seatLift(y, seat) {
+      if (standing) return 0;
       return seat === 3 ? y - .066 - .82 * Math.max(0, y) : y;
     },
     // 손끝으로 윗면에 닿도록 손목에서 손가락까지의 수평 거리와 높이를 뺀다.
@@ -169,23 +204,36 @@ export function createBody(root, body) {
       extension = weight;
       body.position.z = back;
       body.rotation.set(0, 0, 0);
-      jacket.morphTargetInfluences[0] = 0;
-      if (!weight) return;
+      for (const mesh of lap) mesh.morphTargetInfluences[0] = 0;
+      if (standing || !weight) return;
       const distance = () => {
         delta.set(...shoulder, 0).applyQuaternion(body.quaternion).add(body.position).sub(target);
         return Math.hypot(Math.hypot(delta.x, delta.z) - .24, delta.y);
       };
       const extra = Math.max(0, distance() - reach);
       const bend = Math.min(maxBend, .56 * extra);
-      jacket.morphTargetInfluences[0] = bend / maxBend;
+      for (const mesh of lap) mesh.morphTargetInfluences[0] = bend / maxBend;
       body.rotation.set(-bend, .54 * bend, 0, 'YXZ');
       body.position.y += 1.05 * bend + .24 * MathUtils.smoothstep(extra, 1.62, 2.05);
       const shift = Math.min(.4, Math.max(0, distance() - reach));
       delta.y = 0;
       body.position.addScaledVector(delta.normalize(), -shift * 1.08);
     },
-    // 팔짱을 낄 때 넓은 소맷부리를 위아래로 엇갈리게 놓는다.
-    place(i, target, ...args) {
+    place(i, target, grip, dt) {
+      if (standing) {
+        // 팔꿈치를 살짝 뒤로 두고 손바닥을 치마 쪽으로 돌린다.
+        seated.place(i, target, .29, dt, { arm: i ? .33 : .358, hand: -1.27 });
+        const { upper, elbow, fore, palm, length } = arms[i];
+        upper.rotateX(i ? -.415 : -.347);
+        elbow.position.set(0, -elbow.position.length(), 0).applyQuaternion(upper.quaternion);
+        fore.position.copy(elbow.position);
+        fore.rotation.set(i ? .765 : .653, 0, .321, 'ZXY');
+        elbow.quaternion.slerpQuaternions(upper.quaternion, fore.quaternion, .5);
+        palm.position.set(0, -length, 0).applyQuaternion(fore.quaternion).add(elbow.position);
+        palm.rotation.set(i ? .627 : .463, -1.21, -.094, 'ZXY');
+        return;
+      }
+      // 팔짱을 낄 때 넓은 소맷부리를 위아래로 엇갈리게 놓는다.
       const across = i ? -target.x : target.x;
       const cross = (1 - extension) * MathUtils.smoothstep(across, -.75, -.2)
         * (1 - MathUtils.smoothstep(across, .7, 1.01))
@@ -201,7 +249,7 @@ export function createBody(root, body) {
       // 멀리 놓을 때만 패산 위로 팔꿈치를 들어 올린다.
       const lift = i ? MathUtils.smoothstep(extension, .12, .87) : 0;
       elbowPole[1] = -1.05 + lift * (1.08 + 1.1 * MathUtils.smoothstep(4 - target.z, .64, 1.56));
-      const palm = seated.place(i, wrist, ...args);
+      const palm = seated.place(i, wrist, grip, dt);
       palm.rotateX(-restTilt * (1 - lift) * (1 - MathUtils.smoothstep(target.y, .25, .47)));
       if (i && extension) palm.quaternion.slerp(hand, MathUtils.smoothstep(extension, .52, .98));
     },

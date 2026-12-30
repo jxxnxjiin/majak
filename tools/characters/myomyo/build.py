@@ -1,4 +1,4 @@
-"""묘묘의 얼굴과 탁자 위에 보이는 상반신."""
+"""묘묘의 얼굴, 옷과 전신."""
 import json
 import sys
 from pathlib import Path
@@ -11,6 +11,7 @@ from mathutils.kdtree import KDTree
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from myomyo.skirt import outfit
 from shared.human import (
     base, BVHTree, Part, bed, export, g, hand_space, head, make_eyes, make_face, mix,
     rgb, rig_arm, sculpt, smooth, upper, wrist,
@@ -673,13 +674,15 @@ for off,r,c in [(0,.032,plum),(-.055,.009,light),(.056,.01,gold)]:
 
 
 # 어두운 안섶 위에 물결 가장자리와 그 안의 고리를 따로 놓는다.
+braid = Part('Braid')
 for i in range(2):
     def edging(u,t,k):
         y = .057+1.38*u
         wave = sin(pi*(u*16%1))**.75
         off = .062+.021*t+.032*wave if i else .073+.022*t+.079*wave
         return cloth(seam(y)-off,y,.024+.006*wave)
-    collar.grid(128,1,edging,lace)
+    braid.grid(16,1,lambda u,t,k:edging(u/8,t,k),lace)
+    collar.grid(112,1,lambda u,t,k:edging((1+7*u)/8,t,k),lace)
 
 
 def stand(a,t):
@@ -753,7 +756,7 @@ for a,y,turn in [(.36,1.228,1.03),(.51,1.143,1.46),(.63,.91,.8),(.19,.716,2.3),(
     trim.grid(2,5,leaf,lambda u,t:rgb(0xc38343).lerp(rgb(light),t))
 
 # 허리 아랫부분에서만 길이를 덜고 선 깃과 꽃의 비율은 유지한다.
-for piece in (jacket,trim,collar):
+for piece in (jacket,trim,collar,braid):
     piece.points = [(x,y,z-.095*smooth((z+.63)/.97)) for x,y,z in piece.points]
 # 깊이 숙일 때 탁자 뒤로 보이는 안자락
 for side in [-1,1]:
@@ -761,8 +764,37 @@ for side in [-1,1]:
         x,y,z = cloth(mix(seam(-.78),side*pi,u),-.78)
         return x,y-1.22*(1-t),z
     jacket.grid(20 if side<0 else 32,1,hem,0x93203e if side<0 else ivory,side<0)
-jacket.finish(.57,.08)
-trim.finish(.39,.26)
+
+
+# 앉았을 때 이어지는 천과 금선은 통째로 법선을 구한 뒤 허리띠 안에서 나눈다.
+def divide(piece, lower, roughness, metal):
+    whole = bpy.data.meshes.new('Whole')
+    whole.from_pydata(piece.points, [], piece.faces)
+    whole.update()
+    top = Part(piece.name)
+    indices = {top: {}, lower: {}}
+    for face in piece.faces:
+        part = lower if min(piece.points[i][2] for i in face)<.15 else top
+        ids = indices[part]
+        for i in face:
+            if i not in ids:
+                ids[i] = len(part.points)
+                part.points.append(piece.points[i])
+                part.colors.append(piece.colors[i])
+        part.faces.append([ids[i] for i in face])
+    join = indices[top].keys() & indices[lower].keys()
+    for part,ids in indices.items():
+        mesh = part.finish(roughness,metal).data
+        normals = [(0,0,0)]*len(mesh.vertices)
+        for i in join:
+            normals[ids[i]] = whole.vertices[i].normal
+        mesh.normals_split_custom_set_from_vertices(normals)
+    bpy.data.meshes.remove(whole)
+
+
+divide(jacket,Part('Lap'),.57,.08)
+divide(trim,braid,.39,.26)
+outfit(cloth,seam(.28),tube,oval)
 collar.finish(.62)
 
 # 소맷부리는 손목보다 뒤에서 벌어지고 레이스 안에 속소매가 보인다.
