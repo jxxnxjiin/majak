@@ -79,7 +79,7 @@ function blush(shader) {
   shader.vertexShader = 'varying vec3 cheek;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ncheek = position;');
   shader.fragmentShader = 'varying vec3 cheek;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
     #include <color_fragment>
-    vec2 offset = vec2(abs(cheek.x) - .227, cheek.y + .16);
+    vec2 offset = vec2(abs(cheek.x) - .227, cheek.y + .198);
     float pink = 1. - smoothstep(.0, .108, length(offset));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .184, .198), .72 * pink * smoothstep(.23, .35, cheek.z));
   `);

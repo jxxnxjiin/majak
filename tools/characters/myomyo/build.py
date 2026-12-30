@@ -177,6 +177,33 @@ for key in obj.data.shape_keys.key_blocks:
             verts[i].co.y = mix(verts[i].co.y,avg[i],.64*w)
 obj.data.update()
 
+# 평상시 겉면에서 볼의 범위를 한 번 정해 표정이 바뀌어도 입 안이나 턱이 따라오지 않게 한다.
+keys = obj.data.shape_keys.key_blocks
+cheek_surface = BVHTree.FromPolygons([v.co for v in keys[0].data],
+                                     [p.vertices[:] for p in obj.data.polygons])
+for i,v in enumerate(keys[0].data):
+    x,y,z = v.co
+    a,h,d = abs(x)/.00606,-z/.00603,52-y/.00555
+    jaw = 58+8*smooth((a-34)/10)
+    weight = smooth((h-13)/11)*smooth((jaw-h)/19)*smooth((a-23)/16)
+    # 귀 앞과 옆머리 안단에 닿기 전에 원래 윤곽으로 잇는다.
+    weight *= smooth((d-a-14)/36)*smooth((d-84-24*smooth((h-30)/12))/21)
+    if not weight:
+        continue
+    sign = 1 if x>0 else -1
+    if cheek_surface.ray_cast((x+.001*sign,y-.001,z),(sign,-1,0))[0]:
+        continue
+    # 사선 단면에서 폭과 깊이의 차를 고정하고 합을 포물선에 맞춘다.
+    for key in keys:
+        co = key.data[i].co
+        a,h,d = abs(co.x)/.00606,-co.z/.00603,52-co.y/.00555
+        across = a-d+74+.51*(h-24)
+        arc = 179.4-.019*(h-28)**2-.0088*across**2
+        delta = .5*weight*(arc-a-d)
+        co.x += .00606*delta*sign
+        co.y -= .00555*delta
+obj.data.update()
+
 
 def lid(s,u,t,k,offset=0,pad=0):
     x = 15.1+35.15*u
