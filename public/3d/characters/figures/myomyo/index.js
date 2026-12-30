@@ -6,7 +6,7 @@ const bodyParts = ['Jacket', 'Trim', 'Collar'];
 let model;
 
 export async function load() {
-  model = await loadModel(new URL('./myomyo.glb', import.meta.url), ['Pins', 'Flowers', ...bodyParts]);
+  model = await loadModel(new URL('./myomyo.glb', import.meta.url), ['Pins', 'Flowers', 'Ears', ...bodyParts]);
 }
 
 export function seatSize(seat, size) {
@@ -46,10 +46,59 @@ function makeIris(color) {
 
 const green = '#60bb82';
 
+// 귀의 굽은 면을 따라 솜털을 겹친다. 멀어지면 가는 결부터 걷어 낸다.
+function fur(shader) {
+  shader.vertexShader = 'varying vec2 ear;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\near = uv;');
+  shader.fragmentShader = 'varying vec2 ear;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+    #include <color_fragment>
+    float h = 1. - ear.y;
+    float x = ear.x - .5;
+    float u = x * (1. + .68 * h) + .008 * sin(12. * h + 27. * x);
+    float fade = 1. - smoothstep(.002, .009, fwidth(u));
+    float grain = .45 * sin(778. * u + 1.7 * sin(345. * u)) + .24 * sin(1235. * u + h * 22.);
+    float inner = (1. - smoothstep(.09, .15, abs(x))) * smoothstep(.16, .35, h);
+    float tuft = .493 + .036 * sin(82. * u) - .58 * abs(u);
+    float down = .48 * (1. - smoothstep(tuft - .14, tuft + .05, h));
+    for (int i = 0; i < 3; ++i) {
+      float layer = float(i);
+      float strand = (u + .021 * sin(7. * h + layer * 3.4 + 14. * u)) * (192. + 65. * layer);
+      float seed = fract(sin(floor(strand) + 83. * layer) * 4153.7);
+      float tip = tuft + .185 * seed - .067 * layer;
+      float width = .48 * smoothstep(0., .17, tip - h);
+      float edge = clamp(fwidth(strand) * .44, .045, .49);
+      float fiber = 1. - smoothstep(width - edge, width + edge, abs(fract(strand) - .5));
+      down += .32 * fiber * fade * smoothstep(0., .06, tip - h);
+    }
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .79, .59), min(.94, down) * inner);
+    diffuseColor.rgb *= 1. + .112 * grain * fade;
+  `);
+}
+
 export function createHead() {
-  return modelHead(model, {
-    makeIris, irisColor: green, skin: 0xffc2ae, hair: 0x402516, sheen: [.023, .014, .007], bodyParts, glow: .125,
+  const face = modelHead(model, {
+    makeIris, irisColor: green, skin: 0xffc2ae, hair: 0x402516, sheen: [.012, .007, .004], bodyParts, glow: .125,
   });
+  face.head.getObjectByName('Ears').material.onBeforeCompile = fur;
+  face.head.getObjectByName('Hair').material.roughness = .59;
+  return face;
+}
+
+// 팔을 굽혀도 무늬가 옷감에 붙어 있도록 펴진 소매 좌표를 쓴다.
+function weave(shader) {
+  shader.vertexShader = 'varying vec3 sleeve;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nsleeve = position;');
+  shader.fragmentShader = 'varying vec3 sleeve;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+    #include <color_fragment>
+    float h = -sleeve.y;
+    // 소매 안쪽 면이 굽힌 팔꿈치에 점선으로 비치지 않게 한다.
+    if (!gl_FrontFacing && h < 2.29) discard;
+    float cloth = 1. - smoothstep(2.28, 2.37, h);
+    cloth *= smoothstep(.065, .09, abs(h - .458));
+    float a = atan(sleeve.x, sleeve.z) * 8.;
+    float b = h * 39.;
+    float leaf = cos(b + sin(a) * 1.55) * cos(a + sin(b) * 1.35);
+    float figure = smoothstep(.42, .65, leaf) - smoothstep(.7, .98, leaf);
+    diffuseColor.rgb *= 1. + .139 * cloth * figure;
+  `);
 }
 
 export function createBody(root, body) {
@@ -61,6 +110,9 @@ export function createBody(root, body) {
   }
   const seated = seatedModel(model, root, body, 0x291420, {
     shoulder: [.65, 1.214], elbowPole: [.92, -1.05, .12],
+  });
+  root.traverse(mesh => {
+    if (mesh.name === 'Sleeve') mesh.material.onBeforeCompile = weave;
   });
   const wrist = new Vector3();
   return {
