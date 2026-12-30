@@ -18,7 +18,7 @@ function worldPose(p) {
 const place = (mesh, pose) => { mesh.position.copy(pose.p); mesh.quaternion.copy(pose.q); };
 
 /** onDiscard(rel, 위치): 강으로 패가 날아가기 시작할 때 */
-export function createTableView(scene, { onDiscard, onLand, onDraw, theme, quality }) {
+export function createTableView(scene, { onDiscard, onLand, onDraw, onMeld, theme, quality }) {
   const drawTiles = createTileBatch(scene, theme, quality);
   const tiles = new Map(); // key → { mesh, spot, tween }
 
@@ -82,11 +82,12 @@ export function createTableView(scene, { onDiscard, onLand, onDraw, theme, quali
         if (discarded) move(tile, pose, { seconds: focus ? 0.56 : 0.43, arc: focus ? 1 : 0.7, discarded });
         else if (drawn) move(tile, pose, { seconds: 0.48 });
         else move(tile, pose, { seconds: travels ? 0.38 : 0.16, arc: travels ? 0.7 : 0 });
-        if (discarded) onDiscard?.(p.rel, pose.p);
+        if (discarded) onDiscard?.(p.rel, pose.p, p.riichi, tile.tween.seconds * .8);
+        if (travels && p.zone === 'meld' && p.side) onMeld?.(p.rel, pose.p, tile.tween.seconds);
         if (drawn) {
           // 반대편 패산까지 팔이 늘어나지 않도록 자기 앞에서 받아 든다.
           tile.tween.pickup = worldPose({ ...p, x: 1.15, y: 0.72, z: 2.55 }).p;
-          onDraw?.(p.rel, tile.tween.pickup);
+          onDraw?.(p.rel, tile.tween.pickup, tile.tween.seconds * .44);
         }
       }
       drawTiles(tiles.values());

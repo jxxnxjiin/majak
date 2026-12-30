@@ -116,7 +116,7 @@ export function createStudio(quality) {
         bot.tell = !bot.tell;
       },
     ],
-    ['패 버리기', () => bot.reach(new THREE.Vector3(0, 0.1, 0), 0.75)],
+    ['패 버리기', () => bot.reach(bot.id === 'myomyo' ? new THREE.Vector3(.85, .145, -1.25) : new THREE.Vector3(0, 0.1, 0), 0.75)],
     ['속임수', () => bot.move('cheat', 3)],
     ['딴짓', () => bot.move('fidget', 3)],
   ];

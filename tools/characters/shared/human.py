@@ -296,15 +296,16 @@ def hand_space(x,y,z):
     return length, across, back
 
 
-def hand(x,y,z,k):
+def hand(x,y,z,k,length=wrist,scale=1):
     l, a, b = hand_space(x,y,z)
     a *= 1-.32*smooth((abs(a)-28)/56)
-    return -a*.00346, -wrist-l*.00348, -(b-19*smooth(l/144)-11*smooth((l-122)/86))*.0035
+    return -a*.00346*scale, -length-l*.00348*scale, -(b-19*smooth(l/144)-11*smooth((l-122)/86))*.0035*scale
 
 
 def rig_arm(arm, fingers, *, shoulder_start=-.24, shoulder_span=.63,
-            elbow_span=.265, elbow_weight=smooth):
-    arm.cut(lambda x,y,z: x>256 and hand_space(x,y,z)[0]>-47,hand,fingers)
+            elbow_span=.265, elbow_weight=smooth, upper=upper, wrist=wrist, hand_scale=1):
+    arm.cut(lambda x,y,z: x>256 and hand_space(x,y,z)[0]>-47,
+            lambda x,y,z,k: hand(x,y,z,k,wrist,hand_scale),fingers)
     sleeves = arm.finish(.67)
     rig = bpy.data.objects.new('Arm',bpy.data.armatures.new('Armature'))
     scene.collection.objects.link(rig)

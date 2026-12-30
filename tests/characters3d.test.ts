@@ -54,7 +54,7 @@ test('눈동자 색은 들킴 신호(주황, 빨강)와 헷갈리지 않는다',
   for (const c of FIELDS.iris.colors) assert.ok((c >> 16) < 0x90, c.toString(16));
 });
 
-for (const [name, path] of [['요요', 'yoyo/yoyo.glb'], ['연화', 'yeonhwa/yeonhwa.glb']]) {
+for (const [name, path] of [['요요', 'yoyo/yoyo.glb'], ['연화', 'yeonhwa/yeonhwa.glb'], ['묘묘', 'myomyo/myomyo.glb']]) {
   test(`${name}의 GLB에는 표정과 스킨이 있고 별도 해독기가 필요 없다`, () => {
     const file = readFileSync(new URL(`../public/3d/characters/figures/${path}`, import.meta.url));
     assert.ok(file.length <= 3_000_000);
@@ -82,6 +82,25 @@ for (const [name, path] of [['요요', 'yoyo/yoyo.glb'], ['연화', 'yeonhwa/yeo
       }
     }
     assert.ok(triangles <= 100_000, `${triangles}개`);
+    if (name === '묘묘') {
+      for (const part of ['Ribbons', 'Lap', 'Braid', 'Sash', 'Silk', 'Petticoat', 'Lace', 'Stockings', 'Shoes']) {
+        assert.ok(parts[part], part);
+      }
+      assert.ok('TEXCOORD_0' in parts.Silk.primitives[0].attributes);
+      // 어깨를 기준으로 저장된 두 관절에서 위팔과 아래팔 길이를 각각 잰다.
+      const distance = (joint: string) => Math.hypot(...scene.nodes.find((n: { name: string }) => n.name === joint).translation);
+      const upper = distance('Elbow'), fore = distance('Palm') - upper;
+      assert.ok(upper >= .96 && upper <= 1);
+      assert.ok(fore >= .99 && fore <= 1.03);
+      // 귀를 뺀 정수리와 밑창, 팔을 편 상태의 중지 끝을 기준으로 한다.
+      const bounds = (name: string) => scene.accessors[parts[name].primitives[0].attributes.POSITION];
+      const height = 2.035 + .86 * bounds('Hair').max[1] - bounds('Shoes').min[1];
+      const arm = -bounds('Sleeve').min[1];
+      const face = .86 * (bounds('Face').max[1] - bounds('Face').min[1]);
+      assert.ok(arm / height >= .41 && arm / height <= .43);
+      const hand = arm - distance('Palm');
+      assert.ok(hand / face >= .67 && hand / face <= .73);
+    }
   });
 }
 
