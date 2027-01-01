@@ -10,6 +10,8 @@ from shared.anime import *
 OUT = HERE.parents[2]/'public/3d/characters/figures/yeonhwa/yeonhwa.glb'
 src, V = fit(HERE)
 skin = src[0]
+WIDE = 1.055
+widen(src, V, WIDE)
 
 # ---------- 도안 치수: 정면의 가운데와 턱, 옆모습의 몸 중심을 기준으로 픽셀을 m 로 바꾼다
 S = .001844
@@ -19,9 +21,13 @@ RED, BLACK, GOLD, JADE = 0x9c2029, 0x352b2e, 0xe2a33f, 0x9fd0b0
 TINT = lin(0xffe4d6)
 skin[3][:, :3] *= TINT
 
+two = np.pi*2
+
+LOD.update(Lower=.85, Dress=.9, Hair=.92, Flowers=.9, Trim=.9)
+
 # ---------- 원피스
 D = np.array([(197,25,26,-6),(201,33,31,-6),(206,46,35,-6),(213,62,40,-6),(225,63.5,45,-5),(240,62,51,-4),(260,61,56,-1),(280,61,59,1),(300,58.5,56,1),
-              (320,52,51,1),(345,47,48,0),(365,52,50,0),(400,65,55,0),(440,76,60,0),(520,86,64,0)], float)
+              (320,52,51,1),(345,47,48,0),(365,52,50,0),(400,65,55,0),(428,73,58,0),(441,72.5,57,0)], float)
 row = lambda py: [np.interp(py, D[:,0], D[:,i]) for i in (1,2,3)]
 def chest(px, py, o=0, back=False):
     w, h, c = row(py); z = h*np.sqrt(np.clip(1-(px/w)**2, 0, 1)); return X(px), Y(py)+0*px, X(c+(-z if back else z))+(-o if back else o)
@@ -35,7 +41,7 @@ def dress_color(u, t):
     yoke = np.where(np.cos(a) > 0, py < front(x), py < rear(x)); hole = ((py-248)/35)**2+((z+9)/20)**2 < 1
     col = np.where(yoke[:,None], lin(BLACK), lin(RED)*(1-.16*g(py-362, 10)[:,None]*(np.abs(np.sin(a*3))[:,None])))
     return np.where((hole & (np.abs(np.sin(a)) > .6))[:,None], lin(0xffd9c8), col)
-grid('Dress', 96, 70, dress, dress_color)
+grid('Dress', 86, 66, dress, dress_color, crisp=True)
 def trim(pts, r=.0027, back=False, o=.0025, closed=False):
     p = np.array(pts, float); k = np.linspace(0, len(p)-1, len(p)*5); x = np.interp(k, np.arange(len(p)), p[:,0]); y = np.interp(k, np.arange(len(p)), p[:,1])
     tube('Trim', np.stack(chest(x, y, o, back), 1), r, GOLD, 5)
@@ -51,7 +57,7 @@ neck = lambda a: 180+20*np.clip(1-np.abs(a)/.95, 0, 1)**1.3
 def collar(u, t, o=0):
     a = (u-.5)*2*np.pi; py = neck(a)*(1-t)+203*t; r = 23.5+3.5*t**2; return X((r+o)*np.sin(a)), Y(py), X(-6+(r+1+o+2.5*(np.cos(a) < 0)*-np.cos(a))*np.cos(a))
 grid('Dress', 48, 6, collar, BLACK)
-grid('Dress', 48, 3, lambda u, t: collar(u, t*.6, -1.5), 0x241d20, flip=True)
+grid('Dress', 48, 3, lambda u, t: collar(u, t*.6, -1.5), 0x241d20, ink=0)
 tube('Trim', np.stack(collar(np.linspace(0, 1, 60), np.zeros(60), .3), 1), .0029, GOLD, 5)
 # 옥 브로치와 매듭 단추
 bx, by_, bz = (float(v) for v in chest(np.array(0.), 214., .004)); ball('Trim', (0, by_, bz), (.0185, .0195, .006), GOLD, 20, 10); ball('Trim', (0, by_, bz+.004), (.0135, .0155, .007), JADE, 20, 10); ball('Trim', (-.004, by_+.005, bz+.0100), (.0035, .004, .0018), 0xe9fff2, 8, 6)
@@ -60,6 +66,34 @@ for cx_, cy_, tilt in ((-26, 243.5, -.08), (-40, 274.5, -.02)):
         k = np.linspace(0, 2*np.pi, 22); lx = q*(8.5-8.0*np.cos(k)); ly = 4.4*np.sin(k)*(1-.25*np.cos(k))+lx*tilt
         tube('Trim', np.stack(chest(cx_+lx, cy_+ly, .0045), 1), .0022, GOLD, 5)
     p = chest(np.array(float(cx_)), cy_, .006); ball('Trim', tuple(float(v) for v in p), (.0062, .0062, .0045), GOLD, 12, 8)
+
+# ---------- 앞뒤로 갈라진 치맛자락
+def panel(u, t, o, rows, sign):
+    py, hw, ze, zc = (np.interp(t, np.linspace(0, 1, len(rows)), [r[i] for r in rows]) for i in range(4)); b = (u-.5)*np.pi; c = np.abs(np.cos(b))**(1-.38*sm(t*3.2))
+    return X(hw*np.sin(b)*(1+o/.12)), Y(py), X(ze+(zc-ze)*c)+sign*o*c
+FRONT = [(430,74,0,59), (470,74,9,57.5), (540,70,13,55), (620,68,13,55), (700,66,13,56), (780,64,13,57), (848,62,13,58)]
+BACK = [(430,74,0,-59), (470,83,7,-71), (540,89,1,-77), (620,92,-14,-82), (700,95,-28,-87), (780,98,-41,-92), (842,101,-51,-97)]
+for rows, sign in ((FRONT, 1), (BACK, -1)):
+    cloth('Lower', lambda u, t, o: panel(u, t, o, rows, sign), 40, 30, RED, 0x641821, ink=lambda u, t: np.clip((t-.10)/.08, 0, 1))
+    for e in (0, 1):
+        k = np.linspace(.09, 1, 40); tube('Lower', np.stack(panel(e+0*k, k, .001, rows, sign), 1), .0036, GOLD, 6)
+    k = np.linspace(0, 1, 50); tube('Lower', np.stack(panel(k, 1+0*k, .001, rows, sign), 1), .0036, GOLD, 6)
+def on_front(dx, py, o=.003): # 앞자락 위의 점
+    t = (np.asarray(py, float)-430)/418; rows = FRONT; hw = np.interp(t, np.linspace(0, 1, 7), [r[1] for r in rows]); u = np.arcsin(np.clip(np.asarray(dx, float)/hw, -1, 1))/np.pi+.5; return panel(u, t, o, rows, 1)
+for k in range(5): # 매화 한 송이
+    an = k*2*np.pi/5+np.pi/2; grid('~Lower', 14, 3, lambda u, t, an=an: on_front(24+10*np.cos(an)+8.2*t*np.cos(u*two), 794-10*np.sin(an)-8.2*t*np.sin(u*two)), 0xf0b24a)
+grid('~Lower', 12, 2, lambda u, t: on_front(24+4*t*np.cos(u*two), 794-4*t*np.sin(u*two), .0045), 0xd08a2a)
+for line, r in (([(22,808),(14,819),(3,828)], .0030), ([(33,786),(41,778),(46,768)], .0018), ([(36,784),(44,782),(50,779)], .0018), ([(36,782),(38,776),(38,772)], .0015)):
+    p = np.array(line, float); k = np.linspace(0, len(p)-1, 12); tube('~Lower', np.stack(on_front(np.interp(k, np.arange(len(p)), p[:,0]), np.interp(k, np.arange(len(p)), p[:,1]), .003), 1), r, 0xf0b24a, 6)
+for dx, py, r in ((46,763,4.5), (52,778,3.8), (38,771,3.5)):
+    grid('~Lower', 12, 2, lambda u, t: on_front(dx+r*t*np.cos(u*two), py-r*t*np.sin(u*two), .004), 0xf0b24a)
+leg('Lower', X, Y, [(468,37,27,32,-2), (510,38,29,35,-3), (580,40,28,34,-9), (650,40,24,28,-17), (700,40,22,25,-24), (750,40,22.5,26,-31), (810,40,20,24,-36), (870,40,17,20,-38), (925,40,15,18,-38), (965,40,15,19,-34)], 0x5b4447)
+shoe('Lower', X, Y, [(-65,40,14,950,997), (-57,40,20,943,997), (-38,40,22,950,997), (-16,40,23,963,997), (8,40,24,969,997), (30,40,25,972,997), (48,40,22,977,997), (60,40,13,986,997)], 0x98262c, 0x40302f)
+for q in (-1, 1):
+    b = np.linspace(0, two, 40); tube('Lower', np.stack([X(q*40+20*np.sin(b)), Y(956-12*np.cos(b)*-1), X(-26+33*np.cos(b))], 1), .0026, GOLD, 6)
+    for s_ in (-1, 1):
+        k = np.linspace(0, two, 18); tube('Lower', np.stack([X(q*40+s_*(7-6.5*np.cos(k))), Y(967-3.5*np.sin(k)), X(13+0*k+2*np.cos(k))], 1), .0022, GOLD, 5)
+    ball('Lower', (float(X(q*40)), float(Y(968)), float(X(14))), .0055, GOLD, 10, 8)
 
 # ---------- 머리카락
 DARK, MID, LITE = lin(0x33202a), lin(0x64454b), lin(0xa97c82)
@@ -90,7 +124,7 @@ def sweep(name, pts, width, off, thick, n=6, m=18, ph=0): # 도안의 정면 좌
             q = .0+t; c = ((1-q)**2)[:,None]*p0+(2*q*(1-q))[:,None]*p1+(q*q)[:,None]*p2; d = (2*(1-q))[:,None]*(p1-p0)+(2*q)[:,None]*(p2-p1); d /= np.linalg.norm(d, axis=1, keepdims=True)+1e-9
             w = width*np.minimum(1, .35+1.6*q)*(1-np.clip((q-.45)/.55, 0, 1)**2.2); v = c+np.stack([-d[:,1], d[:,0]], 1)*((u-.5)*w)[:,None]; y = Y(v[:,1]); R = .123+off
             k = np.sqrt(np.clip(1-(np.maximum(y-cy, 0)/(TOP+off*.7))**2, 1e-4, 1)); s = np.clip(X(v[:,0])/(R*k), -.985, .985); o = off+(thick*np.sin(np.pi*u)**.7 if top else -.001)
-            return (R+o-off)*k*s, y, cz+(.150+o)*k*np.sqrt(1-s*s)
+            return (R+o-off)*k*s, y, cz+(.150+o-.020*sm((1.73-y)/.07))*k*np.sqrt(1-s*s)
         grid(name, n, m, f, lambda u, t: tone(ph+(u-.5)*.35, f(u, t)[1], (.5+.5*np.sin(np.pi*np.clip(u, .03, .97))**.5) if top else .5*np.ones_like(u)), flip=not top)
 part = (9, 33)
 for i, (c1, e1, wd, of) in enumerate((((-40,40),(-69,120),22,.000), ((-46,58),(-63,136),22,.003), ((-32,66),(-53,129),22,.005), ((-14,76),(-37,118),21,.008), ((1,86),(-22,119),19,.010), ((13,94),(-12,124),15,.013))):
@@ -128,19 +162,20 @@ for q in (-1, 1):
         grid('Flowers', 14, 4, lambda u, t, k=k: petal(u, t, k), lambda u, t: lin(0xd8323a)*(1.12-.50*g(t-1, .22))[:,None])
     for r_, n_, s_ in ((0, 1, .0052), (.0088, 7, .0021)):
         for k in range(n_):
-            p = F+M_@np.array([r_*np.cos(k*2*np.pi/max(n_,1)), r_*np.sin(k*2*np.pi/max(n_,1)), .0062]); ball('Flowers', tuple(p), s_, 0xffcf5e, 10 if r_ == 0 else 6, 6 if r_ == 0 else 4)
+            p = F+M_@np.array([r_*np.cos(k*2*np.pi/max(n_,1)), r_*np.sin(k*2*np.pi/max(n_,1)), .0062]); ball('~Flowers', tuple(p), s_, 0xffcf5e, 10 if r_ == 0 else 6, 6 if r_ == 0 else 4)
     tx, tz = q*72*S, X(-40)
     ball('Flowers', (tx, float(Y(103)), tz), (.0055, .0060, .0055), GOLD, 10, 8)
     loft('Flowers', [(float(Y(105)), .004, .004, tx, tz), (float(Y(109)), .0078, .0078, tx, tz), (float(Y(125)), .0095, .0095, tx, tz), (float(Y(141)), .0125, .0125, tx, tz), (float(Y(141.5)), .001, .001, tx, tz)], lambda u, t: lin(0xc42a30)*(.72+.36*(np.sin(u*2*np.pi*9) > 0))[:,None], 27, m=8)
 
 # ---------- 게임 형식으로 내보내기
-face_parts(src, V, 1., (25*S, float(Y(127.4))), (.0282, .0385), lambda P: (P[:,1] > 1.535) | ((P[:,1] > 1.455) & (np.abs(P[:,0]) < .050) & (P[:,2] > np.where(P[:,1] < 1.515, -.040, -.078))), .5)
-mx, my = 32.2*S, float(Y(140.7)); near = (np.abs(P[:,0]-mx) < .02) & (np.abs(P[:,1]-my) < .02) & (P[:,2] > 0); mz = float(P[near][np.argmin(np.hypot(P[near,0]-mx, P[near,1]-my)), 2])
-ball('Mole', (mx, my, mz), (.0015, .0015, .0011), 0x3a1a18, 10, 6); q = parts['Mole'][0]
+face_parts(src, V, 1., (WIDE*25*S, float(Y(125.0))), (0.0345, 0.0448), lambda P: (P[:,1] > 1.535) | ((P[:,1] > 1.455) & (np.abs(P[:,0]) < .050) & (P[:,2] > np.where(P[:,1] < 1.515, -.040, -.078))), .5)
+mx, my = WIDE*32.2*S, float(Y(140.7)); near = (np.abs(P[:,0]-mx) < .02) & (np.abs(P[:,1]-my) < .02) & (P[:,2] > 0); mz = float(P[near][np.argmin(np.hypot(P[near,0]-mx, P[near,1]-my)), 2])
+ball('~Mole', (mx, my, mz), (.0015, .0015, .0011), 0x3a1a18, 10, 6); q = parts['Mole'][0]
 add('Face', (H(q[0]), None), q[1], q[2], None, {m: np.zeros_like(q[0]) for m in ('happy', 'sad')})
 for nm in ('Hair', 'Lock', 'Flowers'):
     for p in parts[nm]: add(nm, (H(p[0]), None), p[1], p[2])
 for nm in ('Dress', 'Trim'):
     for p in parts[nm]: add('Dress', (B(p[0]), None), p[1], p[2])
+for p in parts['Lower']: add('Lower', (B(p[0]), None), p[1], p[2])
 arm_skin(src, skin[3][:,:3], bare=True)
 export(OUT)

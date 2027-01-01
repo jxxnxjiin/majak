@@ -1,6 +1,6 @@
 # 통째로 만든 인물
 
-공과 원뿔을 붙이는 대신 모양을 따로 만든 캐릭터. `cast/<id>.js` 의 `figure` 에 폴더 이름을 적고 `rig.js` 의 `FIGURES` 에 한 줄을 더한다. 모델 파일(.glb)을 읽는 인물은 `FILES` 에 적고 `load()` 도 내보낸다 (연화, 요요, 묘묘). 만드는 스크립트는 `tools/characters/`.
+공과 원뿔을 붙이는 대신 모양을 따로 만든 캐릭터. `cast/<id>.js` 의 `figure` 에 폴더 이름을 적고 `rig.js` 의 `FIGURES` 에 한 줄을 더한다. 모델 파일(.glb)을 읽는 인물은 `FILES` 에 적고 `load()` 도 내보낸다 (연화, 요요, 묘묘, 사막여우). 만드는 스크립트는 `tools/characters/`.
 
 폴더의 `index.js` 가 내보낼 것:
 

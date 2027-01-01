@@ -1,7 +1,7 @@
 import { loadModel } from '../shared/model.js';
 import { animeBody, animeHead } from '../shared/anime.js';
 
-const parts = ['Dress'];
+const parts = ['Dress', 'Lower'];
 let model;
 
 export async function load() {
@@ -16,5 +16,5 @@ export function createHead() {
 }
 
 export function createBody(root, body) {
-  return animeBody(model, root, body, { parts, shoulder: [.56, 1.31], headAt: [0, 2.086, .088], hairSize: [.66, .8, .76], glow: .42 });
+  return animeBody(model, root, body, { parts, shoulder: [.515, 1.31], headAt: [0, 2.086, .088], hairSize: [.66, .8, .76], glow: .42 });
 }

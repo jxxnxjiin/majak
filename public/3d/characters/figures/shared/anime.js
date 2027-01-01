@@ -1,8 +1,9 @@
 import * as T from 'three';
 import { copyPart, modelHead, seatedModel } from './model.js';
 
-const ramp = new T.DataTexture(new Uint8Array([120, 200, 255, 255]), 4, 1, T.RedFormat);
-ramp.minFilter = ramp.magFilter = T.NearestFilter;
+// 그늘과 빛의 경계를 살짝 풀어 면의 모서리가 얼룩처럼 보이지 않게 한다.
+const ramp = new T.DataTexture(Uint8Array.from({ length: 64 }, (_, i) => 150 + 105 * T.MathUtils.smoothstep(i / 63, .34, .62)), 64, 1, T.RedFormat);
+ramp.minFilter = ramp.magFilter = T.LinearFilter;
 ramp.needsUpdate = true;
 
 /** 만화풍 재질: 빛과 그늘을 단계로 나누고, 어두운 술집 조명에서도 도안의 색이 남게 제 색으로 조금 밝힌다 */
@@ -20,27 +21,21 @@ function anime(mesh, glow = .34, light = .36) {
   mesh.material = mat;
 }
 
-/** 뒤집은 겉면을 화면에서 일정한 굵기로 넓혀 윤곽선을 그린다. keep(x, y, z) 로 선을 넣을 곳을 고른다 */
-function ink(mesh, keep) {
+/** 뒤집은 겉면을 화면에서 일정한 굵기로 넓혀 윤곽선을 그린다. 굵기는 정점 색의 알파에 들어 있다. */
+function ink(mesh) {
   const mat = new T.MeshBasicMaterial({ color: 0x0d0b14, side: T.BackSide });
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      
+      .replace('#include <common>', '#include <common>\nattribute vec4 color;\nvarying float vInk;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float away = length((modelViewMatrix * vec4(position, 1.)).xyz);
-        transformed += normalize(normal) * .0019 * clamp(away, 2., 9.);`);
+        transformed += normalize(normal) * .0019 * color.a * clamp(away, 2., 9.);`)
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvInk = color.a;');
+    // 선을 넣지 않는 곳은 점 단위로 버린다. 꼭짓점을 치우면 이어진 면이 실처럼 늘어진다.
+    shader.fragmentShader = 'varying float vInk;\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vInk < .12) discard;');
   };
   mat.customProgramCacheKey = () => 'ink';
-  let { geometry } = mesh;
-  if (keep) {
-    const p = geometry.attributes.position, { array } = geometry.index, index = [];
-    for (let i = 0; i < array.length; i += 3) {
-      const v = array[i];
-      if (keep(p.getX(v), p.getY(v), p.getZ(v))) index.push(array[i], array[i + 1], array[i + 2]);
-    }
-    geometry = geometry.clone();
-    geometry.setIndex(index);
-  }
+  const { geometry } = mesh;
   const line = mesh.isSkinnedMesh ? new T.SkinnedMesh(geometry, mat) : new T.Mesh(geometry, mat);
   if (mesh.isSkinnedMesh) line.bind(mesh.skeleton, mesh.bindMatrix);
   if (mesh.morphTargetInfluences) {
@@ -69,14 +64,15 @@ const animeIris = (dark) => (color) => {
   // flipY 를 끄면 캔버스의 아래쪽이 눈의 위쪽이 된다.
   const glow = ctx.createLinearGradient(0, 232, 0, 24);
   const base = new T.Color(color), mix = (to, k) => `#${base.clone().lerp(new T.Color(to), k).getHexString()}`;
-  glow.addColorStop(0, mix(dark, .72));
-  glow.addColorStop(.45, color);
-  glow.addColorStop(1, mix('#ffffff', .28));
+  glow.addColorStop(0, mix(dark, .82));
+  glow.addColorStop(.34, mix(dark, .3));
+  glow.addColorStop(.6, color);
+  glow.addColorStop(1, mix('#ffffff', .42));
   dot(128, 128, 124, 124, mix(dark, .8));
   dot(128, 128, 111, 113, glow);
-  dot(128, 134, 42, 50, dark);
-  dot(84, 168, 20, 17, '#ffffff');
-  dot(172, 92, 10, 9, '#fff8ee');
+  dot(128, 130, 38, 46, dark);
+  dot(84, 176, 27, 25, '#ffffff');
+  dot(174, 88, 14, 12, '#fff8ee');
   const map = new T.CanvasTexture(canvas);
   map.flipY = false;
   map.colorSpace = T.SRGBColorSpace;
@@ -85,9 +81,9 @@ const animeIris = (dark) => (color) => {
 
 /**
  * tools/characters/shared/anime.py 로 만든 모델의 머리.
- * iris 눈동자 색, dark 눈동자의 어두운 색, hair 머리카락 메시 이름 (제 색으로 더 밝힌다), bodyParts 몸에 붙는 메시, portrait 초상화 확대
+ * iris 눈동자 색, dark 눈동자의 어두운 색, hair 머리카락 메시 이름 (제 색으로 hairGlow 만큼 더 밝힌다), bodyParts 몸에 붙는 메시, portrait 초상화 확대
  */
-export function animeHead(model, { iris, dark, hair, bodyParts, portrait }) {
+export function animeHead(model, { iris, dark, hair, hairGlow = .8, bodyParts, portrait }) {
   const face = modelHead(model, { makeIris: animeIris(dark), irisColor: iris, skin: 0, hair: 0, bodyParts });
   const inner = face.head.children[0], old = face.head.getObjectByName('Face'), pos = old.geometry.attributes.position;
   // 고개를 숙여도 목이 깃을 뚫지 않게 목 아래는 몸을 따른다.
@@ -110,19 +106,19 @@ export function animeHead(model, { iris, dark, hair, bodyParts, portrait }) {
   skin.bind(face.skeleton, new T.Matrix4());
   inner.remove(old);
   inner.add(skin);
-  // 입술 둘레는 윤곽선을 빼 깨끗하게 둔다.
-  const noLips = (x, y, z) => z < .2 || y > -.08 || y < -.32 || Math.abs(x) > .2;
+  // 카메라가 위에서 내려다봐 앞머리가 눈을 덮으므로 얼굴을 조금 들어 둔다.
+  inner.rotation.x = .13;
   for (const mesh of [...inner.children]) {
     if (!mesh.isMesh || mesh.name === 'Eyes') continue;
-    anime(mesh, hair.includes(mesh.name) ? .8 : .34);
-    if (mesh.name !== 'Lids') ink(mesh, mesh.name === 'Face' && noLips);
+    anime(mesh, hair.includes(mesh.name) ? hairGlow : .5);
+    if (mesh.name !== 'Lids') ink(mesh);
   }
   face.portraitScale = portrait;
   return face;
 }
 
 /** 머리와 같은 도구로 만든 몸. 팔은 어깨에서 손끝까지 한 메시다. parts 몸통 메시 이름, hairSize 머리카락까지 포함한 머리의 반지름 [x, y, z] */
-export function animeBody(model, root, body, { parts, shoulder, headAt, hairSize, glow = .62, armGlow = .34, ...rest }) {
+export function animeBody(model, root, body, { parts, shoulder, headAt, hairSize, glow = .62, armGlow = .5, ...rest }) {
   for (const name of parts) {
     const mesh = copyPart(model.getObjectByName(name));
     mesh.rotation.y = Math.PI;

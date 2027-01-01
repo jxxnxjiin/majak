@@ -14,6 +14,7 @@ const FILES = {
   yoyo: () => import('./figures/yoyo/index.js'),
   yeonhwa: () => import('./figures/yeonhwa/index.js'),
   myomyo: () => import('./figures/myomyo/index.js'),
+  fennec: () => import('./figures/fennec/index.js'),
 };
 const loading = {};
 
@@ -234,7 +235,7 @@ export function createCharacter(def, seat, side = seat === 2 ? 0.55 : 0, size = 
   const target = new THREE.Vector3(), pose = new THREE.Vector3();
   // 승리할 때 손의 좌우 간격, 높이, 깊이와 고개 기울기.
   const win = {
-    myomyo: [.62, 1.394, 4.172, .12],
+    myomyo: [.62, 1.394, 4.172, .12], fennec: [.95, 1.5, 4.5, .12],
     cat: [1.03, 2.43, 4.46, .18], yoyo: [.5, 1.2, 4.3, -.14], yeonhwa: [.3, .92, 4.3, .08],
     dog: [1.4, 2.06, 4.1, -.23], chick: [1.62, 1.48, 4.62, .11], owl: [.46, 1.25, 4.38, -.06],
     fox: [.72, 2.12, 4.74, .25], raccoon: [.36, 1.05, 4.2, -.21], otter: [.32, 1.55, 4.3, .13],

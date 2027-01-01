@@ -16,10 +16,10 @@ wx=lambda px:(np.asarray(px,float)-CX)*S
 wy=lambda py:(867.5-np.asarray(py,float))*S
 skin=src[0]
 # 두피를 머리색으로 칠해 가닥 사이로 살이 비치지 않게 한다
-_P=skin[1]; _w=np.maximum(sm((_P[:,1]-1.672)/.006),sm((-.050-_P[:,2])/.010)*sm((_P[:,1]-1.535)/.02)); _w=np.maximum(_w,sm((.012-_P[:,2])/.01)*sm((_P[:,1]-1.657)/.008))
+_P=skin[1]; _w=np.maximum(sm((_P[:,1]-1.684)/.006),sm((-.050-_P[:,2])/.010)*sm((_P[:,1]-1.535)/.02)); _w=np.maximum(_w,sm((.012-_P[:,2])/.01)*sm((_P[:,1]-1.657)/.008))
 skin[3][:,:3]=skin[3][:,:3]*(1-_w[:,None])+lin(0x1b1f38)*_w[:,None]
 # ---------- 재킷
-K_=0x211f28; GOLD=0xd6a64a; WHITE=0xf4f2f6; TEAL=0x1f7f80
+K_=0x211f28; GOLD=0xd6a64a; WHITE=0xe6e3ec; TEAL=0x1f7f80
 J=np.array([(169,31,27),(172,42,31),(178,54,34),(187,67,38),(198,70,42),(216,65,45),(242,59,48),(292,54,43),(330,60,46),(380,72,52),(419,80,56)],float)
 jy=wy(J[:,0]); jw=J[:,1]*S; jd=J[:,2]*S
 at=lambda y,c:np.interp(-np.asarray(y),-jy,c)
@@ -41,7 +41,7 @@ for q in (-1,1):
         x,y,z=chest(CX+q*(px-CX),py); return x,y,z+.006+.007*np.sin(np.pi*u)
     grid('Lapel',12,42,lapel,0x2a2832,flip=q<0)
     line('Gold',[(CX+q*(x-CX),y) for x,y in ok],.0022,GOLD,.010)
-    line('Gold',[(CX+q*34,352),(CX+q*36,361),(CX+q*52,360),(CX+q*66,359),(CX+q*66,347)],.0022,GOLD)
+    line('Gold',[(CX+q*25,351),(CX+q*27,360),(CX+q*42,360),(CX+q*56,359),(CX+q*56,348)],.0022,GOLD)
     # 접힌 셔츠 깃
     tri=lambda u,t,q=q:(q*(.002+.034*u+.012*t*(1-u)+.004*t),1.522-.008*(1-u)-t*(.046-.012*u),.052+.030*t-.030*u**1.6+.004+.004*np.sin(np.pi*t))
     grid('Shirt',10,8,tri,0xffffff,flip=q>0)
@@ -89,10 +89,10 @@ for i,(a0,a1) in enumerate(zip(e,e[1:])):
     ov=.014; leaf('Fall',tone,bk,a0-ov,a1+ov,.775+.030*rng.rand()+.035*((a0+a1)/2)**2,6,24,.0035+.0025*rng.rand(),.90,.35+.3*rng.rand(),inner=False,ts=.86)
 # 속머리
 grid('Hair',48,10,lambda u,t:dome((2*u-1)*1.95,cy+RY*np.cos(t*1.56),-.007),0x1b1f38)
-for s_ in (-1,1): grid('Hair',12,8,lambda u,t,s_=s_:dome(s_*(1.0+1.0*u),1.72-.085*t,-.006),0x1b1f38)
+for s_ in (-1,1): grid('Hair',12,8,lambda u,t,s_=s_:dome(s_*(1.0+1.0*u),1.72-.085*t,-.013),0x1b1f38,ink=0)
 # 앞머리: 안쪽 한 겹과 폭이 다른 가닥
-def fr(a,t,o,end): return dome(a,drop(t,end,.6,.02),.002+.007*sm(t*1.2)+o)
-BANG=1.6575
+def fr(a,t,o,end): y=drop(t,end,.6,.02);return dome(a,y,.002+.007*sm(t*1.2)+o-.021*sm((1.735-y)/.07))
+BANG=1.668
 grid('Hair',44,14,lambda u,t:fr((2*u-1)*1.13,t,-.0035,BANG+.0006),lambda u,t:tone((2*u-1)*1.13,drop(t,BANG,.6),.7))
 w=np.array([.9,1.1,.8,1.2,.9,1.15,.85,1.1,.9,1.2,.8,1.05,.9]); ed=-1.13+2.26*np.concatenate([[0],np.cumsum(w)/w.sum()])
 for i,(a0,a1) in enumerate(zip(ed,ed[1:])): leaf('Hair',tone,fr,a0-.012,a1+.012,BANG,6,15,.0042,.0)
@@ -108,13 +108,27 @@ for s_ in (-1,1):
         q=(a0,a1) if s_>0 else (a1,a0); leaf('Lock',tone,side(s_,x0,x1,dz,ph),q[0],q[1],en+.012*(s_>0),6,24,th,.86,.45)
 
 
+# ---------- 치마, 다리, 구두
+N=26
+def skirt(u,t,o=0):
+    a=u*2*np.pi;py=408+282*t;w=(74+39*t**.9)*S;h=(51+34*t**.9)*S;f=(a*N/(2*np.pi))%1;r=(.002+.012*t)*(f-.5)+o
+    return (w+r)*np.sin(a),wy(py)+.002*np.cos(a*N),(h+r)*np.cos(a)
+cloth('Lower',skirt,N*6,10,lambda u,t:lin(0x26242d)*(1-.62*np.maximum(g((u*N)%1,.10),g((u*N)%1-1,.05)))[:,None],0x15141a)
+SX=lambda v:np.asarray(v,float)*S
+TIGHT=lambda u,t:lin(0x2a2831)*(1-.12*g(t-.45,.1))[:,None]
+leg('Lower',SX,wy,[(600,46,32,33,0),(690,48,24,27,-4),(740,49,21,25,-9),(790,50,16.5,20,-13),(822,50,14.5,17,-15),(845,50,15,18,-14)],TIGHT)
+SHOE=[(-38,51,15,836,867),(-30,51,20,828,867),(-12,51,21,832,867),(6,51,22,843,867),(24,51,24,848,867),(42,51,24,851,867),(56,51,18,858,867),(61,51,10,863,867)]
+shoe('Lower',SX,wy,SHOE,0x201e26,0x111015)
+strap('Lower',SX,wy,SHOE,14,25,0x35323e,1.6)
+
 # ---------- 게임 형식으로 내보내기
 TINT=lin(0xffe9e0)
-face_parts(src,V,TINT,(.04745,1.6346),(.0345,.0410),lambda P:(P[:,1]>1.535)|((P[:,1]>1.47)&(np.abs(P[:,0])<.052)&(P[:,2]>-.075)))
+face_parts(src,V,TINT,(.04745,1.6365),(.0365,.0445),lambda P:(P[:,1]>1.535)|((P[:,1]>1.47)&(np.abs(P[:,0])<.052)&(P[:,2]>-.075)),flat=False)
 for nm in('Hair','Fall','Lock'):
     for p in parts[nm]: add(nm,(H(p[0]),None),p[1],p[2])
 for nm in('Jacket','Shirt','Lapel','Gold','Ribbon'):
     for p in parts[nm]: add('Jacket',(B(p[0]),None),p[1],p[2])
+for p in parts['Lower']: add('Lower',(B(p[0]),None),p[1],p[2])
 sleeve([(-.20,.01),(-.17,.10),(-.09,.165),(.06,.205),(.35,.207),(.75,.196),(1.1,.190),(1.3,.188),(1.7,.180),(2.1,.178),(WR-.08,.180),(WR-.03,.180),(WR-.03,.150)],K_)
 sleeve([(WR-.10,.150),(WR+.035,.153),(WR+.045,.135),(WR-.05,.12)],WHITE)
 arm_skin(src,skin[3][:,:3]*TINT)
