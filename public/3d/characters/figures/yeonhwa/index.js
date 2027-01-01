@@ -1,25 +1,20 @@
-import { loadModel, modelHead, copyPart, seatedModel } from '../shared/model.js';
-import { damask } from '../shared/mesh.js';
+import { loadModel } from '../shared/model.js';
+import { animeBody, animeHead } from '../shared/anime.js';
 
-const bodyParts = ['Jacket', 'Trim', 'Collar'];
+const parts = ['Dress'];
 let model;
 
 export async function load() {
-  model = await loadModel(new URL('./yeonhwa.glb', import.meta.url), ['Pins', 'Flowers', ...bodyParts]);
+  model = await loadModel(new URL('./yeonhwa.glb', import.meta.url), ['Lock', 'Flowers', ...parts]);
 }
 
+/** 왼쪽 자리에서 만두머리가 화면 밖으로 나가지 않게 조금 작게 앉힌다 */
+export const seatSize = (seat, size) => (seat === 3 ? Math.min(size, 1.08) : size);
+
 export function createHead() {
-  return modelHead(model, {
-    irisColor: '#75422e', skin: 0xffbd96, hair: 0x100914, sheen: [.009, .005, .009], bodyParts, sway: ['Pins', 'Flowers'], glow: .15,
-  });
+  return animeHead(model, { iris: '#a85a24', dark: '#2a120c', hair: ['Hair', 'Lock'], bodyParts: parts, portrait: 1.42 });
 }
 
 export function createBody(root, body) {
-  for (const name of bodyParts) {
-    const mesh = copyPart(model.getObjectByName(name));
-    mesh.rotation.y = Math.PI;
-    if (name === 'Jacket') damask(mesh.material, 1.3);
-    body.add(mesh);
-  }
-  return seatedModel(model, root, body, 0x291120);
+  return animeBody(model, root, body, { parts, shoulder: [.56, 1.31], headAt: [0, 2.086, .088], hairSize: [.66, .8, .76], glow: .42 });
 }

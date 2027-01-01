@@ -132,6 +132,7 @@ export function modelHead(model, {
   let mood, happy = 0, sad = 0;
   return {
     head,
+    skeleton,
     attach(body) {
       skeleton.bones[1] = new T.Group();
       body.add(skeleton.bones[1]);
