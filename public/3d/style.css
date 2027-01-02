@@ -316,3 +316,4 @@ dialog .pick img { width: 100%; max-width: 84px; aspect-ratio: 1; border-radius:
 dialog .pick small { display: block; color: var(--muted); font-size: 12px; }
 dialog .pick[aria-pressed=true] { background: #7c1a14; border-color: #ffe9b8; color: #ffe9b8; outline: 2px solid var(--brass); }
 @media (max-width: 520px) { .cast { grid-template-columns: repeat(4, 1fr); } dialog .pick { font-size: 12px; } }
+#lobby .credit { font-size: 12px; opacity: .8; }
