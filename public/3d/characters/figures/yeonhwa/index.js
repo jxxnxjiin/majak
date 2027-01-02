@@ -2,6 +2,7 @@ import { loadModel } from '../shared/model.js';
 import { animeBody, animeHead } from '../shared/anime.js';
 
 const parts = ['Dress', 'Lower'];
+const line = 0x3a0d10; // 다홍 머리에 검은 선이 뜨지 않게 짙은 적갈색으로 긋는다
 let model;
 
 export async function load() {
@@ -12,9 +13,9 @@ export async function load() {
 export const seatSize = (seat, size) => (seat === 3 ? Math.min(size, 1.08) : size);
 
 export function createHead() {
-  return animeHead(model, { iris: '#a85a24', dark: '#2a120c', hair: ['Hair', 'Lock'], bodyParts: parts, portrait: 1.42 });
+  return animeHead(model, { iris: '#a85a24', dark: '#2a120c', hair: ['Hair', 'Lock'], hairGlow: .5, line, bodyParts: parts, portrait: 1.42 });
 }
 
 export function createBody(root, body) {
-  return animeBody(model, root, body, { parts, shoulder: [.515, 1.31], headAt: [0, 2.086, .088], hairSize: [.66, .8, .76], glow: .42 });
+  return animeBody(model, root, body, { parts, shoulder: [.515, 1.31], headAt: [0, 2.086, .088], hairSize: [.61, .78, .7], glow: .42, line });
 }

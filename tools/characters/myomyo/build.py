@@ -20,6 +20,7 @@ X = lambda dx: np.asarray(dx, float)*S
 CREAM, RED, PLUM, GOLD, BRANCH, LEAF = 0xfaeee2, 0xb0142a, 0x4a2432, 0xd9a036, 0x5a3a34, 0xc08a3a
 skin[3][:, :3] *= lin(0xffeae0)
 flat_ears(src, V)
+flat_ears(src, V, .071, 1.612) # 눈꼬리 아래만 더 눌러 귓불이 볼 옆으로 나오지 않게 한다
 two = np.pi*2
 
 LOD.update(Jacket=.82, Lower=.64, Hair=.77, Lock=.9, Ears=.85, Trim=.66, Flowers=.85)
@@ -113,24 +114,24 @@ def dome(a, y, o=0):
 def drop(t, end, top=.34, start=.04): return np.where(t < top, cy+RY*np.cos((start+(1-start)*t/top)*np.pi/2), cy+(end-cy)*np.clip((t-top)/(1-top), 0, 1))
 P = skin[1]; w = np.maximum(sm((P[:,1]-1.690)/.006), sm((-P[:,2]-.048*sm((1.625-P[:,1])/.03))/.012)*sm((P[:,1]-1.598)/.014)); skin[3][:,:3] = skin[3][:,:3]*(1-w[:,None])+DARK*w[:,None]
 def bob(a, t, o, end): # 아래로 갈수록 부풀었다가 끝에서 안으로 말린다
-    y = drop(t, end); return dome(a, y, .003+o+(.036-.012*np.maximum(0, np.cos(a)))*sm((1.72-y)/.13)-.020*sm((1.578-y)/.045))
+    y = drop(t, end); return dome(a, y, .003+o+(.014-.006*np.maximum(0, np.cos(a))-.011*np.sin(a)**2)*sm((1.72-y)/.13)-.018*sm((1.585-y)/.05))
 under = lambda u: (2*u-1)*np.pi
-grid('Hair', 72, 20, lambda u, t: bob(under(u), t, -.004, np.where(np.abs(under(u)) < 1.02, 1.690, 1.534)), lambda u, t: tone(under(u), drop(t, 1.552), .7))
-grid('Hair', 48, 10, lambda u, t: bob(1.02+(two-2.04)*u, .3+.7*t, -.016, 1.536), 0x25161e, ink=0)
-rng = np.random.RandomState(5); n = 19; ed = np.linspace(.98, two-.98, n+1)+rng.uniform(-.045, .045, n+1)
-for i in range(n): leaf('Hair', tone, bob, ed[i]-.05, ed[i+1]+.05, float(Y(186+2.5*rng.rand())), 6, 20, .0050, .34, .35+.3*rng.rand(), inner=False, ts=.90)
+grid('Hair', 72, 20, lambda u, t: bob(under(u), t, -.004, np.where(np.abs(under(u)) < 1.02, 1.690, 1.541+.002*np.sin(9*under(u)))), lambda u, t: tone(under(u), drop(t, 1.552), .7), ink=lambda u, t: (t < .8)*1.)
+grid('Hair', 48, 10, lambda u, t: bob(1.02+(two-2.04)*u, .3+.7*t, -.016, 1.546), 0x25161e, ink=0)
+rng = np.random.RandomState(5); n = 13; ed = np.linspace(.98, two-.98, n+1)+rng.uniform(-.045, .045, n+1)
+for i in range(n): leaf('Hair', tone, bob, ed[i]-.10, ed[i+1]+.10, float(Y(182.5+3*rng.rand())), 8, 22, .0045, .62, .25+.5*rng.rand(), inner=False, ts=.84, tip=2.2)
 def fr(a, t, o, end):
     y = drop(t, end, .55, .03); return dome(a, y, .003+.007*sm(t*1.2)+o-.021*sm((1.735-y)/.07))
-for a0, a1, e, pt, of in ((-1.14,-.80,128,.3,0), (-.86,-.50,117,.3,.002), (-.56,-.20,120,.75,.004), (-.27,.27,125,.5,.006), (.20,.56,120,.25,.004), (.50,.86,117,.7,.002), (.80,1.14,128,.7,0)):
-    leaf('Hair', tone, lambda a, t, o, end, of=of: fr(a, t, o+of, end), a0, a1, float(Y(e)), 8, 16, .007, .94, pt, ts=.45)
-grid('Hair', 36, 12, lambda u, t: fr((2*u-1)*1.10, t, -.003, float(Y(106))), lambda u, t: tone((2*u-1)*1.1, drop(t, 1.69, .55), .6))
+for a0, a1, e, pt, of in ((-1.20,-.80,133,.08,0), (-1.00,-.56,117,.20,.002), (-.72,-.26,115,.35,.004), (.26,.72,115,.65,.004), (.56,1.00,117,.80,.002), (.80,1.20,133,.92,0), (-.36,.06,120,.62,.005), (-.10,.36,123,.40,.007)):
+    leaf('Hair', tone, lambda a, t, o, end, of=of: fr(a, t, o+of, end), a0, a1, float(Y(e)), 8, 18, .0045, .92, pt, ts=.62, tip=2.3)
+grid('Hair', 36, 12, lambda u, t: fr((2*u-1)*1.10, t, -.003, float(Y(109))), lambda u, t: tone((2*u-1)*1.1, drop(t, 1.69, .55), .6))
 def side(s_, x0, dz):
     def f(a, t, o, end):
-        y = drop(t, end, .30, .10); u = (a-1.0)/.42; x, _, z = dome(a, y, .005+o); w = sm((1.77-y)/.16); x2 = x0+.036*u+.016*sm((1.66-y)/.07)-.018*sm((1.58-y)/.05); z2 = .048+dz+o-.014*u; return s_*(x+(x2-x)*w), y, z+(z2-z)*w
+        y = drop(t, end, .30, .10); u = (a-1.0)/.42; x, _, z = dome(a, y, .005+o); w = sm((1.80-y)/.14); x2 = x0+.030*u-.003*sm((1.61-y)/.03)-.009*sm((1.585-y)/.055); z2 = .048+dz+o-.014*u; return s_*(x+(x2-x)*w), y, z+(z2-z)*w
     return f
 for s_ in (-1, 1):
-    for a0, a1, x0, dz, e in ((1.0,1.32,.079,.008,176), (1.10,1.52,.088,-.004,189), (1.28,1.72,.100,-.018,187)):
-        q = (a0, a1) if s_ > 0 else (a1, a0); leaf('Lock', tone, side(s_, x0, dz), q[0], q[1], float(Y(e)), 6, 20, .0075, .93, .4, ts=.60)
+    for a0, a1, x0, dz, e in ((1.0,1.34,.0875,.004,181), (1.10,1.52,.090,-.006,190), (1.28,1.72,.093,-.018,188)):
+        q = (a0, a1) if s_ > 0 else (a1, a0); leaf('Lock', tone, side(s_, x0, dz), q[0], q[1], float(Y(e)), 6, 22, .0045, .90, .12 if s_ > 0 else .88, ts=.72, tip=2.2)
 
 ball('~Hair', (0, cy+RY+.0002, cz), (.024, .0034, .028), 0x553a42, 18, 8) # 정수리 가운데
 
@@ -171,7 +172,8 @@ tube('Flowers', np.array([[F[0]+.006, F[1]-.018, .060], [bell[0]-.006, bell[1]+.
 tx = float(X(66)); loft('Flowers', [(float(Y(y)), w_, w_, tx, .064) for y, w_ in ((104,.0025), (122,.0028), (124,.0060), (128,.0062), (140,.0078), (154,.0092), (154.5,.001))], lambda u, t: lin(0xb81a2c)*(.74+.34*(np.sin(u*two*8) > 0))[:,None], 24, m=12)
 
 # ---------- 게임 형식으로 내보내기
-face_parts(src, V, 1., (WIDE*105/198*.0793, 1.543+236/198*.0793), (0.0376, 0.0429), lambda P: (P[:,1] > 1.535) | ((P[:,1] > 1.465) & (np.abs(P[:,0]) < .046) & (P[:,2] > np.where(P[:,1] < 1.505, -.045, -.075))), .5)
+settle(('Hair', 'Lock', 'Ears', 'Flowers'), low=1.50)
+face_parts(src, V, 1., (WIDE*105/198*.0793, 1.543+236/198*.0793), (0.0376, 0.0429), lambda P: (P[:,1] > 1.535) | ((P[:,1] > 1.465) & (np.abs(P[:,0]) < .046) & (P[:,2] > np.where(P[:,1] < 1.505, -.045, -.075))), .5, tufts=(('up',.78,.125,54,.075), ('up',.92,.190,62,.080)))
 for nm in ('Hair', 'Lock', 'Ears', 'Flowers'):
     for p in parts[nm]: add(nm, (H(p[0]), None), p[1], p[2])
 for nm in ('Jacket', 'Trim'):

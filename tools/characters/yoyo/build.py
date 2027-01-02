@@ -9,6 +9,7 @@ from shared.anime import *
 
 OUT = HERE.parents[2]/'public/3d/characters/figures/yoyo/yoyo.glb'
 src, V = fit(HERE)
+flat_ears(src, V) # 머리카락이 얼굴에 붙어도 귀가 뚫고 나오지 않게
 
 # ---------- 도안 치수 (도안 픽셀을 m 로)
 S=.002143; CX=258.1
@@ -76,8 +77,8 @@ def drop(t,end,top=.25,start=.03): # 정수리에서 둥글게 내려와 end 까
     return np.where(t<top,cy+RY*np.cos((start+(1-start)*t/top)*np.pi/2),cy+(end-cy)*np.clip((t-top)/(1-top),0,1))
 def back(a,y,o=0): # 뒤로 떨어지는 면. a=-1..1
     x,_,z=dome(np.pi+a*np.radians(112),y,o); ys=[.74,1.10,1.43,1.56,1.70]
-    rx=np.interp(y,ys,[.176,.168,.146,.136,RX])+o; zb=np.interp(y,ys,[-.236,-.226,-.202,-.190,cz-RZ])-o
-    x2=-rx*np.sin(a*np.pi/2); z2=zb+np.interp(y,[.8,1.2,1.45],[.085,.098,.115])*(1-np.cos(a*np.pi/2)); w=sm((1.66-y)/.34); return x+(x2-x)*w,y,z+(z2-z)*w
+    rx=np.interp(y,ys,[.158,.150,.132,.126,RX])+o; zb=np.interp(y,ys,[-.172,-.166,-.160,-.166,cz-RZ])-o
+    x2=-rx*np.sin(a*np.pi/2); z2=zb+np.interp(y,[.8,1.2,1.45],[.070,.080,.100])*(1-np.cos(a*np.pi/2)); c=np.cos(a*np.pi/2)**2; w=sm((1.66+.06*c-y)/(.34-.14*c)); return x+(x2-x)*w,y,z+(z2-z)*w
 rng=np.random.RandomState(7)
 # 뒷머리: 바탕 한 장과 그 위의 가닥
 bk=lambda a,t,o,end:back(a,drop(t,end),o)
@@ -86,16 +87,16 @@ grid('Fall',36,14,lambda u,t:bk(2*u-1,.2+.8*t,-.014,.880),lambda u,t:np.tile(DAR
 for e in (-1,1): grid('Fall',1,20,lambda u,t,e=e:tuple(p*(1-u)+q*u for p,q in zip(bk(e+0*t,.2+.8*t,-.002,.865),bk(e+0*t,.2+.8*t,-.014,.855))),0x1b1f38)
 e=np.concatenate([[-1],np.sort(np.linspace(-1,1,16)[1:-1]+rng.uniform(-.04,.04,14)),[1]])
 for i,(a0,a1) in enumerate(zip(e,e[1:])):
-    ov=.014; leaf('Fall',tone,bk,a0-ov,a1+ov,.775+.030*rng.rand()+.035*((a0+a1)/2)**2,6,24,.0035+.0025*rng.rand(),.90,.35+.3*rng.rand(),inner=False,ts=.86)
+    ov=.014; leaf('Fall',tone,bk,a0-ov,a1+ov,.775+.030*rng.rand()+.035*((a0+a1)/2)**2,6,24,.0030+.0015*rng.rand(),.97,.35+.3*rng.rand(),inner=False,ts=.80)
 # 속머리
 grid('Hair',48,10,lambda u,t:dome((2*u-1)*1.95,cy+RY*np.cos(t*1.56),-.007),0x1b1f38)
 for s_ in (-1,1): grid('Hair',12,8,lambda u,t,s_=s_:dome(s_*(1.0+1.0*u),1.72-.085*t,-.013),0x1b1f38,ink=0)
 # 앞머리: 안쪽 한 겹과 폭이 다른 가닥
 def fr(a,t,o,end): y=drop(t,end,.6,.02);return dome(a,y,.002+.007*sm(t*1.2)+o-.021*sm((1.735-y)/.07))
 BANG=1.668
-grid('Hair',44,14,lambda u,t:fr((2*u-1)*1.13,t,-.0035,BANG+.0006),lambda u,t:tone((2*u-1)*1.13,drop(t,BANG,.6),.7))
+grid('Hair',44,14,lambda u,t:fr((2*u-1)*1.13,t,-.0035,BANG+.0016),lambda u,t:tone((2*u-1)*1.13,drop(t,BANG,.6),.7))
 w=np.array([.9,1.1,.8,1.2,.9,1.15,.85,1.1,.9,1.2,.8,1.05,.9]); ed=-1.13+2.26*np.concatenate([[0],np.cumsum(w)/w.sum()])
-for i,(a0,a1) in enumerate(zip(ed,ed[1:])): leaf('Hair',tone,fr,a0-.012,a1+.012,BANG,6,15,.0042,.0)
+for i,(a0,a1) in enumerate(zip(ed,ed[1:])): leaf('Hair',tone,fr,a0-.012,a1+.012,BANG-.0012*(i%3==1),6,15,.0028,(.10,.20,.14)[i%3],ts=.80)
 ball('~Hair',(0,cy+RY-.0012,cz),(.022,.0030,.026),0x252b4a,18,8) # 정수리 가운데
 # 옆머리: 귀 앞을 지나 가슴까지 부드럽게 휘며 가늘어진다
 def side(s_,x0,x1,dz,ph):
@@ -105,8 +106,8 @@ def side(s_,x0,x1,dz,ph):
         return s_*(x+(x2-x)*w),y,z+(z2-z)*w
     return f
 for s_ in (-1,1):
-    for (a0,a1,x0,x1,dz,en,th,ph) in ((1.00,1.62,.076,.128,-.016,1.26,.0045,.9),(1.02,1.30,.078,.118,.004,1.165,.0075,0),(1.20,1.46,.082,.128,-.007,1.235,.0065,1.1),(1.34,1.66,.086,.124,-.022,1.125,.0070,2.2),(1.02,1.12,.077,.110,.012,1.33,.0040,.6)):
-        q=(a0,a1) if s_>0 else (a1,a0); leaf('Lock',tone,side(s_,x0,x1,dz,ph),q[0],q[1],en+.012*(s_>0),6,24,th,.86,.45)
+    for (a0,a1,x0,x1,dz,en,th,ph) in ((1.00,1.62,.076,.128,-.016,1.26,.0045,.9),(1.02,1.34,.078,.118,.000,1.165,.0075,0),(1.20,1.46,.082,.128,-.007,1.235,.0065,1.1),(1.34,1.66,.086,.124,-.022,1.125,.0070,2.2),(1.02,1.16,.077,.110,.005,1.33,.0040,.6)):
+        q=(a0,a1) if s_>0 else (a1,a0); leaf('Lock',tone,side(s_,x0,x1,dz,ph),q[0],q[1],en+.012*(s_>0),6,24,th,.94,.45,ts=.66)
 
 
 # ---------- 치마, 다리, 구두
@@ -123,7 +124,8 @@ shoe('Lower',SX,wy,SHOE,0x201e26,0x111015)
 strap('Lower',SX,wy,SHOE,14,25,0x35323e,1.6)
 
 # ---------- 게임 형식으로 내보내기
-TINT=lin(0xffe9e0)
+settle(('Hair','Fall','Lock'),low=1.50)
+TINT=np.array([1.,.93,.90]) # 창백한 피부: 붉은 기를 조금 던다
 EYE=widen_eyes(src,V,(.04745,1.6365),0.17,0.01)
 face_parts(src,V,TINT,EYE,(.0365,.0445),lambda P:(P[:,1]>1.535)|((P[:,1]>1.47)&(np.abs(P[:,0])<.052)&(P[:,2]>-.075)),inner=1.)
 for nm in('Hair','Fall','Lock'):

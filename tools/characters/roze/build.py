@@ -98,7 +98,7 @@ shoe('Lower', X, Y, SHOE, PLUM, 0x3a2436, thick=22); strap('Lower', X, Y, SHOE, 
 for q in (-1, 1): ball('Lower', (float(X(q*(35+27.5))), float(Y(862)), float(X(-7))), (.004, .009, .009), GOLD, 10, 8)
 
 # ---------- 머리카락
-DARK, MID, LITE = lin(0xb2a3c2), lin(0xefe8f2), lin(0xffffff)
+DARK, MID, LITE = lin(0xc08743), lin(0xf8d888), lin(0xfff7da)
 cy, cz = 1.690, -.030; TOP = 1.820-cy; RX = .122
 def tone(a, y, edge=1.):
     w = a+.05*np.sin(5.3*a+.7)+.022*np.sin(17*a+2); k = np.clip((.5+.28*np.sin(27*w)+.15*np.sin(63*w+1.3))*.5+.5, 0, 1)*edge
@@ -112,7 +112,7 @@ def cap(u, t):
 def cap_color(u, t):
     a = (2*u-1)*np.pi; y = cap(u, t)[1]; k = .5+.5*np.sin(84*(y+.10*np.abs(np.sin(a)))+.5); low = sm((1.63-y)/.05)*(np.cos(a) < .2); return (DARK+(MID-DARK)*(.55+.45*k)[:,None])*(1-.35*g(np.pi-np.abs(a), .03))[:,None]*(1-.16*low)[:,None]
 grid('Hair', 84, 28, cap, cap_color, flip=True)
-P = skin[1]; a = np.arctan2(P[:,0], P[:,2]-cz); w = sm((P[:,1]-hem(a)-.026)/.008)*((np.abs(P[:,0]) < .084) | (P[:,1] > 1.690))
+P = skin[1]; a = np.arctan2(P[:,0], P[:,2]-cz); w = sm((P[:,1]-hem(a)-.032-.035*g(np.abs(a)-1.95, .3))/.008)*((np.abs(P[:,0]) < .084) | (P[:,1] > 1.690))
 skin[3][:,:3] = skin[3][:,:3]*(1-w[:,None])+DARK*w[:,None]
 # 일자에 가까운 앞머리
 def front_dome(a, y, o=0):
@@ -120,22 +120,22 @@ def front_dome(a, y, o=0):
 def drop(t, end, top=.55, start=.03): return np.where(t < top, cy+TOP*np.cos((start+(1-start)*t/top)*np.pi/2), cy+(end-cy)*np.clip((t-top)/(1-top), 0, 1))
 def fr(a, t, o, end):
     y = drop(t, end); return front_dome(a, y, .002+.007*sm(t*1.2)+o-.021*sm((1.735-y)/.07))
-grid('Hair', 40, 14, lambda u, t: fr((2*u-1)*1.12, t, -.0035, float(Y(133))), lambda u, t: tone((2*u-1)*1.12, drop(t, 1.68), .72))
-for a0, a1, e, pt, tp in ((-1.15,-.80,136,.3,.35), (-.84,-.50,135,.25,.45), (-.48,-.14,134,.5,.08), (-.17,.17,134,.5,.05), (.14,.48,134,.5,.08), (.50,.84,135,.75,.45), (.80,1.15,136,.7,.35)):
-    leaf('Hair', tone, fr, a0, a1, float(Y(e)), 7, 15, .0055, tp, pt)
+grid('Hair', 40, 14, lambda u, t: fr((2*u-1)*1.12, t, -.0035, float(Y(132.5))), lambda u, t: tone((2*u-1)*1.12, drop(t, 1.68), .72))
+for a0, a1, e, pt, tp in ((-1.15,-.80,137,.3,.50), (-.86,-.52,135.5,.25,.45), (-.60,-.30,134,.6,.30), (-.36,-.08,135,.4,.34), (-.14,.16,134,.5,.28), (.10,.38,135,.6,.34), (.32,.62,134,.4,.30), (.54,.86,135.5,.75,.45), (.80,1.15,137,.7,.50)):
+    leaf('Hair', tone, fr, a0, a1, float(Y(e)), 6, 15, .0035, tp, pt, ts=.68)
 # 귀 앞으로 곧게 내려온 옆머리
 def side(s_, x0, dz):
     def f(a, t, o, end):
         y = drop(t, end, .24, .10); u = (a-1.0)/.42; x, _, z = front_dome(a, y, .005+o); w = sm((1.78-y)/.16); x2 = x0+.036*u-.014*sm((1.60-y)/.08); z2 = .034+dz+o-.016*u+.016*sm((1.58-y)/.07); return s_*(x+(x2-x)*w), y, z+(z2-z)*w
     return f
 for s_ in (-1, 1):
-    for a0, a1, x0, dz, e in ((1.0,1.34,.080,.006,207), (1.12,1.52,.088,-.006,200)):
-        q = (a0, a1) if s_ > 0 else (a1, a0); leaf('Lock', tone, side(s_, x0, dz), q[0], q[1], float(Y(e)), 6, 22, .008, .95, .45, ts=.62)
+    for a0, a1, x0, dz, e in ((1.0,1.38,.080,.005,207), (1.10,1.52,.086,-.001,201)):
+        q = (a0, a1) if s_ > 0 else (a1, a0); leaf('Lock', tone, side(s_, x0, dz), q[0], q[1], float(Y(e)), 6, 22, .005, .97, .45, ts=.64)
 # 롤 트윈테일: 넓은 꼬리 아래로 통 모양 고리가 셋
 def strands(u, t, k=7, tw=0): return .5+.5*np.sin(two*(u*k+t*tw))
 for q in (-1, 1):
     def main(u, t, q=q):
-        y, cx, w, d, cz_ = smooth_rows([(66,34,6,8,-30), (80,46,20,22,-40), (105,58,29,34,-58), (140,72,35,41,-76), (175,86,40,46,-90), (205,95,41,47,-97), (226,97,36,42,-98)], t, 3); a = u*two; r = 1+.035*np.sin(a*7)*sm(t*3)
+        y, cx, w, d, cz_ = smooth_rows([(66,34,6,8,-30), (80,45,15,17,-38), (105,55,22,26,-52), (140,67,27,32,-68), (175,79,31,36,-80), (205,86,32,37,-86), (226,88,28,33,-87)], t, 3); a = u*two; r = 1+.035*np.sin(a*7)*sm(t*3)
         return X(q*cx+w*r*np.sin(a)), Y(y-9*q*np.sin(a)*t**3), X(cz_+d*r*np.cos(a))
     grid('Hair', 42, 26, main, lambda u, t: (DARK+(MID-DARK)*(.42+.58*strands(u, t))[:,None])*(1-.10*sm((t-.93)/.07))[:,None])
     def drum(cx, cy_, cz_, rw, rd, hh, tilt, name='Hair'):
@@ -147,10 +147,10 @@ for q in (-1, 1):
             a = u*two; r = .865*t; return X(q*cx+rw*r*np.sin(a)), Y(cy_-hh-4*(1-t)-tilt*np.sin(a)*q*t), X(cz_+rd*r*np.cos(a))
         grid(name, 38, 10, o_, lambda u, t: (DARK+(MID-DARK)*(.50+.50*strands(u, t, 6, .5))[:,None])*(1-.14*sm((t-.86)/.14))[:,None]); grid(name, 32, 5, i_, lambda u, t: DARK*(.86-.25*t)[:,None], ink=0); grid(name, 30, 3, t_, lambda u, t: DARK*(1.05+0*t)[:,None])
     def inside(u, t, q=q): # 꼬리 아래 안쪽
-        a = u*two; return X(q*97+36*(1-.6*t)*np.sin(a)), Y(226-22*t-9*q*np.sin(a)*(1-t)), X(-98+42*(1-.6*t)*np.cos(a))
+        a = u*two; return X(q*88+28*(1-.6*t)*np.sin(a)), Y(226-22*t-9*q*np.sin(a)*(1-t)), X(-87+33*(1-.6*t)*np.cos(a))
     grid('Hair', 30, 4, inside, lambda u, t: DARK*(.86-.25*t)[:,None], ink=0)
-    drum(112, 258, -106, 39, 47, 27, 8); drum(128, 300, -113, 24, 30, 17, 5)
-    k = np.linspace(0, 1, 16); tube('Hair', np.stack([X(q*(129+5*np.sin(k*5)-4*k)), Y(312+22*k), X(-113+6*np.cos(k*5))], 1), .019*(1-k)**.8+.0006, 0xd9cfe0, 10)
+    drum(100, 255, -94, 30, 36, 25, 8); drum(112, 295, -100, 18, 23, 16, 5)
+    k = np.linspace(0, 1, 16); tube('Hair', np.stack([X(q*(113+5*np.sin(k*5)-4*k)), Y(306+30*k), X(-100+6*np.cos(k*5))], 1), .014*(1-k)**.8+.0006, 0xe6bd6c, 10)
 
 # ---------- 머리 위 큰 리본과 토끼 장식
 head_z = lambda x, y: -14+.80*(y-58)
@@ -168,6 +168,7 @@ disc(0, 0, 17, 14.5, 0, 0, CREAM); disc(-1, -22, 5.2, 15, -.02, -1, CREAM); disc
 for ex, ey in ((-8.5, 0), (5, 4)): disc(ex, ey, 1.9, 2.3, 0, 5.2, 0x3b2636, 10, .9)
 
 # ---------- 게임 형식으로 내보내기
+settle(('Hair', 'Lock', 'Extra'), side=.92, back=.90, top=.88, low=1.60)
 EYE = widen_eyes(src, V, (WIDE*103/196*.0793, 1.543+244/196*.0793), .22, .010) # 요요와 같은 눈 길이
 face_parts(src, V, 1., EYE, (0.0363, 0.0435), lambda P: (P[:,1] > 1.535) | ((P[:,1] > 1.475) & (np.abs(P[:,0]) < .046) & (P[:,2] > -.065)), .5)
 for nm in ('Hair', 'Lock', 'Extra'):

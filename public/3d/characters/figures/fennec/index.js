@@ -18,5 +18,5 @@ export function createHead() {
 }
 
 export function createBody(root, body) {
-  return animeBody(model, root, body, { parts, shoulder: [.56, 1.27], headAt: [0, 2.086, .088], hairSize: [.72, .74, .8], glow: .46, armGlow: .46, line });
+  return animeBody(model, root, body, { parts, shoulder: [.56, 1.27], headAt: [0, 2.086, .088], hairSize: [.66, .72, .7], glow: .46, armGlow: .46, line });
 }

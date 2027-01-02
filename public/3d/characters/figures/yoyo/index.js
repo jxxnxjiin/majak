@@ -18,5 +18,5 @@ export function createBody(root, body) {
   const prop = new Group();
   toy(prop);
   root.add(prop);
-  return animeBody(model, root, body, { parts, shoulder: [.631, 1.25], headAt: [0, 2.086, .088], hairSize: [.66, 1, .76], armGlow: .62 });
+  return animeBody(model, root, body, { parts, shoulder: [.631, 1.25], headAt: [0, 2.086, .088], hairSize: [.6, 1, .68], armGlow: .62 });
 }

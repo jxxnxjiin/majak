@@ -113,17 +113,24 @@ def normals(P,I):
     for k in range(3):np.add.at(N,inv[I[:,k]],f)
     N=N[inv];return N/(np.linalg.norm(N,axis=1,keepdims=True)+1e-12)
 
-def leaf(name,tone,path,a0,a1,end,n,m,thick,taper,pt=.5,t0=0,inner=True,ts=.55):
-    """한 가닥. 끝으로 갈수록 좁아지고 pt 쪽으로 모인다. path(a,t,o,end)"""
+def leaf(name,tone,path,a0,a1,end,n,m,thick,taper,pt=.5,t0=0,inner=True,ts=.55,tip=1.35):
+    """한 가닥. 끝으로 갈수록 좁아지고 pt 쪽으로 모인다. tip 이 클수록 끝이 둥글다. path(a,t,o,end)"""
     mid=a0+(a1-a0)*pt
     def at_(u,t,top):
-        q=t0+(1-t0)*t; w=1-taper*np.clip((q-ts)/(1-ts),0,1)**2.0; a=mid+(a0+(a1-a0)*u-mid)*w
+        q=t0+(1-t0)*t; w=1-taper*np.clip((q-ts)/(1-ts),0,1)**tip; a=mid+(a0+(a1-a0)*u-mid)*w
         o=(thick*np.sin(np.pi*u)**.7 if top else -.0015)*np.minimum(1,.35+2*q)*(1-.75*np.clip((q-.8)/.2,0,1)**2)
         return a,path(a,q,o,end)
     for top in ((True,False) if inner else (True,)):
         def col(u,t):
             a,p=at_(u,t,top); return tone(a,p[1],(.45+.55*np.sin(np.pi*np.clip(u,.03,.97))**.45) if top else .5*np.ones_like(u))
         grid(name,n,m,lambda u,t:at_(u,t,top)[1],col,ink=(lambda u,t:1-.9*np.clip((t-.55)/.45,0,1)) if top else 0)
+
+def settle(names,side=.90,front=.92,back=.84,top=.85,c=(1.69,-.03),low=1.54):
+    """부푼 머리카락을 두피 쪽으로 가라앉힌다. 귀와 장식도 names 에 넣으면 크기는 그대로 두고 붙은 자리만 같이 옮긴다. low 아래로 늘어진 머리는 움직이지 않는다"""
+    for nm in names:
+        for i,(P,*rest) in enumerate(parts[nm]):
+            x,y,z=P.T;f=sm((y-low)/.10);d=z-c[1];k=back+(front-back)*sm((d+.06)/.12)
+            Q=np.stack([x+(side-1)*f*np.clip(x,-.13,.13),y+(top-1)*np.clip(y-c[0],0,.14),z+(k-1)*f*np.clip(d,-.16,.16)],1);parts[nm][i]=(Q,*rest)
 
 # ---------- 전신: 다리, 신발, 천
 def smooth_rows(R,t,soft=5):
@@ -164,9 +171,9 @@ def cloth(name,fn,n,m,col,inside=None,gap=.0025,ink=1.,crisp=False):
 out={}
 def add(name,P,I,C,uv=None,T=None,skin=None):
     out.setdefault(name,[]).append((P,I,C,uv,T or {},skin))
-def flat_ears(src,V,x=.080):
-    """동물 귀가 있는 인물은 사람 귀를 머리에 붙여 머리카락 밖으로 나오지 않게 한다"""
-    P=src[0][1];k=(np.abs(P[:,0])>x)&(P[:,1]>1.545)&(P[:,1]<1.70)&(P[:,2]<.02)
+def flat_ears(src,V,x=.080,high=1.70):
+    """동물 귀가 있는 인물은 사람 귀를 머리에 붙여 머리카락 밖으로 나오지 않게 한다. high 는 누르는 높이의 위쪽 끝"""
+    P=src[0][1];k=(np.abs(P[:,0])>x)&(P[:,1]>1.545)&(P[:,1]<high)&(P[:,2]<.02)
     for Q in (P,*(v[0][1] for v in V.values())):Q[k,0]=np.sign(Q[k,0])*(x+.04*(np.abs(Q[k,0])-x))
 def widen_eyes(src,V,iris,k,pivot):
     """눈 둘레만 가로로 k 만큼 늘린다. pivot 은 눈동자에서 바깥쪽으로 떨어진 기준점이라, 클수록 앞머리 쪽으로 더 길어진다. 늘린 뒤의 눈동자 자리를 돌려준다.
@@ -254,9 +261,10 @@ def smooth_lids(src,V,iris,rounds=3):
                     # 눈 안쪽은 위아래를 이어서, 바깥 피부는 멀어질수록 덜 움직인다
                     dy=np.where(t>=1,gu*np.exp(-((y-ru)/.0085)**2),np.where(t<=0,gl*np.exp(-((y-rl)/.0085)**2),gl+(gu-gl)*t.clip(0,1)));Q[a,1]+=dy*e
     print('눈꺼풀 남은 흔들림 %.2f mm'%(1000*max(worst)))
-def eyeliner(src,V,iris,weight=1.,wing=.27,inner=0.,lift=.050,ink=0x0b0812):
+def eyeliner(src,V,iris,weight=1.,wing=.27,inner=0.,lift=.050,ink=0x0b0812,tufts=()):
     """눈 모양에 맞춘 매끈한 아이라인. 눈꺼풀 선을 낮은 차수의 곡선으로 맞춰 도안에서 딴 점의 흔들림을 없앤다.
-    inner: 눈 앞꼬리의 윗선을 살갗 위로 띄워 또렷하게 하는 정도"""
+    inner: 눈 앞꼬리의 윗선을 살갗 위로 띄워 또렷하게 하는 정도.
+    tufts: 속눈썹 갈래 (위 'up' 아래 'lo', 눈머리에서 눈꼬리까지의 자리 0~1, 눈 길이에 대한 길이, 바깥으로 기운 각도, 뿌리 반폭)"""
     P,I=src[0][1],src[0][2];M={'rest':P,**{m:V[m][0][1] for m in V}};remap={}
     for q in (-1,1):
         O=eye_hole(P,I,q,iris[0],iris[1]);O=O[2:-2];xs=O[:,0];xi,xo=xs[0],xs[-1];u=(xs-xi)/(xo-xi);pick=np.linspace(0,len(xs)-1,30).round().astype(int);u=u[pick]
@@ -299,8 +307,16 @@ def eyeliner(src,V,iris,weight=1.,wing=.27,inner=0.,lift=.050,ink=0x0b0812):
             skip=.15 if inner else 0.
             g_u,g_t=np.meshgrid(skip+(1-skip)*np.linspace(0,1,n+1)**(1.35 if inner else .9)*end if which=='lo' else np.linspace(0,1,n+1)**(1.35 if inner else .9)*end,np.linspace(0,1,mm+1));g_u=g_u.ravel();g_t=g_t.ravel();R=ribbon('rest',g_u,g_t,which);J=gridI(n,mm);nz=np.cross(R[J[:,1]]-R[J[:,0]],R[J[:,2]]-R[J[:,0]])[:,2].sum();J=J if nz>0 else J[:,::-1]
             add('Lids',(H(R),normals(R,J)),J,np.tile(lin(ink),(len(R),1)),None,{m:H(ribbon(m,g_u,g_t,which))-H(R) for m in V})
+        for which,v,size,turn,half in tufts: # 아이라인에서 자라는 속눈썹 갈래
+            J=gridI(2,7);g_u,g_t=(k.ravel() for k in np.meshgrid(np.linspace(-1,1,3),np.linspace(0,1,8)));L=xo-xi;up_=which=='up';a_=np.radians(turn)
+            def tuft(m):
+                E=ribbon(m,v+half*g_u,np.full(len(g_u),.62 if up_ else .5),which)*[q,1,1];mid=ribbon(m,np.full(len(g_u),float(v)),np.full(len(g_u),.62 if up_ else .5),which)*[q,1,1]
+                y_=np.cos(a_)*(1 if up_ and m!='blink' else -1);d=size*L*np.array([np.sin(a_),y_*(.75 if m=='blink' else 1),.30]);c=mid+d*[.62,.34,.75]+(E-mid)*.50;s=g_t[:,None] # 눈을 감으면 윗속눈썹이 아래를 본다
+                R=(1-s)**2*E+2*s*(1-s)*c+s*s*(mid+d);R[:,2]+=.0006+.0007*(1-g_u**2)*(1-g_t);return R*[q,1,1]
+            R=tuft('rest');J=J if np.cross(R[J[:,1]]-R[J[:,0]],R[J[:,2]]-R[J[:,0]])[:,2].sum()>0 else J[:,::-1]
+            add('Lids',(H(R),normals(R,J)),J,np.tile(lin(ink),(len(R),1)),None,{m:H(tuft(m))-H(R) for m in V})
     return remap
-def face_parts(src,V,tint,iris,iris_size,keep,lash=.55,flat=True,liner=1.3,wing=.27,brow=None,inner=0.):
+def face_parts(src,V,tint,iris,iris_size,keep,lash=.55,flat=True,liner=1.3,wing=.27,brow=None,inner=0.,tufts=()):
     """얼굴, 눈꺼풀, 눈. 눈동자는 게임에서 그리므로 흰자에 그 자리(uv)만 적는다"""
     P,I,C=src[0][1],src[0][2],src[0][3][:,:3]*tint; N=normals(P,I); hf=keep(P)[I].all(1)
     nose(P,C)
@@ -308,7 +324,7 @@ def face_parts(src,V,tint,iris,iris_size,keep,lash=.55,flat=True,liner=1.3,wing=
     def sub(f,ms,name):
         u,inv=np.unique(I[f],return_inverse=True);Q=H(P[u]);lip=(P[u][:,2]>.03)*sm((.040-np.abs(P[u][:,0]))/.012)*sm((.0165-np.abs(P[u][:,1]-1.5745))/.006);add(name,(Q,N[u]),inv.reshape(-1,3),np.c_[C[u],1-lip],None,{m:H(V[m][0][1][u])-Q for m in ms})
     sub(hf&~lf,('happy','sad'),'Face');sub(lf,('blink','happy','sad'),'Lids')
-    O=eye_hole(P,I,1,iris[0],iris[1]);o=O[np.abs(O[:,0]-iris[0])<iris_size[0]*.25];top_,low_=o[:,1].mean()-.0009,o[:,2].mean();remap=eyeliner(src,V,iris,liner,wing,inner)
+    O=eye_hole(P,I,1,iris[0],iris[1]);o=O[np.abs(O[:,0]-iris[0])<iris_size[0]*.25];top_,low_=o[:,1].mean()-.0009,o[:,2].mean();remap=eyeliner(src,V,iris,liner,wing,inner,tufts=tufts)
     iris=(iris[0],(top_+low_)/2+.015*(top_-low_));iris_size=(iris_size[0],max(1.05*(top_-low_),1.12*iris_size[0])) # 눈을 낮추면 동공도 따라 내려와야 졸려 보이지 않는다
     print('눈 길이 %.4f 높이 %.4f 눈동자 %.4f x %.4f, 가운데 %.4f'%(np.ptp(O[:,0]),top_-low_,*iris_size,iris[1]))
     for k,(n,Q,J,D,_,tex) in enumerate(src[1:],1):

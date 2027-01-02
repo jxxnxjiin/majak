@@ -125,24 +125,24 @@ rng = np.random.RandomState(4)
 def layer(n, a, lo, hi, of, fl, bend, thick, wide, start=0): # 위로 갈수록 짧은 층. 끝은 뒤 가운데에서 바깥으로 휜다
     ed = np.linspace(a, two-a, n+1)+rng.uniform(-.06, .06, n+1)
     for i in range(n):
-        c = (ed[i]+ed[i+1])/2; d = np.sign(c-np.pi+rng.uniform(-.5, .5)); b = bend*(.6+.8*rng.rand())*np.clip((min(c, two-c)-1.25)/.6, 0, 1); f = fl*(.5+rng.rand()); lift = of+.005*(i % 2)
+        c = (ed[i]+ed[i+1])/2; d = np.sign(c-np.pi+rng.uniform(-.5, .5)); b = bend*(.6+.8*rng.rand())*np.clip((min(c, two-c)-1.25)/.6, 0, 1); f = fl*(.5+rng.rand()); lift = .55*of+.003*(i % 2)
         def path(a, t, o, end, d=d, b=b, f=f, lift=lift): return bob(a+d*b*np.clip((t-.45)/.55, 0, 1)**1.8, t, o+lift*sm(t*2), end, 0)if f == 0 else bob(a+d*b*np.clip((t-.45)/.55, 0, 1)**1.8, t, o+lift*sm(t*2)+f*np.clip((t-.6)/.4, 0, 1)**1.6, end)
         leaf('Hair', tone, path, ed[i]-wide, ed[i+1]+wide, float(Y(lo+(hi-lo)*rng.rand())), 6, 16, thick, .97, .5+.30*d, inner=True, ts=.44)
-layer(9, 1.75, 140, 149, .001, .002, .05, .007, .07)
-layer(12, 1.10, 124, 138, .005, .003, .07, .009, .09)
-layer(10, 1.10, 100, 118, .010, .004, .10, .010, .12)
-layer(8, 1.05, 76, 94, .013, .004, .12, .010, .15)
+layer(9, 1.75, 140, 149, .001, .002, .05, .0045, .07)
+layer(12, 1.10, 124, 138, .005, .003, .07, .0050, .09)
+layer(10, 1.10, 100, 118, .010, .004, .10, .0050, .12)
+layer(8, 1.05, 76, 94, .013, .004, .12, .0050, .15)
 def fr(a, t, o, end, bend=0):
-    y = drop(t, end, .56, .03); a = a+bend*np.clip((t-.35)/.65, 0, 1)**1.7; return dome(a, y, .004+.010*sm(t*1.2)+o-.022*sm((1.73-y)/.07))
+    y = drop(t, end, .56, .03); a = a+bend*np.clip((t-.35)/.65, 0, 1)**1.7; return dome(a, y, .003+.007*sm(t*1.2)+o-.019*sm((1.73-y)/.07))
 for a0, a1, e, pt, of, b in ((-1.20,-.78,115,.3,.000,-.10), (-.98,-.52,105,.3,.009,-.16), (-.70,-.26,98,.35,.001,-.14), (-.40,-.04,113,.6,.011,.06), (-.16,.24,108,.5,.003,.08), (.10,.50,97,.7,.013,.20), (.38,.80,103,.7,.004,.16), (.66,1.04,107,.7,.011,.12), (.86,1.20,115,.7,.001,.08)):
-    leaf('Hair', tone, lambda a, t, o, end, of=of, b=b: fr(a, t, o+of*sm(t*3), end, b), a0, a1, float(Y(e)), 8, 18, .012, .97, pt, ts=.40)
+    leaf('Hair', tone, lambda a, t, o, end, of=of, b=b: fr(a, t, o+.6*of*sm(t*3), end, b), a0, a1, float(Y(e)), 8, 18, .0060, .98, pt, ts=.40)
 def side(s_, x0, dz):
     def f(a, t, o, end):
         y = drop(t, end, .34, .10); u = (a-1.0)/.4; x, _, z = dome(a, y, .006+o); w = sm((1.76-y)/.14); x2 = x0+.032*u; z2 = .046+dz+o-.012*u; return s_*(x+(x2-x)*w), y, z+(z2-z)*w
     return f
 for s_ in (-1, 1):
     for a0, a1, x0, dz, e in ((.98,1.36,.083,.016,145), (1.12,1.60,.094,-.006,136)):
-        q = (a0, a1) if s_ > 0 else (a1, a0); leaf('Lock', tone, side(s_, x0, dz), q[0], q[1], float(Y(e)), 6, 18, .008, .95, .35, ts=.45)
+        q = (a0, a1) if s_ > 0 else (a1, a0); leaf('Lock', tone, side(s_, x0, dz), q[0], q[1], float(Y(e)), 6, 18, .005, .98, .35, ts=.42)
 k = np.linspace(0, 1, 26) # 정수리의 둥근 잔머리
 for c0 in ([(-3,33,-16),(-9,21,-14),(-3,13,-6),(9,13,2),(20,20,8)], [(2,33,-14),(7,23,-10),(16,21,-4),(24,27,2)]):
     c = np.array(c0, float); p = np.stack([np.interp(k, np.linspace(0, 1, len(c)), c[:,i]) for i in range(3)], 1)
@@ -174,7 +174,10 @@ for q in (-1, 1):
     grid('Ears', 22, 24, horn, lambda u, t: (lin(0x9fd6a8)*(1-.22*(1-t)**2)[:,None])+(lin(0xeafbe8)-lin(0x9fd6a8))*(.75*g(((u-.06*q) % 1)-.5+.44*1, .035)*sm(t*6)*sm((.9-t)*5))[:,None])
 
 # ---------- 게임 형식으로 내보내기
-face_parts(src, V, 1., (WIDE*.0413, 1.6392), (.0345, .0420), lambda P: (P[:,1] > 1.535) | ((P[:,1] > 1.492) & (np.abs(P[:,0]) < np.clip(.004+(P[:,1]-1.495)*1.3, 0, .046)) & (P[:,2] > np.where(P[:,1] < 1.505, -.050, -.080))), liner=1.25, wing=.25, brow=0x2f5b47)
+settle(('Hair', 'Lock', 'Ears', 'Braid'), top=.83)
+EYE = widen_eyes(src, V, (WIDE*.0413, 1.6392), .09, .034) # 눈머리를 안쪽으로 당겨 두 눈 사이를 좁힌다
+EYE = (EYE[0]+.0024, EYE[1]) # 눈동자가 눈머리에 몰리지 않게 가운데로
+face_parts(src, V, 1., EYE, (.0345, .0420), lambda P: (P[:,1] > 1.535) | ((P[:,1] > 1.492) & (np.abs(P[:,0]) < np.clip(.004+(P[:,1]-1.495)*1.3, 0, .046)) & (P[:,2] > np.where(P[:,1] < 1.505, -.050, -.080))), liner=1.25, wing=.25, brow=0x2f5b47)
 for nm in ('Hair', 'Lock', 'Braid', 'Ears'):
     for p in parts[nm]: add(nm, (H(p[0]), None), p[1], p[2])
 for nm in ('Shirt', 'Lower'):
