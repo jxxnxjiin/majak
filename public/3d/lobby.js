@@ -1,11 +1,11 @@
-/** 메인 화면. 꾸민 모습과 상대의 초상화는 대국 결과에도 쓴다. */
+/** 메인 화면. 고른 모습과 상대의 초상화는 대국 결과에도 쓴다. */
 import { button, el } from './hud.js';
+import { pickCharacters } from './picker.js';
 
-export function createLobby({ play, resume, learn, faces, names }) {
+export function createLobby({ play, resume, learn, faces, names, picks }) {
   const root = document.getElementById('lobby');
   const face = (i) => el('span', 'face', Object.assign(el('img'), { src: faces[i], alt: '' }));
-  const edit = el('a', 'link', '내 캐릭터 꾸미기');
-  edit.href = 'characters.html';
+  const edit = button('link', () => pickCharacters(picks, 0), '캐릭터 고르기');
   const options = { easy: '쉬움', normal: '보통', hard: '어려움' };
   const saved = localStorage.getItem('majak3d.level');
   let level = Object.hasOwn(options, saved) ? saved : 'normal';
@@ -24,7 +24,7 @@ export function createLobby({ play, resume, learn, faces, names }) {
     el('nav', '', go, levels, south, east,
       button('go', learn, '첫판 연습', el('small', '', '리치와 쯔모 · 3단계'))),
     el('section', 'me', face(0), el('b', '', '나'), edit),
-    el('section', 'cards', ...[1, 2, 3].map((i) => el('div', 'card', face(i), el('b', '', names[i]))),
+    el('section', 'cards', ...[1, 2, 3].map((i) => button('card', () => pickCharacters(picks, i), face(i), el('b', '', names[i]), el('small', '', '바꾸기'))),
       el('p', 'fine', '패를 클릭하거나 방향키로 고른 뒤 Enter를 누르세요. 터치 화면에서는 두 번 누르면 버립니다.'),
       el('p', 'fine', '화면을 드래그하거나 상대를 눌러 둘러보세요. 스페이스바를 누르면 정면을 봅니다.')),
   );

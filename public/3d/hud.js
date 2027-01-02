@@ -153,6 +153,7 @@ function open(closable, ...nodes) {
   if (!dialog.open) dialog.showModal();
 }
 export const closeDialog = () => dialog.close();
+export { open as showDialog };
 
 /** 하던 판을 버리고 새로 시작할지 */
 export function confirmNew(go) {

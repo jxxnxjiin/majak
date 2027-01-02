@@ -9,7 +9,7 @@ export async function load() {
 }
 
 export function createHead() {
-  return animeHead(model, { iris: '#cf2233', dark: '#2a0a10', hair: ['Hair', 'Lock'], bodyParts: parts, portrait: 1.25 });
+  return animeHead(model, { iris: '#80502f', dark: '#22110a', hair: ['Hair', 'Lock'], bodyParts: parts, portrait: 1.25 });
 }
 
 export function createBody(root, body) {

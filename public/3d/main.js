@@ -19,7 +19,7 @@ const fonts = Promise.race([
 
 await fonts;
 const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const me = loadMe() ?? { animal: 'owl' };
+const me = loadMe() ?? { animal: 'cat' };
 const stage = await createDisplay(me, calmMotion);
 const { canvas, look, home: HOME } = stage;
 const faces = [stage.myFace, ...SEATED.map(portraitOf)];
@@ -124,7 +124,7 @@ function clearTable() {
 }
 
 const lobby = createLobby({
-  names, faces,
+  names, faces, picks: [me.animal, ...SEATED],
   learn() {
     clearTable();
     document.body.dataset.mode = 'practice';
@@ -284,9 +284,18 @@ for (const type of ['pointercancel', 'lostpointercapture']) {
 }
 canvas.addEventListener('contextmenu', (e) => e.preventDefault()); // 터치로 꾹 누를 때 메뉴가 뜨지 않게
 
+/** 버림패를 내려다보거나 정면으로 돌아온다. 3D 에서만 쓴다 */
+function togglePeek() {
+  if (!stage.peek || document.body.dataset.mode === 'lobby') return;
+  const to = look.pitch < -0.8 ? HOME : stage.peek;
+  turnHead(to.yaw, to.pitch);
+  stage.saveLook();
+}
+document.getElementById('peek').onclick = () => { togglePeek(); canvas.focus({ preventScroll: true }); };
 addEventListener('keydown', (e) => {
   if (e.target.closest?.('button, dialog, summary, select, input, a, #helper')) return; // 버튼에 포커스가 있으면 버튼이 처리
   if (e.code === 'Space') { turnHead(HOME.yaw, HOME.pitch); stage.saveLook(); e.preventDefault(); }
+  if (e.code === 'KeyV' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) togglePeek();
   if (e.code === 'Enter') discardSelected();
   if (e.code === 'Escape') { const pass = state.ask?.legal.find((a) => a.type === 'pass'); if (pass) act(pass); }
   if (e.code !== 'ArrowLeft' && e.code !== 'ArrowRight') return;
