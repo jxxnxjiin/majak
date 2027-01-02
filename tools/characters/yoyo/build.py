@@ -124,7 +124,8 @@ strap('Lower',SX,wy,SHOE,14,25,0x35323e,1.6)
 
 # ---------- 게임 형식으로 내보내기
 TINT=lin(0xffe9e0)
-face_parts(src,V,TINT,(.04745,1.6365),(.0365,.0445),lambda P:(P[:,1]>1.535)|((P[:,1]>1.47)&(np.abs(P[:,0])<.052)&(P[:,2]>-.075)),inner=1.)
+EYE=widen_eyes(src,V,(.04745,1.6365),0.17,0.01)
+face_parts(src,V,TINT,EYE,(.0365,.0445),lambda P:(P[:,1]>1.535)|((P[:,1]>1.47)&(np.abs(P[:,0])<.052)&(P[:,2]>-.075)),inner=1.)
 for nm in('Hair','Fall','Lock'):
     for p in parts[nm]: add(nm,(H(p[0]),None),p[1],p[2])
 for nm in('Jacket','Shirt','Lapel','Gold','Ribbon'):

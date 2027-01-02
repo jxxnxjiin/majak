@@ -168,6 +168,14 @@ def flat_ears(src,V,x=.080):
     """동물 귀가 있는 인물은 사람 귀를 머리에 붙여 머리카락 밖으로 나오지 않게 한다"""
     P=src[0][1];k=(np.abs(P[:,0])>x)&(P[:,1]>1.545)&(P[:,1]<1.70)&(P[:,2]<.02)
     for Q in (P,*(v[0][1] for v in V.values())):Q[k,0]=np.sign(Q[k,0])*(x+.04*(np.abs(Q[k,0])-x))
+def widen_eyes(src,V,iris,k,pivot):
+    """눈 둘레만 가로로 k 만큼 늘린다. pivot 은 눈동자에서 바깥쪽으로 떨어진 기준점이라, 클수록 앞머리 쪽으로 더 길어진다. 늘린 뒤의 눈동자 자리를 돌려준다.
+    콧등과 귀는 움직이지 않는다"""
+    c=iris[0]+pivot
+    for S_ in (src,*V.values()):
+        for i,part in enumerate(S_):
+            P=part[1].copy();x=np.abs(P[:,0]);f=sm((.066-np.hypot(x-iris[0],(P[:,1]-iris[1])*1.1))/.040)*sm((x-.003)/.021)*sm((P[:,2]-.005)/.025);P[:,0]+=np.sign(P[:,0])*(x-c)*k*f;S_[i]=(part[0],P,*part[2:])
+    return iris[0]-pivot*k,iris[1]
 def widen(src,V,k):
     """얼굴을 가로로 k 배 넓힌다. 목으로 내려가며 원래 너비로 돌아온다"""
     for parts_ in (src,*V.values()):
@@ -302,7 +310,7 @@ def face_parts(src,V,tint,iris,iris_size,keep,lash=.55,flat=True,liner=1.3,wing=
     sub(hf&~lf,('happy','sad'),'Face');sub(lf,('blink','happy','sad'),'Lids')
     O=eye_hole(P,I,1,iris[0],iris[1]);o=O[np.abs(O[:,0]-iris[0])<iris_size[0]*.25];top_,low_=o[:,1].mean()-.0009,o[:,2].mean();remap=eyeliner(src,V,iris,liner,wing,inner)
     iris=(iris[0],(top_+low_)/2+.015*(top_-low_));iris_size=(iris_size[0],max(1.05*(top_-low_),1.12*iris_size[0])) # 눈을 낮추면 동공도 따라 내려와야 졸려 보이지 않는다
-    print('눈 높이 %.4f 눈동자 %.4f x %.4f, 가운데 %.4f'%(top_-low_,*iris_size,iris[1]))
+    print('눈 길이 %.4f 높이 %.4f 눈동자 %.4f x %.4f, 가운데 %.4f'%(np.ptp(O[:,0]),top_-low_,*iris_size,iris[1]))
     for k,(n,Q,J,D,_,tex) in enumerate(src[1:],1):
         T={m:H(V[m][k][1])-H(Q) for m in V}
         if n.startswith('Brows'):add('Lids',(H(Q),normals(Q,J)),J,D[:,:3]*.8 if brow is None else np.tile(lin(brow),(len(D),1)),None,T)

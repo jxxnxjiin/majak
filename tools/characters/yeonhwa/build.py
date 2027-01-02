@@ -169,7 +169,8 @@ for q in (-1, 1):
     loft('Flowers', [(float(Y(105)), .004, .004, tx, tz), (float(Y(109)), .0078, .0078, tx, tz), (float(Y(125)), .0095, .0095, tx, tz), (float(Y(141)), .0125, .0125, tx, tz), (float(Y(141.5)), .001, .001, tx, tz)], lambda u, t: lin(0xc42a30)*(.72+.36*(np.sin(u*2*np.pi*9) > 0))[:,None], 27, m=8)
 
 # ---------- 게임 형식으로 내보내기
-face_parts(src, V, 1., (WIDE*25*S, float(Y(125.0))), (0.0345, 0.0448), lambda P: (P[:,1] > 1.535) | ((P[:,1] > 1.455) & (np.abs(P[:,0]) < .050) & (P[:,2] > np.where(P[:,1] < 1.515, -.040, -.078))), .5, inner=1.)
+EYE = widen_eyes(src, V, (WIDE*25*S, float(Y(125.0))), .19, .010) # 요요와 같은 눈 길이
+face_parts(src, V, 1., EYE, (0.0345, 0.0448), lambda P: (P[:,1] > 1.535) | ((P[:,1] > 1.455) & (np.abs(P[:,0]) < .050) & (P[:,2] > np.where(P[:,1] < 1.515, -.040, -.078))), .5, inner=1.)
 mx, my = WIDE*32.2*S, float(Y(140.7)); near = (np.abs(P[:,0]-mx) < .02) & (np.abs(P[:,1]-my) < .02) & (P[:,2] > 0); mz = float(P[near][np.argmin(np.hypot(P[near,0]-mx, P[near,1]-my)), 2])
 ball('~Mole', (mx, my, mz), (.0015, .0015, .0011), 0x3a1a18, 10, 6); q = parts['Mole'][0]
 add('Face', (H(q[0]), None), q[1], q[2], None, {m: np.zeros_like(q[0]) for m in ('happy', 'sad')})

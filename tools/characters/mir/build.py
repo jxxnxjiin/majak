@@ -1,4 +1,4 @@
-"""비취 만들기. README.md 의 순서대로 실행한다. Blender 는 쓰지 않는다."""
+"""미르 만들기. README.md 의 순서대로 실행한다. Blender 는 쓰지 않는다."""
 import sys
 from pathlib import Path
 
@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from shared.anime import *
 
-OUT = HERE.parents[2]/'public/3d/characters/figures/bichwi/bichwi.glb'
+OUT = HERE.parents[2]/'public/3d/characters/figures/mir/mir.glb'
 src, V = fit(HERE)
 WIDE = 1.065
 widen(src, V, WIDE)
@@ -102,16 +102,16 @@ SHOE = [(-74,46,19,845,898), (-66,46,25,836,898), (-46,46,26,840,898), (-24,47,2
 shoe('Lower', X, Y, SHOE, GREEN, 0xf3ede2, 24, 30, 16, grow=1.2); strap('Lower', X, Y, SHOE, -24, -13, DEEP, 2.)
 for q in (-1, 1): ball('Lower', (float(X(q*(47+27.5))), float(Y(869)), float(X(-18))), (.004, .010, .010), 0xd9a441, 10, 8)
 
-# ---------- 머리카락: 결이 뻗치는 머리와 양갈래로 땋은 머리
+# ---------- 머리카락: 둥근 머리와 귀 옆에 고리로 만 땋은 머리
 BX, BY = X, Y; X, Y = HX, HY
 DARK, MID, LITE = lin(0x2c5542), lin(0x5f9270), lin(0x9bcfa6)
-cy, cz = 1.690, -.030; RX, RY = .128, 1.808-1.690
+cy, cz = 1.690, -.030; RX, RY = .123, 1.829-1.690
 def tone(a, y, edge=1.):
     w = a+.05*np.sin(5.3*a+.7)+.022*np.sin(17*a+2); k = np.clip((.5+.28*np.sin(24*w)+.15*np.sin(57*w+1.3))*.65+.35, 0, 1)*edge
     c = DARK+(MID-DARK)*k[:,None]; z = .005*np.sin(19*a+1); s = sm((y-1.742-z)/.003)*sm((1.764+1.4*z-y)/.003)*(np.sin(12*a+.8*np.sin(25*a)) > -.1); c = c+(LITE-c)*(.45*s*edge)[:,None]
     return c*(1-.28*sm((1.590-y)/.03)*(np.cos(a) < .2))[:,None]
 def dome(a, y, o=0):
-    k = np.sqrt(np.clip(1-(np.maximum(y-cy, 0)/RY)**2, 0, 1)); rz = np.where(np.cos(a) > 0, .147, .150); return (RX+o)*k*np.sin(a), y, cz+(rz+o)*k*np.cos(a)
+    k = np.sqrt(np.clip(1-(np.maximum(y-cy, 0)/RY)**2, 0, 1)); rz = np.where(np.cos(a) > 0, .147, .150); return (RX+o)*k*np.sin(a), y+o*np.clip((y-cy)/RY, 0, 1), cz+(rz+o)*k*np.cos(a) # 겹친 가닥만큼 위로도 부풀어 정수리가 납작해지지 않는다
 def drop(t, end, top=.40, start=.02):
     if np.ndim(end) == 0 and end > cy-.012: return cy+RY*np.cos((start+(1-start)*t)*np.arccos(np.clip((end-cy)/RY, -1, 1))) # 짧은 가닥은 머리 둘레까지 내려갔다 접히지 않게 그 자리에서 끝낸다
     return np.where(t < top, cy+RY*np.cos((start+(1-start)*t/top)*np.pi/2), cy+(end-cy)*np.clip((t-top)/(1-top), 0, 1))
@@ -128,10 +128,10 @@ def layer(n, a, lo, hi, of, fl, bend, thick, wide, start=0): # 위로 갈수록 
         c = (ed[i]+ed[i+1])/2; d = np.sign(c-np.pi+rng.uniform(-.5, .5)); b = bend*(.6+.8*rng.rand())*np.clip((min(c, two-c)-1.25)/.6, 0, 1); f = fl*(.5+rng.rand()); lift = of+.005*(i % 2)
         def path(a, t, o, end, d=d, b=b, f=f, lift=lift): return bob(a+d*b*np.clip((t-.45)/.55, 0, 1)**1.8, t, o+lift*sm(t*2), end, 0)if f == 0 else bob(a+d*b*np.clip((t-.45)/.55, 0, 1)**1.8, t, o+lift*sm(t*2)+f*np.clip((t-.6)/.4, 0, 1)**1.6, end)
         leaf('Hair', tone, path, ed[i]-wide, ed[i+1]+wide, float(Y(lo+(hi-lo)*rng.rand())), 6, 16, thick, .97, .5+.30*d, inner=True, ts=.44)
-layer(9, 1.75, 141, 152, .001, .004, .08, .007, .07)
-layer(13, 1.10, 116, 136, .005, .012, .16, .010, .08)
-layer(11, 1.10, 92, 114, .012, .016, .20, .012, .10)
-layer(9, 1.05, 70, 92, .016, .020, .22, .013, .11)
+layer(9, 1.75, 140, 149, .001, .002, .05, .007, .07)
+layer(12, 1.10, 124, 138, .005, .003, .07, .009, .09)
+layer(10, 1.10, 100, 118, .010, .004, .10, .010, .12)
+layer(8, 1.05, 76, 94, .013, .004, .12, .010, .15)
 def fr(a, t, o, end, bend=0):
     y = drop(t, end, .56, .03); a = a+bend*np.clip((t-.35)/.65, 0, 1)**1.7; return dome(a, y, .004+.010*sm(t*1.2)+o-.022*sm((1.73-y)/.07))
 for a0, a1, e, pt, of, b in ((-1.20,-.78,115,.3,.000,-.10), (-.98,-.52,105,.3,.009,-.16), (-.70,-.26,98,.35,.001,-.14), (-.40,-.04,113,.6,.011,.06), (-.16,.24,108,.5,.003,.08), (.10,.50,97,.7,.013,.20), (.38,.80,103,.7,.004,.16), (.66,1.04,107,.7,.011,.12), (.86,1.20,115,.7,.001,.08)):
@@ -144,36 +144,29 @@ for s_ in (-1, 1):
     for a0, a1, x0, dz, e in ((.98,1.36,.083,.016,145), (1.12,1.60,.094,-.006,136)):
         q = (a0, a1) if s_ > 0 else (a1, a0); leaf('Lock', tone, side(s_, x0, dz), q[0], q[1], float(Y(e)), 6, 18, .008, .95, .35, ts=.45)
 k = np.linspace(0, 1, 26) # 정수리의 둥근 잔머리
-for c0 in ([(-3,42,-16),(-9,31,-14),(-3,24,-6),(9,24,2),(20,31,8)], [(2,42,-14),(7,33,-10),(16,31,-4),(24,37,2)]):
+for c0 in ([(-3,33,-16),(-9,21,-14),(-3,13,-6),(9,13,2),(20,20,8)], [(2,33,-14),(7,23,-10),(16,21,-4),(24,27,2)]):
     c = np.array(c0, float); p = np.stack([np.interp(k, np.linspace(0, 1, len(c)), c[:,i]) for i in range(3)], 1)
     for _ in range(4): p[1:-1] = .25*p[:-2]+.5*p[1:-1]+.25*p[2:]
     tube('Hair', np.stack([X(p[:,0]), Y(p[:,1]), X(p[:,2])], 1), .0052*np.sin(np.pi*np.clip(.30+.70*k, 0, 1))**.8+.0003, 0x5f9270, 8)
 
-# 땋은 머리: 세 가닥을 엮어 어깨 앞으로 늘어뜨린다
-BP = np.array([(40,164,-38),(42,178,-27),(44,192,-6),(46,206,13),(48,224,23),(51,250,29),(53,285,30),(54,330,28)], float)
-def braid_path(t):
-    k = np.linspace(0, 1, 80); q = np.stack([np.interp(k, np.linspace(0, 1, len(BP)), BP[:,i]) for i in range(3)], 1)
-    for _ in range(25): q[1:-1] = .25*q[:-2]+.5*q[1:-1]+.25*q[2:]
-    return np.stack([np.interp(t, k, q[:,i]) for i in range(3)], 1)
+# 땋은 머리 고리: 세 가닥을 엮어 귀 옆에서 동그랗게 만다
 for q in (-1, 1):
-    k = np.linspace(0, 1, 64); c = braid_path(k); slim = 1.08-.30*k
+    C0 = np.array([q*.134, 1.574, -.020]); e1 = np.array([q*.86, 0, -.51]); e2 = np.array([0, 1., 0]); e3 = np.cross(e1, e2)
+    k = np.linspace(0, 1, 73); ph = k*two+np.pi/2
     for j in range(3):
-        th = two*(4.6*k+j/3); x = q*(c[:,0]+5.6*slim*np.sin(th)); z = c[:,2]+3.4*slim*np.sin(2*th)
-        tube('Braid', np.stack([BX(x), BY(c[:,1]), BX(z)], 1), .0135*slim, [0x4f8262, 0x5a8d6c, 0x467858][j], 7)
-    e = c[-1]; n_ = 14; k = np.linspace(0, 1, n_) # 끈 아래로 남은 머리 끝
-    for dx, ln, wd in ((-4, 44, .0085), (3, 52, .0100), (8, 38, .0075)): tube('Braid', np.stack([BX(q*(e[0]+dx*(.4+.9*k))), BY(e[1]+ln*k), BX(e[2]+2+2*np.sin(3*k))], 1), wd*np.sin(np.pi*np.clip(.35+.65*k, 0, 1))**.8+.0003, 0x4f8262, 7)
-    o_ = (float(BX(q*e[0])), float(BY(e[1]-1)), float(BX(e[2])))
-    ball('Braid', o_, (.0165, .0105, .0165), 0xd98748, 14, 8)
-    for d in (-1, 1): # 작은 주황 리본
+        th = two*(5*k+j/3); R1, R2 = .041+.0078*np.sin(th), .045+.0078*np.sin(th); n_ = .0056*np.sin(2*th)
+        tube('Braid', C0+(R1*np.cos(ph))[:,None]*e1+(R2*np.sin(ph))[:,None]*e2+n_[:,None]*e3, .0096, [0x4f8262, 0x5a8d6c, 0x467858][j], 7)
+    o_ = C0+.046*e2+np.array([q*.004, .004, .024]) # 고리를 묶은 주황 리본
+    for d in (-1, 1):
         def loop_(u, t, d=d):
-            a = u*two; px, qy = 12*t*np.cos(a)+11, 7.5*t*np.sin(a)*(.55+.45*np.clip((t*np.cos(a)+1)/1.4, 0, 1)); return o_[0]+d*BX(px), o_[1]-BX(qy-.25*px+1), o_[2]+.013+.008*np.sqrt(np.clip(1-t*t, 0, 1))
-        grid('Braid', 18, 5, loop_, lambda u, t: lin(ORANGE)*(1-.10*t)[:,None])
-        cloth('Braid', lambda u, t, o, d=d: (o_[0]+d*BX(2+9*t+(u-.5)*(5+7*t)), o_[1]-BX(3+34*t+4*(u-.5)*d*t), o_[2]+.016+.004*np.sin(np.pi*t)+o), 4, 6, ORANGE, 0xb9703f)
-    ball('Braid', (o_[0], o_[1], o_[2]+.018), (.0085, .0085, .007), 0xd98748, 10, 8)
+            a = u*two; px, qy = 11*t*np.cos(a)+10.5, 8.5*t*np.sin(a)*(.50+.50*np.clip((t*np.cos(a)+1)/1.4, 0, 1)); return o_[0]+d*q*e1[0]*X(px), o_[1]-X(qy-.25*px+1), o_[2]+d*q*e1[2]*X(px)+.006+.010*np.sqrt(np.clip(1-t*t, 0, 1))
+        grid('Braid', 20, 6, loop_, lambda u, t: lin(ORANGE)*(1-.14*g(t, .3))[:,None])
+        cloth('Braid', lambda u, t, o, d=d: (o_[0]+d*q*e1[0]*X(1+6*t+(u-.5)*(4+6*t)), o_[1]-X(3+14*t+3*(u-.5)*d*t), o_[2]+d*q*e1[2]*X(1+6*t)+.010+.005*np.sin(np.pi*t)+o), 4, 6, ORANGE, 0xb9703f)
+    ball('Braid', (o_[0], o_[1], o_[2]+.012), (.0085, .0085, .007), 0xd98748, 12, 8)
 
 # ---------- 옥빛 뿔
 for q in (-1, 1):
-    k = np.linspace(0, 1, 22); c = np.array([(33,68,8),(36,60,10),(39,48,15),(39.5,38,18),(37,28,18),(34,21,16)], float); p = np.stack([np.interp(k, np.linspace(0, 1, 6), c[:,i]) for i in range(3)], 1)
+    k = np.linspace(0, 1, 22); c = np.array([(33,60,8),(36,51,10),(39,39,15),(39.5,29,18),(37,19,18),(34,12,16)], float); p = np.stack([np.interp(k, np.linspace(0, 1, 6), c[:,i]) for i in range(3)], 1)
     for _ in range(5): p[1:-1] = .25*p[:-2]+.5*p[1:-1]+.25*p[2:]
     r = X(np.interp(k, [0, .2, .45, .75, .93, 1], [9.5, 10, 8.6, 5, 1.8, .2])); C0 = np.stack([X(q*p[:,0]), Y(p[:,1]), X(p[:,2])], 1)
     def horn(u, t):
