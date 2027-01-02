@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { relOf } from './layout.js';
 import { createTableView } from './tableView.js';
 import { createEffects } from './effects.js';
-import { createRiichiSticks, createRoom } from './room.js';
-import { CAST, defOf, portraitOf, SEATED } from './characters/index.js';
-import { createCharacter, drawPortraits, EYE, prepareFigures } from './characters/rig.js';
+import { createRiichiSticks, createRoom, stickPosition } from './room.js';
+import { CAST, portraitOf, SEATED } from './characters/index.js';
+import { createCharacter, EYE, prepareFigures } from './characters/rig.js';
 import * as hud from './hud.js';
 
 export async function createStage({ quality, theme, calmMotion, me, zoom }) {
@@ -30,6 +30,7 @@ export async function createStage({ quality, theme, calmMotion, me, zoom }) {
   const camera = new THREE.PerspectiveCamera(homeFov(), 1, 0.1, 60);
   camera.rotation.order = 'YXZ';
   const HOME = { yaw: 0, pitch: -0.44 };
+  const PEEK = { yaw: 0, pitch: -1 }; // 탁자 위로 몸을 숙여 버림패를 내려다본다
   const look = { ...HOME }; // 바라보려는 방향
   const targetCamera = camera.clone();
   const lookNow = { ...HOME }; // 실제 방향 (부드럽게 따라감)
@@ -45,7 +46,7 @@ export async function createStage({ quality, theme, calmMotion, me, zoom }) {
   }
   await prepareFigures(SEATED.map((id) => CAST[id]));
 
-  const myFace = me.animal ? portraitOf(me.animal) : drawPortraits(renderer, [defOf(me)]).me;
+  const myFace = portraitOf(me.animal);
 
   renderer.setPixelRatio(Math.min(devicePixelRatio, high ? 2 : 1));
 
@@ -54,7 +55,7 @@ export async function createStage({ quality, theme, calmMotion, me, zoom }) {
   setRiichiSticks([]);
   /** 사람은 동물보다 몸이 작아 크게 앉힌다. 맞은편은 멀어서 더 크게. 옆자리는 더 키우면 눈이 왼쪽 위 정보판에 가린다. 순서는 bots 와 같다 */
   const PERSON_SIZE = [1.15, 1.75, 1.15];
-  const bots = SEATED.map((id, i) => createCharacter(CAST[id], i + 1, undefined, CAST[id].figure || CAST[id].paint ? PERSON_SIZE[i] : 1)); // bots[rel - 1]
+  const bots = SEATED.map((id, i) => createCharacter(CAST[id], i + 1, undefined, CAST[id].figure ? PERSON_SIZE[i] : 1)); // bots[rel - 1]
   bots.forEach((b) => scene.add(b.root));
   addEventListener('resize', resize);
   resize();
@@ -62,9 +63,18 @@ export async function createStage({ quality, theme, calmMotion, me, zoom }) {
   const table = createTableView(scene, {
     quality,
     theme,
-    onDraw: (rel, point) => bots[rel - 1]?.reach(point, 0.42),
-    onDiscard(rel, point) {
-      bots[rel - 1]?.reach(point, 0.75);
+    onDraw(rel, point, pickup) {
+      const bot = bots[rel - 1];
+      bot?.reach(point, bot.id === 'myomyo' ? 2 * pickup : .42);
+    },
+    onMeld(rel, point, arrival) {
+      const bot = bots[rel - 1];
+      if (bot?.id === 'myomyo') bot.reach(point, 2 * arrival);
+    },
+    onDiscard(rel, point, riichi, arrival) {
+      const bot = bots[rel - 1];
+      if (bot?.id === 'myomyo') bot.reach(point, 2 * arrival, riichi && stickPosition(rel));
+      else bot?.reach(point, .75);
       for (const b of bots) b.watch(point);
       watchUntil = performance.now() + 510;
     },
@@ -161,7 +171,8 @@ export async function createStage({ quality, theme, calmMotion, me, zoom }) {
       watchUntil = 0;
       for (const b of bots) b.watch(turn && b.seat !== turn ? bots[turn - 1].headPosition() : null);
     }
-    bots.forEach((b) => b.update(calmMotion.matches ? 0 : t, dt));
+    // 묘묘가 패를 짚는 시각은 패 이동에 쓴 경과 시간과 맞춘다.
+    bots.forEach((b) => b.update(calmMotion.matches ? 0 : t, dt, b.id === 'myomyo' ? elapsed : dt));
     const f = 1 - Math.exp(-dt * 11);
     lookNow.yaw += (look.yaw - lookNow.yaw) * f;
     lookNow.pitch += (look.pitch - lookNow.pitch) * f;
@@ -169,12 +180,15 @@ export async function createStage({ quality, theme, calmMotion, me, zoom }) {
     shake = calmMotion.matches ? 0 : Math.max(0, shake - dt * 2.2);
     if (document.body.dataset.mode === 'lobby')
       camera.position.set(calmMotion.matches ? 0 : Math.sin(t * 0.16) * 1.6, 4.4, 9.6); // 문가에서 탁자를 바라본다
-    else
+    else {
+      // 낮은 자리에서는 버림패 윗면이 납작하게 보인다. 아래를 볼수록 몸을 탁자 위로 숙인다.
+      const lean = THREE.MathUtils.smoothstep(-lookNow.pitch, 0.55, 0.95);
       camera.position.set(
         EYE.x + Math.sin(t * 71) * 0.06 * shake ** 2,
-        EYE.y + Math.sin(t * 1.3) * 0.012 + Math.sin(t * 97) * 0.09 * shake ** 2,
-        EYE.z,
+        EYE.y + 2.4 * lean + Math.sin(t * 1.3) * 0.012 + Math.sin(t * 97) * 0.09 * shake ** 2,
+        EYE.z - 1.6 * lean,
       );
+    }
     if (calmMotion.matches) cut = null;
     if (cut) {
       const u = (now - cut.start) / cut.duration;
@@ -211,6 +225,7 @@ export async function createStage({ quality, theme, calmMotion, me, zoom }) {
     myFace,
     look,
     home: HOME,
+    peek: PEEK,
     zoom(value) {
       zoom = value;
     },

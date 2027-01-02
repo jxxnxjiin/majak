@@ -43,6 +43,7 @@ function view(o: ViewOpts): PlayerView {
     melds,
     handSizes: [13, 13, 13, 13],
     riichi: [0, 1, 2, 3].map((s) => (o.riichi ?? []).includes(s as Seat)),
+    doubleRiichi: false,
     doraIndicators: tiles(o.dora ?? '1s'),
     tilesLeft: o.tilesLeft ?? 60,
     rules: DEFAULT_RULES,

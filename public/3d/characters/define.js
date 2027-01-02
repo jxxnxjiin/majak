@@ -13,10 +13,6 @@ const COLORS = ['fur', 'light', 'coat', 'tie'];
  *   hint    버릇이 보일 때 나오는 설명
  *   face    (머리, kit) => 귀, 무늬, 입을 붙인다. 눈과 볼은 공통이다.
  * 선택
- *   paint   사람 얼굴 그림 (recipe.js 가 만든다). 있으면 공통 눈 대신 눈, 눈썹, 입을 그려 붙인다
- *   jaw     사람의 턱선 0 (둥근 얼굴) ~ 0.5 (갸름한 얼굴)
- *   nose    사람의 코 { height 높이, width 폭 }
- *   build   몸집 (1)
  *   figure  figures/ 의 통째로 만든 인물 이름. 있으면 face, hat, outfit 을 쓰지 않는다
  *   eyes    { gap 눈 사이 (0.29), height 높이 (0.05), size 크기 (1) }
  *   hat     (머리, kit) => 모자를 씌운다. null 이면 맨머리. 기본은 중산모
@@ -34,7 +30,7 @@ export function defineCharacter(def) {
   need(def.figure ? typeof def.figure === 'string' : typeof def.face === 'function', 'face 함수가 없습니다');
   for (const k of ['hat', 'outfit']) need(def[k] == null || typeof def[k] === 'function', `${k} 은(는) 함수이거나 null 이어야 합니다`);
   need(def.touch === undefined || (def.touch.length === 3 && def.touch.every(Number.isFinite)), 'touch 는 [x, y, z] 여야 합니다');
-  const known = ['id', 'name', 'colors', 'tell', 'hint', 'face', 'eyes', 'hat', 'outfit', 'touch', 'paint', 'jaw', 'nose', 'build', 'figure'];
+  const known = ['id', 'name', 'colors', 'tell', 'hint', 'face', 'eyes', 'hat', 'outfit', 'touch', 'figure'];
   for (const k of Object.keys(def)) need(known.includes(k), `모르는 설정 "${k}" (오타인지 확인하세요)`);
-  return Object.freeze({ hat: bowler, outfit: bowTie, jaw: 0.3, nose: { height: 0.15, width: 0.065 }, build: 1, ...def, eyes: { gap: 0.29, height: 0.05, size: 1, ...def.eyes } });
+  return Object.freeze({ hat: bowler, outfit: bowTie, ...def, eyes: { gap: 0.29, height: 0.05, size: 1, ...def.eyes } });
 }

@@ -146,13 +146,16 @@ export function shout(text) {
 const dialog = $('#dialog');
 // 국 결과를 Esc 로 닫으면 다음 국으로 넘어갈 방법이 없어지므로 막음
 dialog.addEventListener('cancel', (e) => { if (!dialog.dataset.closable) e.preventDefault(); });
+// 크롬은 Esc 를 거듭 누르면 막아도 닫는다. 버튼으로 닫은 게 아니면 다시 연다
+dialog.addEventListener('close', () => { if (!dialog.dataset.closable) dialog.showModal(); });
 
 function open(closable, ...nodes) {
   dialog.dataset.closable = closable ? '1' : '';
   dialog.replaceChildren(...nodes);
   if (!dialog.open) dialog.showModal();
 }
-export const closeDialog = () => dialog.close();
+export const closeDialog = () => { dialog.dataset.closable = '1'; dialog.close(); };
+export { open as showDialog };
 
 /** 하던 판을 버리고 새로 시작할지 */
 export function confirmNew(go) {

@@ -14,9 +14,8 @@ function validWaits(hand: Hand) {
 
 /** 일발, 뒷도라, 본장, 공탁 등은 제외한 기본 수입. 적5 외에 남은 패가 있으면 일반 5로 본다. */
 function points(v: PlayerView, hand: Hand, tile: TileId, tsumo: boolean, declaring: boolean) {
-  const mine = v.discards[v.seat];
   const riichi = declaring || v.riichi[v.seat];
-  const doubleRiichi = riichi && (declaring ? !mine.length : !!mine[0]?.riichi) && v.melds.every((m) => !m.length);
+  const doubleRiichi = declaring ? !v.discards[v.seat].length && v.melds.every((m) => !m.length) : v.doubleRiichi;
   const isDealer = v.seat === v.dealer;
   const score = scoreHand({
     concealed: [...hand.concealed, tile], melds: hand.melds, winTile: tile, isDealer,

@@ -89,21 +89,3 @@ export function batch(g){
  for(let child of g.children.slice())collect(child,new T.Matrix4());
  for(let [m,arr] of maps){let geo=mergeGeometries(arr);mesh(g,geo,m);arr.forEach(x=>x.dispose())}
 }
-
-// 숨쉴 때 무늬가 따라가도록 옷의 좌표를 쓴다.
-export function damask(m,amount=1){
- m.onBeforeCompile=shader=>{
-  shader.vertexShader='varying vec3 woven;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nwoven = position;');
-  shader.fragmentShader='varying vec3 woven;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
-   #include <color_fragment>
-   vec2 p=vec2(woven.x+woven.z*.38,woven.y)*36.;
-   float leaf=cos(p.y+sin(p.x*.8)*1.55)*cos(p.x+sin(p.y)*1.35);
-   float figure=smoothstep(.5,.68,leaf)-smoothstep(.75,.97,leaf);
-   float thread=sin(p.x*15.+p.y*18.)*sin(p.y*15.-p.x*18.);
-   float fade=1.-smoothstep(.04,.35,length(fwidth(p)));
-   diffuseColor.rgb *= 1.+${amount.toFixed(2)}*(.106*figure+.05*thread*fade);
-  `);
- };
- m.customProgramCacheKey=()=> 'damask'+amount;
- return m
-}

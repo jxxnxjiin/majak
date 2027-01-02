@@ -1,32 +1,22 @@
-import * as T from 'three';
-import { SCALE } from '../shared/seated.js';
-import { loadModel, modelHead, copyPart, seatedModel } from '../shared/model.js';
-import { outfit } from './costume.js';
+import { Group } from 'three';
+import { loadModel } from '../shared/model.js';
+import { animeBody, animeHead } from '../shared/anime.js';
 import { toy } from './toy.js';
 
+const parts = ['Jacket', 'Lower'];
 let model;
 
 export async function load() {
-  model = await loadModel(new URL('./yoyo.glb', import.meta.url), ['Lock', 'Fall']);
+  model = await loadModel(new URL('./yoyo.glb', import.meta.url), ['Lock', 'Fall', ...parts]);
 }
 
 export function createHead() {
-  return modelHead(model, { irisColor: '#414262', skin: 0xffcbd7, hair: 0x0a0f2a });
+  return animeHead(model, { iris: '#3f80c6', dark: '#0b1024', hair: ['Hair', 'Fall', 'Lock'], bodyParts: parts, portrait: 1.42 });
 }
 
-// 꾸미기에서 다시 고를 때 수만 개의 정점을 새로 계산하지 않는다.
-let jacket, prop;
 export function createBody(root, body) {
-  if (!jacket) {
-    prop = new T.Group();
-    toy(prop);
-    jacket = new T.Group();
-    jacket.rotation.y = Math.PI;
-    jacket.scale.setScalar(SCALE);
-    jacket.position.y = -4.7 * SCALE - .55;
-    outfit(jacket);
-  }
-  root.add(copyPart(prop));
-  body.add(copyPart(jacket));
-  return seatedModel(model, root, body, 0x12121b);
+  const prop = new Group();
+  toy(prop);
+  root.add(prop);
+  return animeBody(model, root, body, { parts, shoulder: [.631, 1.25], headAt: [0, 2.086, .088], hairSize: [.6, 1, .68], armGlow: .62 });
 }

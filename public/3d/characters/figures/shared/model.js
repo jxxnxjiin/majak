@@ -45,12 +45,24 @@ function iris(color) {
   return map;
 }
 
-export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .045], bodyParts = [], sway = [], glow = .115 }) {
+const irisColumn = { away: 0, turning: 1, watching: 2 };
+
+export function modelHead(model, {
+  irisColor, irisAtlas, makeIris = iris, skin, hair, sheen = [.017, .019, .045], bodyParts = [], sway = [], glow = .115, riichiSmile = .46,
+}) {
   const head = new T.Group(), inner = new T.Group();
   inner.rotation.y = Math.PI;
   head.add(inner);
-  const maps = { away: iris(irisColor), turning: iris('#ff9200'), watching: iris('#ff1c07') };
-  const eyes = new T.MeshBasicMaterial({ map: maps.away, side: T.DoubleSide, vertexColors: true });
+  const maps = irisAtlas ? null : { away: makeIris(irisColor), turning: makeIris('#ff9200'), watching: makeIris('#ff1c07') };
+  let column = 0;
+  const eyes = new T.MeshBasicMaterial({ map: irisAtlas ?? maps.away, side: T.DoubleSide, vertexColors: true });
+  // 눈동자 그림의 끝 색이 흰자로 늘어나 가로줄이 생기지 않게, 눈동자 원 밖은 흰자색으로 칠한다.
+  if (!irisAtlas) eyes.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .955, .925), smoothstep(.97, 1.03, 2. * distance(vMapUv, vec2(.5))));
+    `);
+  };
   const skeleton = new T.Skeleton([inner, inner]);
   const follow = spring(), swing = { value: 0 };
   const shapes = [], clock = { value: 0 };
@@ -120,13 +132,19 @@ export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .
   let mood, happy = 0, sad = 0;
   return {
     head,
+    skeleton,
     attach(body) {
       skeleton.bones[1] = new T.Group();
       body.add(skeleton.bones[1]);
       skeleton.boneInverses[1].makeRotationY(Math.PI).setPosition(head.position);
     },
     setMood(next) { mood = next; },
-    setGaze(gaze) { eyes.map = maps[gaze]; },
+    setGaze(gaze) {
+      if (irisAtlas) {
+        column = irisColumn[gaze];
+        irisAtlas.offset.x = column / 3;
+      } else eyes.map = maps[gaze];
+    },
     blink(t, dt, surprise, tension, confidence) {
       clock.value = t;
       const yaw = head.rotation.y + head.rotation.z;
@@ -134,9 +152,11 @@ export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .
       skeleton.bones[1].position.x = -swing.value;
       const map = eyes.map;
       map.repeat.setScalar(1 + surprise * .23);
-      map.offset.set(-.18 * head.rotation.y - surprise * .115, .19 * head.rotation.x - surprise * .115);
+      // 세 칸짜리 눈 그림은 첫 칸의 중심을 기준으로 확대하고 시선에 맞는 칸으로 옮긴다.
+      if (irisAtlas) map.offset.set((column - .074 * head.rotation.y - surprise * .115) / 3, .085 * head.rotation.x - surprise * .115);
+      else map.offset.set(-.18 * head.rotation.y - surprise * .115, .19 * head.rotation.x - surprise * .115);
       const damp = 1 - Math.exp(-9 * dt);
-      happy += ((mood === 'happy' ? 1 : .46 * confidence) - happy) * damp;
+      happy += ((mood === 'happy' ? 1 : riichiSmile * confidence) - happy) * damp;
       sad += ((mood === 'sad' ? 1 : .32 * tension) - sad) * damp;
       const blink = Math.max(.22 * tension, 1 - Math.abs(t % 3.7 - .09) / .09);
       for (const mesh of shapes) {
@@ -148,14 +168,15 @@ export function modelHead(model, { irisColor, skin, hair, sheen = [.017, .019, .
       }
     },
     dispose() {
-      for (const map of Object.values(maps)) map.dispose();
+      if (irisAtlas) irisAtlas.dispose();
+      else for (const map of Object.values(maps)) map.dispose();
       skeleton.dispose();
     },
   };
 }
 
 const down = new T.Vector3(0, -1, 0);
-function arm(model, root, side, shade) {
+function arm(model, root, side, shade, [xOffset, height], elbowPole) {
   const rig = clone(model.getObjectByName('Arm'));
   const mesh = rig.getObjectByName('Sleeve');
   mesh.geometry = mesh.geometry.clone();
@@ -193,11 +214,18 @@ function arm(model, root, side, shade) {
   const dir = new T.Vector3(), flat = new T.Vector3(), x = new T.Vector3(), basis = new T.Matrix4();
   return {
     skeleton,
-    place(body, target, grip, dt) {
+    place(body, target, grip, dt, pose, tilt) {
       mesh.morphTargetInfluences[0] = grip;
-      rig.position.copy(body.position);
-      rig.position.x += side * .744;
-      rig.position.y += 1.344;
+      rig.position.set(side * xOffset, height, 0).applyQuaternion(body.quaternion).add(body.position);
+      // 서 있는 전신에서는 팔을 펴서 내린다.
+      if (pose) {
+        for (const bone of [upper, elbow, fore, palm]) bone.rotation.set(0, 0, pose.arm);
+        elbow.position.set(0, -a, 0).applyQuaternion(upper.quaternion);
+        fore.position.copy(elbow.position);
+        palm.position.set(0, -a - b, 0).applyQuaternion(upper.quaternion);
+        palm.rotation.set(0, pose.hand, pose.arm, 'ZYX');
+        return;
+      }
       // 양팔을 같은 좌표계에서 풀고 어깨에서 좌우를 뒤집는다.
       wrist.subVectors(target, rig.position);
       wrist.x *= side;
@@ -208,7 +236,8 @@ function arm(model, root, side, shade) {
       wrist.copy(along).multiplyScalar(d);
       // 몸을 가로지를 때 팔꿈치를 재킷 앞으로 뺀다.
       const cross = T.MathUtils.smoothstep(-wrist.x, .1, 1.38);
-      pole.set(.84, -.88, .52 - 1.48 * cross);
+      pole.set(...elbowPole);
+      pole.z -= 1.48 * cross;
       pole.addScaledVector(along, -pole.dot(along)).normalize();
       const k = (a * a - b * b + d * d) / (2 * d);
       elbow.position.copy(along).multiplyScalar(k).addScaledVector(pole, Math.sqrt(Math.max(0, a * a - k * k)));
@@ -228,6 +257,8 @@ function arm(model, root, side, shade) {
       flat.addScaledVector(dir, -flat.dot(dir)).normalize();
       x.crossVectors(dir, flat);
       palm.quaternion.setFromRotationMatrix(basis.makeBasis(x, dir, flat));
+      if (tilt) palm.rotateX(tilt);
+      return palm;
     },
   };
 }
@@ -243,14 +274,15 @@ export function copyPart(template) {
   return part;
 }
 
-export function seatedModel(model, root, body, shade) {
+/** shoulder 어깨의 좌우 간격과 높이, elbowPole 팔꿈치가 벌어지는 방향 */
+export function seatedModel(model, root, body, shade, { shoulder = [.744, 1.344], elbowPole = [.84, -.88, .52] } = {}) {
   proxy(body, 0, .6, 1.2);
-  const arms = [-1, 1].map(side => arm(model, root, side, shade));
+  const arms = [-1, 1].map(side => arm(model, root, side, shade, shoulder, elbowPole));
   return {
     rest: [1.3, .15, 4],
     headAt: [0, 2.28, -.075],
     headScale: .86, // 어깨너비에 맞춘 머리 크기
-    place(i, target, grip, dt) { arms[i].place(body, target, grip, dt); },
+    place(i, target, grip, dt, pose, tilt) { return arms[i].place(body, target, grip, dt, pose, tilt); },
     dispose() { for (const a of arms) a.skeleton.dispose(); },
   };
 }

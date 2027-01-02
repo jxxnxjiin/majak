@@ -2,7 +2,6 @@
 import { drawBackdrop } from './venues.js';
 import { faceCanvas } from './faces.js';
 import { SEATED, portraitOf } from './characters/index.js';
-import { portrait } from './characters/portrait.js';
 import { plates, positionCenter } from './hud.js';
 import { handStrip, relOf, W, H, isRed } from './layout.js';
 
@@ -296,7 +295,7 @@ export async function createStage({ theme, me, zoom, calmMotion }) {
     canvas,
     home,
     look,
-    myFace: portrait(me),
+    myFace: portraitOf(me.animal),
     redraw,
     react,
     zoom(value) {
