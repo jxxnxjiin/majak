@@ -816,6 +816,8 @@ export interface PlayerView {
   handSizes: number[];
   /** 좌석별 리치 여부 (선언 포함) */
   riichi: boolean[];
+  /** 내 리치가 더블리치인가 (선언할 때 정해지고, 뒤에 누가 울어도 그대로) */
+  doubleRiichi: boolean;
   doraIndicators: TileId[];
   tilesLeft: number;
   /** 룰 (공개 정보. 봇의 점수 추정용) */
@@ -845,6 +847,7 @@ export function viewFor(s: RoundState, seat: Seat): PlayerView {
     melds: s.hands.map((h) => [...h.melds]),
     handSizes: s.hands.map((h) => h.concealed.length),
     riichi: s.seats.map((st) => st.riichi !== null),
+    doubleRiichi: s.seats[seat].riichi?.double ?? false,
     doraIndicators: doraIndicators(s.wall),
     tilesLeft: tilesLeft(s.wall),
     rules: s.config.rules,

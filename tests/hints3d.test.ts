@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startRound, viewFor, legalActions, visibleCounts, type PlayerView } from '../src/core/round.ts';
+import { applyAction, startRound, viewFor, legalActions, visibleCounts, type Action, type PlayerView } from '../src/core/round.ts';
 import { wallFromScenario } from '../src/core/scenario.ts';
-import { handDiscardOptions } from '../src/core/hand.ts';
-import { kindToString, parseTiles } from '../src/core/tiles.ts';
+import { handDiscardOptions, type Seat } from '../src/core/hand.ts';
+import { kindOf, kindToString, parseTiles } from '../src/core/tiles.ts';
 import { handHelp } from '../tools/3d/hints.ts';
 import { practice } from '../tools/3d/practice.ts';
 
@@ -96,4 +96,29 @@ test('3D 첫판 연습: 실제 합법 행동으로 北 타패, 發 리치, 8만 
     turns.push(action.type === 'discard' ? [kindToString(action.tile >> 2), !!action.riichi] : action.type);
   }
   assert.deepEqual(turns, [['4z', false], ['6z', true], 'tsumo']);
+});
+
+test('3D 도움말: 더블리치를 선언한 뒤 누가 울어도 예상 점수가 줄지 않는다', () => {
+  const wall = wallFromScenario({
+    hands: ['234m345p456s67s88m', '147m147p147s2345z', '99m258p258s23456z', '369m369p36s23456z'],
+    draws: '9m', dead: '11z77z9s',
+  });
+  let state = startRound({ seed: 1, wall }).state;
+  const act = (seat: Seat, type: Action['type']) => {
+    const action = legalActions(state, seat).find((a) => a.type === type && (a.type !== 'discard' || (!!a.riichi && kindToString(kindOf(a.tile)) === '9m')));
+    assert.ok(action, type);
+    state = applyAction(state, seat, action).state;
+  };
+  act(0, 'discard');
+  act(2, 'pon');
+  const v = viewFor(state, 0);
+  assert.equal(v.doubleRiichi, true);
+  assert.equal(viewFor(state, 1).doubleRiichi, false);
+  assert.ok(v.melds.some((m) => m.length));
+  const { waiting } = handHelp(v, null, null, false)!;
+  // 선언하기 직전에 본 점수와 같아야 한다
+  const start = startRound({ seed: 1, wall }).state, before = viewFor(start, 0);
+  const ask = { legal: legalActions(start, 0), hints: handDiscardOptions(before.hand, visibleCounts(before)) };
+  const declared = handHelp(before, ask, before.drawnTile, true)!;
+  assert.deepEqual(waiting.map((w) => w.ron), declared.waiting.map((w) => w.ron));
 });
