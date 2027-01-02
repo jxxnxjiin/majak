@@ -78,3 +78,8 @@ test('반장전 퍼징: 점수 총합 보존 (점수 + 공탁 = 100000), 반드�
     assert.equal(rec.final.riichiSticks, 0);
   }
 });
+
+test('서입: 친이 연짱해도 누구든 30000 이상이면 바로 종료', () => {
+  assert.ok(applyRoundResult(at(8, [24500, 30500, 22000, 23000]), ended(draw([0, 1, 2, 3]))).ended);
+  assert.ok(!applyRoundResult(at(8, [24500, 29500, 23000, 23000]), ended(draw([0, 1, 2, 3]))).ended);
+});

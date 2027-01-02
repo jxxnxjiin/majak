@@ -12,12 +12,21 @@ import { join } from 'node:path';
 import { parseKifu, type Kifu } from '../game/kifu.ts';
 import type { Seat } from '../core/hand.ts';
 
-export const SAVED_SESSION_VERSION = 1;
+/** 1 = 사람 1명 (humanSeat), 2 = 사람 여러 명 (humans) */
+export const SAVED_SESSION_VERSION = 2;
+
+/** 사람 자리 하나: 다시 접속할 때 쓰는 토큰과 누가 앉았는지 */
+export interface SavedHuman {
+  seat: Seat;
+  token: string;
+  joined: boolean;
+}
 
 export interface SavedSession {
   version: typeof SAVED_SESSION_VERSION;
   id: string;
-  humanSeat: Seat;
+  /** 사람 자리들. 첫 번째가 방장 */
+  humans: SavedHuman[];
   botDelayMs: number;
   /** 대국이 끝났으면 true (서버 시작 때 복원하지 않음) */
   ended: boolean;
@@ -104,11 +113,23 @@ export class FileSessionStore implements SessionStore {
 }
 
 export function parseSavedSession(json: string): SavedSession {
-  const r = JSON.parse(json) as Partial<SavedSession>;
-  if (r.version !== SAVED_SESSION_VERSION) throw new Error(`세션 파일 버전이 다름: ${r.version}`);
+  const r = JSON.parse(json) as Omit<Partial<SavedSession>, 'version'> & { version?: number; humanSeat?: unknown };
+  if (r.version === 1) {
+    // 옛 형식: 사람 1명. 토큰은 없음 → 세션이 새로 만든다 (사람 1명이면 토큰 없이도 붙을 수 있음)
+    if (![0, 1, 2, 3].includes(r.humanSeat as number)) throw new Error('humanSeat 가 이상함');
+    r.humans = [];
+  } else if (r.version !== SAVED_SESSION_VERSION) {
+    throw new Error(`세션 파일 버전이 다름: ${r.version}`);
+  } else if (
+    !Array.isArray(r.humans) ||
+    r.humans.length < 1 ||
+    !r.humans.every((h) => [0, 1, 2, 3].includes(h?.seat) && typeof h.token === 'string' && typeof h.joined === 'boolean')
+  ) {
+    throw new Error('humans 가 이상함');
+  }
   if (typeof r.id !== 'string' || !SAFE_ID.test(r.id)) throw new Error('세션 id 가 이상함');
-  if (![0, 1, 2, 3].includes(r.humanSeat as number)) throw new Error('humanSeat 가 이상함');
   if (typeof r.botDelayMs !== 'number') throw new Error('botDelayMs 없음');
   if (typeof r.ended !== 'boolean' || typeof r.updatedAt !== 'string') throw new Error('ended/updatedAt 없음');
-  return { ...(r as SavedSession), kifu: parseKifu(r.kifu) };
+  const { humanSeat: _, ...rest } = r;
+  return { ...(rest as SavedSession), version: SAVED_SESSION_VERSION, kifu: parseKifu(r.kifu) };
 }

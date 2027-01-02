@@ -53,3 +53,16 @@ test('parseClientMsg: 버전, 모양, 행동 필드 검사', () => {
   assert.match(parseClientMsg(null) as string, /객체/);
   assert.match(parseClientMsg([]) as string, /객체/);
 });
+
+test('parseClientMsg: 사람 수와 봇 강도 개수, join', () => {
+  const v = PROTOCOL_VERSION;
+  assert.equal(typeof parseClientMsg({ type: 'new', protocolVersion: v, humans: 2, bots: ['easy', 'hard'] }), 'object');
+  assert.match(parseClientMsg({ type: 'new', protocolVersion: v, humans: 2, bots: ['easy', 'hard', 'hard'] }) as string, /2개/);
+  assert.match(parseClientMsg({ type: 'new', protocolVersion: v, bots: ['easy'] }) as string, /3개/);
+  assert.match(parseClientMsg({ type: 'new', protocolVersion: v, humans: 5 }) as string, /1~4/);
+  assert.equal(typeof parseClientMsg({ type: 'new', protocolVersion: v, humans: 4, bots: [] }), 'object');
+  assert.equal(typeof parseClientMsg({ type: 'join', protocolVersion: v, sessionId: 'x', name: '친구' }), 'object');
+  assert.match(parseClientMsg({ type: 'join', protocolVersion: v }) as string, /sessionId/);
+  assert.match(parseClientMsg({ type: 'join', protocolVersion: v, sessionId: 'x', name: 3 }) as string, /name/);
+  assert.match(parseClientMsg({ type: 'hello', protocolVersion: v, token: 3 }) as string, /token/);
+});

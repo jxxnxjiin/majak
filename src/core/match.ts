@@ -100,7 +100,8 @@ export function applyRoundResult(m: MatchState, ended: RoundState): MatchState {
   const maxIndex = rules.westExtension ? last + 4 : last;
   if (!ended_ && m.roundIndex >= last) {
     const reached = Math.max(...scores) >= rules.targetScore;
-    if (renchan) {
+    if (reached && m.roundIndex > last) ended_ = true; // 서입 뒤에는 연짱이어도 바로 종료
+    else if (renchan) {
       if (reached && rules.agariYame && ranking(scores)[0] === dealer) ended_ = true;
     } else if (reached || roundIndex > maxIndex) {
       ended_ = true;

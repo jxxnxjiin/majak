@@ -18,21 +18,27 @@ import type { MatchLength } from '../core/match.ts';
 import type { Kifu } from '../game/kifu.ts';
 import { isBotLevel, type BotLevel } from '../players/ruleBot.ts';
 
-/** 메시지 모양이 바뀌면 올린다. 1 = M5, 2 = M7 (event, welcome, 룰 옵션) */
-export const PROTOCOL_VERSION = 2;
+/** 메시지 모양이 바뀌면 올린다. 1 = M5, 2 = M7 (event, welcome, 룰 옵션), 3 = 멀티플레이 LAN (사람 여러 명: join, 토큰, lobby) */
+export const PROTOCOL_VERSION = 3;
 
 // ---------- 클라이언트 → 서버 ----------
 
 export type ClientMsg =
-  /** 접속 직후. 예전 세션 id 가 있으면 이어서 */
-  | { type: 'hello'; protocolVersion: number; sessionId?: string }
-  /** 새 대국. rules 는 기본 룰에서 바꿀 것만. bots = 봇 자리(좌석 순, 사람 자리 빼고 3개)의 강도 */
-  | { type: 'new'; protocolVersion: number; seed?: string; length?: MatchLength; rules?: Partial<RuleConfig>; bots?: BotLevel[] }
+  /** 접속 직후. 예전 세션 id 와 자리 토큰이 있으면 그 자리에 다시 붙는다 (사람 1명 세션은 토큰 없이도 됨) */
+  | { type: 'hello'; protocolVersion: number; sessionId?: string; token?: string }
+  /**
+   * 새 대국. rules 는 기본 룰에서 바꿀 것만. humans = 사람 수 (기본 1, 보낸 사람이 방장이고 0번 자리).
+   * seed 는 혼자 칠 때만.
+   * bots = 봇 자리(좌석 순, 사람 자리 빼고 4 - humans 개)의 강도. name = 방장 이름
+   */
+  | { type: 'new'; protocolVersion: number; seed?: string; length?: MatchLength; rules?: Partial<RuleConfig>; humans?: number; bots?: BotLevel[]; name?: string }
+  /** 다른 사람이 만든 방의 빈 사람 자리에 앉기. 답으로 session (토큰 포함) 이 온다 */
+  | { type: 'join'; protocolVersion: number; sessionId: string; name?: string }
   /** ask 에 대한 답. legal 중 하나여야 함 */
   | { type: 'action'; action: Action }
-  /** 국 결과 화면에서 다음 국으로 */
+  /** 국 결과 화면에서 다음 국으로 (사람 전원이 눌러야 넘어감) */
   | { type: 'next' }
-  /** 디버그 설정. botDelayMs = 봇 생각 시간 (0~5000ms), showBotReasons = 봇 판단 이유를 로그에 (치트) */
+  /** 디버그 설정 (방장만). botDelayMs = 봇 생각 시간 (0~5000ms), showBotReasons = 봇 판단 이유를 로그에 (치트) */
   | { type: 'config'; botDelayMs?: number; showBotReasons?: boolean }
   /** 저장된 패보 목록 요청 */
   | { type: 'kifuList' }
@@ -81,6 +87,18 @@ export interface RoundEndInfo {
   matchEnded: boolean;
 }
 
+/** 자리 하나의 현황 */
+export interface LobbySeat {
+  seat: Seat;
+  name: string;
+  kind: 'human' | 'bot';
+  level: BotLevel | null;
+  /** 사람 자리에 누가 앉았나 (봇은 항상 true) */
+  joined: boolean;
+  /** 지금 화면이 붙어 있나 (봇은 항상 true) */
+  connected: boolean;
+}
+
 export interface KifuListItem {
   id: string;
   updatedAt: string;
@@ -115,8 +133,16 @@ export interface ReplayFrame {
 export type ServerMsg =
   /** 접속 직후 한 번. 기본 룰은 새 대국 화면의 초기값용 */
   | { type: 'welcome'; protocolVersion: number; defaultRules: RuleConfig }
-  /** levels = 좌석별 봇 강도 (사람 자리는 null) */
-  | { type: 'session'; id: string; seat: Seat; names: string[]; levels: Array<BotLevel | null>; botDelayMs: number; showBotReasons: boolean }
+  /**
+   * 자리에 붙음. token = 이 자리로 다시 접속할 때 hello 에 실을 값 (저장해 둘 것).
+   * levels = 좌석별 봇 강도 (사람 자리는 null). hostSeat = 설정을 바꿀 수 있는 방장 자리
+   */
+  | {
+      type: 'session'; id: string; seat: Seat; token: string; hostSeat: Seat; humanSeats: Seat[];
+      names: string[]; levels: Array<BotLevel | null>; botDelayMs: number; showBotReasons: boolean;
+    }
+  /** 자리 현황. 누가 들어오거나 나갈 때, 국 결과 화면에서 누가 다음을 눌렀을 때. started = 첫 국 시작함 */
+  | { type: 'lobby'; seats: LobbySeat[]; started: boolean; waitingNext: Seat[] }
   /** 판에서 일어난 일 (남의 쯔모패는 가림). 바로 뒤에 바뀐 view 가 온다 */
   | { type: 'event'; event: PublicEvent }
   /** 판 상태가 바뀔 때마다 */
@@ -148,13 +174,19 @@ export function parseClientMsg(raw: unknown): ClientMsg | string {
   const m = raw as Record<string, unknown>;
   switch (m.type) {
     case 'hello':
-    case 'new': {
+    case 'new':
+    case 'join': {
       if (m.protocolVersion !== PROTOCOL_VERSION) return `protocol-mismatch: 클라이언트 ${String(m.protocolVersion)}, 서버 ${PROTOCOL_VERSION}`;
-      if (m.type === 'hello') return optString(m.sessionId) ? (m as ClientMsg) : 'sessionId 는 문자열';
+      if (m.type === 'hello') return optString(m.sessionId) && optString(m.token) ? (m as ClientMsg) : 'sessionId/token 은 문자열';
+      if (!optString(m.name)) return 'name 은 문자열';
+      if (m.type === 'join') return typeof m.sessionId === 'string' ? (m as ClientMsg) : 'sessionId 가 필요함';
       if (!optString(m.seed)) return 'seed 는 문자열';
       if (m.length !== undefined && m.length !== 'east' && m.length !== 'south') return `length 는 east/south: ${String(m.length)}`;
       if (m.rules !== undefined && (typeof m.rules !== 'object' || m.rules === null || Array.isArray(m.rules))) return 'rules 는 객체';
-      if (m.bots !== undefined && !(Array.isArray(m.bots) && m.bots.length === 3 && m.bots.every(isBotLevel))) return 'bots 는 easy/normal/hard 3개';
+      if (m.humans !== undefined && !(isInt(m.humans) && m.humans >= 1 && m.humans <= 4)) return 'humans 는 1~4';
+      if (m.seed && ((m.humans as number | undefined) ?? 1) > 1) return '사람이 둘 이상이면 seed 를 정할 수 없음 (정한 사람이 패산을 알게 됨)';
+      const nBots = 4 - ((m.humans as number | undefined) ?? 1);
+      if (m.bots !== undefined && !(Array.isArray(m.bots) && m.bots.length === nBots && m.bots.every(isBotLevel))) return `bots 는 easy/normal/hard ${nBots}개`;
       return m as ClientMsg;
     }
     case 'action': {

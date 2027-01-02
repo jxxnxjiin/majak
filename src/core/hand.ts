@@ -45,12 +45,16 @@ export function handDiscardOptions(h: Hand, visible?: readonly number[]) {
   return discardOptions(concealedCounts(h), h.melds.length, visible);
 }
 
-/** 텐파이일 때 대기패 (13장 기준). 4장 다 쥔 패는 대기로 치지 않음. */
+/** 텐파이일 때 대기패 (13장 기준). 부로까지 합쳐 내가 4장 다 쓴 패는 대기로 치지 않음. */
 export function waits(h: Hand): Kind[] {
   const c = concealedCounts(h);
   if (shanten(c, h.melds.length) !== 0) return [];
-  return ukeire(c, h.melds.length).map((u) => u.kind);
+  const all = countsFromTiles([...h.concealed, ...h.melds.flatMap((m) => m.tiles)]);
+  return ukeire(c, h.melds.length).map((u) => u.kind).filter((k) => all[k] < 4);
 }
+
+/** 기다릴 패가 남아 있는 텐파이. 리치와 유국 판정용 */
+export const isTenpai = (h: Hand): boolean => waits(h).length > 0;
 
 export function addTile(h: Hand, t: TileId): Hand {
   return { ...h, concealed: [...h.concealed, t] };

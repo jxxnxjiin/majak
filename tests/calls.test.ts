@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startRound, legalActions, viewFor, type Action, type RoundState } from '../src/core/round.ts';
+import { sameAction, startRound, legalActions, viewFor, type Action, type RoundState } from '../src/core/round.ts';
 import { wallFromScenario, type Scenario } from '../src/core/scenario.ts';
-import { kindOf } from '../src/core/tiles.ts';
+import { kindOf, parseTiles } from '../src/core/tiles.ts';
 import { doraIndicators, tilesLeft } from '../src/core/wall.ts';
 import { playRound, replayRound } from '../src/game/playRound.ts';
 import { RandomBot } from '../src/players/testBots.ts';
 import { SimpleBot } from '../src/players/simpleBot.ts';
-import type { Seat } from '../src/core/hand.ts';
+import { waits, type Seat } from '../src/core/hand.ts';
 import { act, checkInvariants, discardKind, kindOfStr, passAll, tileIn, tsumogiri, turnSeat, types } from './helpers.ts';
 
 const start = (sc: Scenario): RoundState => startRound({ seed: 0, wall: wallFromScenario(sc) }).state;
@@ -132,6 +132,30 @@ test('가깡 → 창깡, 동순 후리텐은 내 타패로 해제', () => {
   checkInvariants(s);
 });
 
+test('일발: 가깡을 창깡하면 붙고, 창깡 없이 깡이 성립하면 사라진다', () => {
+  // 좌석1 이 5s 대기로 리치한 직후 좌석2 가 5s 를 가깡
+  let s = start({
+    hands: [N0, '123m456p789m46s11z', '258m369m147p255s2z', '258m134679p4567z'],
+    draws: '5s9p9p9p5s',
+  });
+  s = act(s, 0, { type: 'discard', tile: tileIn(s, 0, '5s') });
+  s = act(s, 1, { type: 'pass' });
+  s = act(s, 2, legalActions(s, 2).find((a) => a.type === 'pon')!);
+  s = discardKind(s, '2z');
+  s = tsumogiri(s);
+  s = tsumogiri(s);
+  s = act(s, 1, legalActions(s, 1).find((a) => a.type === 'discard' && a.riichi && kindOf(a.tile) === kindOfStr('9p'))!);
+  s = passAll(s);
+  s = act(s, 2, legalActions(s, 2).find((a) => a.type === 'kakan')!);
+
+  const r = result(act(s, 1, { type: 'ron' }));
+  assert.ok(r.type === 'win');
+  assert.deepEqual([r.wins[0].flags.chankan, r.wins[0].flags.ippatsu], [true, true]);
+
+  const passed = act(s, 1, { type: 'pass' });
+  assert.equal(passed.seats[1].riichi?.ippatsu, false);
+});
+
 test('리치: 텐파이 유지 타패만 선언 가능, 이후 쯔모기리만, 더블리치·일발 쯔모', () => {
   let s = start({ hands: ['123m456p789s1122z', '369m147p258s3456z', '258m369p258s3467z', '258m147p147s3567z'], draws: '9m9p9p9p1z' });
   const riichi = legalActions(s, 0).filter((a): a is Extract<Action, { type: 'discard' }> => a.type === 'discard' && a.riichi === true);
@@ -205,4 +229,38 @@ test('퍼징: 랜덤 봇만 200국 (울기/깡/리치 난무), 불변 조건 + �
     riichis += rec.final.seats.filter((st) => st.riichi).length;
   }
   assert.ok(melds > 100 && kans > 10 && riichis > 10, `울기 ${melds}, 깡 ${kans}, 리치 ${riichis} — 퍼징이 충분히 다양해야 함`);
+});
+
+test('내가 네 장 다 쓴(안깡 포함) 패만 기다리면 텐파이가 아님: 리치 불가', () => {
+  const ankan = { type: 'ankan' as const, tiles: [17, 18, 19, 16] };
+  const hand = { concealed: parseTiles('46m123p789s11z', new Set()), melds: [ankan] };
+  assert.deepEqual(waits(hand), []);
+  let s = start({ hands: ['55546m123p789s11z', '147m147p147s2345z', '289m258p258s2345z', '369m369p36s23456z'], draws: '5m', dead: '9m' });
+  s = act(s, 0, legalActions(s, 0).find((a) => a.type === 'ankan')!);
+  assert.ok(!legalActions(s, 0).some((a) => a.type === 'discard' && a.riichi && kindOf(a.tile) === kindOfStr('9m')));
+});
+
+test('안깡은 국사가 아니면 론할 수 없으니 후리텐도 안 걸림', () => {
+  let s = start({ hands: ['5555m19p19s12345z', '234p456p234s67m88s', '147m147p147s2345z', '369m369p36s23456z'], dead: '8m', draws: '7z' });
+  s = act(s, 0, legalActions(s, 0).find((a) => a.type === 'ankan')!);
+  assert.ok(!viewFor(s, 1).furiten);
+  s = act(s, 0, { type: 'discard', tile: tileIn(s, 0, '8m') });
+  assert.ok(types(s, 1).includes('ron'));
+});
+
+test('두 명 이상이 깡 네 번이면 다음 타패는 론만 가능하고, 아니면 사깡유국', () => {
+  let s = start({
+    hands: ['111222333m99p1s9s', '4444m147p147s234z', '258p258s2345677z', '369p369s1235566z'],
+    draws: '1m', dead: '2m3m1z7z',
+  });
+  for (let i = 0; i < 3; i++) s = act(s, 0, legalActions(s, 0).find((a) => a.type === 'ankan')!);
+  s = passAll(act(s, 0, legalActions(s, 0).find((a) => a.type === 'discard' && kindOf(a.tile) === kindOfStr('1s'))!));
+  s = act(s, 1, legalActions(s, 1).find((a) => a.type === 'ankan')!);
+  s = act(s, 1, { type: 'discard', tile: tileIn(s, 1, '7z') });
+  const r = result(s);
+  assert.ok(r.type === 'ryuukyoku' && r.reason === 'suukaikan');
+});
+
+test('행동 비교는 종류까지 본다', () => {
+  assert.ok(!sameAction({ type: 'discard', tile: 76 }, { type: 'discard:76' } as unknown as Action));
 });
