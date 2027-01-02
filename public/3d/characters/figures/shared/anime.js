@@ -79,33 +79,44 @@ const animeIris = (dark) => (color) => {
   return map;
 };
 
+/** 목의 한 점이 몸을 따르는 정도. 턱은 머리에, 옷깃 속은 몸에 붙는다. 앞쪽은 턱 바로 아래에서, 뒤쪽은 더 위에서 시작한다 */
+function neckWeight(y, z) {
+  const front = T.MathUtils.smoothstep(z, -.05, .25);
+  return T.MathUtils.smoothstep(-y, .2 + .155 * front, .46 + .07 * front);
+}
+
 /**
  * tools/characters/shared/anime.py 로 만든 모델의 머리.
- * iris 눈동자 색, dark 눈동자의 어두운 색, hair 머리카락 메시 이름 (제 색으로 hairGlow 만큼 더 밝힌다), bodyParts 몸에 붙는 메시, portrait 초상화 확대
+ * iris 눈동자 색, dark 눈동자의 어두운 색, hair 머리카락 메시 이름 (제 색으로 hairGlow 만큼 더 밝힌다), bodyParts 몸에 붙는 메시, portrait 초상화 확대,
+ * hang 위쪽만 고개를 따르고 아래는 몸에 남는 긴 머리
  */
-export function animeHead(model, { iris, dark, hair, hairGlow = .8, bodyParts, portrait }) {
+export function animeHead(model, { iris, dark, hair, hairGlow = .8, bodyParts, portrait, hang = [] }) {
   const face = modelHead(model, { makeIris: animeIris(dark), irisColor: iris, skin: 0, hair: 0, bodyParts });
-  const inner = face.head.children[0], old = face.head.getObjectByName('Face'), pos = old.geometry.attributes.position;
+  const inner = face.head.children[0];
   // 고개를 숙여도 목이 깃을 뚫지 않게 목 아래는 몸을 따른다.
-  const index = [], weight = [];
-  for (let i = 0; i < pos.count; i++) {
-    const w = T.MathUtils.smoothstep(-pos.getY(i), .3, .56) * T.MathUtils.smoothstep(.2 - pos.getZ(i), 0, .15);
-    index.push(0, 1, 0, 0);
-    weight.push(1 - w, w, 0, 0);
-  }
-  old.geometry.setAttribute('skinIndex', new T.Uint16BufferAttribute(index, 4));
-  old.geometry.setAttribute('skinWeight', new T.Float32BufferAttribute(weight, 4));
-  const skin = new T.SkinnedMesh(old.geometry, old.material);
-  skin.name = 'Face';
-  skin.frustumCulled = false;
-  skin.castShadow = skin.receiveShadow = true;
-  skin.raycast = () => {};
-  // 표정 값을 공용 코드와 같이 쓴다.
-  skin.morphTargetDictionary = old.morphTargetDictionary;
-  skin.morphTargetInfluences = old.morphTargetInfluences;
-  skin.bind(face.skeleton, new T.Matrix4());
-  inner.remove(old);
-  inner.add(skin);
+  const split = (name, bodyWeight) => {
+    const old = face.head.getObjectByName(name), pos = old.geometry.attributes.position, index = [], weight = [];
+    for (let i = 0; i < pos.count; i++) {
+      const w = bodyWeight(pos.getY(i), pos.getZ(i));
+      index.push(0, 1, 0, 0);
+      weight.push(1 - w, w, 0, 0);
+    }
+    old.geometry.setAttribute('skinIndex', new T.Uint16BufferAttribute(index, 4));
+    old.geometry.setAttribute('skinWeight', new T.Float32BufferAttribute(weight, 4));
+    const skin = new T.SkinnedMesh(old.geometry, old.material);
+    skin.name = name;
+    skin.frustumCulled = false;
+    skin.castShadow = skin.receiveShadow = true;
+    skin.raycast = () => {};
+    // 표정 값을 공용 코드와 같이 쓴다.
+    skin.morphTargetDictionary = old.morphTargetDictionary;
+    skin.morphTargetInfluences = old.morphTargetInfluences;
+    skin.bind(face.skeleton, new T.Matrix4());
+    inner.remove(old);
+    inner.add(skin);
+  };
+  split('Face', neckWeight);
+  for (const name of hang) split(name, (y) => T.MathUtils.smoothstep(-y, .2, .68));
   // 카메라가 위에서 내려다봐 앞머리가 눈을 덮으므로 얼굴을 조금 들어 둔다.
   inner.rotation.x = .13;
   for (const mesh of [...inner.children]) {

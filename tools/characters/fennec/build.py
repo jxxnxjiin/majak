@@ -61,7 +61,7 @@ def tail(u, t):
     y, cx, w, d, cz = smooth_rows([(478,0,3,3,-78), (495,2,20,20,-92), (530,8,45,42,-112), (570,15,60,56,-122), (610,22,62,60,-124), (650,27,48,48,-119), (685,29,27,27,-113), (708,28,12,12,-109), (722,25,1,1,-106)], t, 3); a = u*two
     k = 1+.035*np.sin(a*9+6*t)*sm(t*4); return X(cx+w*k*np.sin(a)), Y(y+4*np.sin(a*5)*np.sin(np.pi*t)), X(cz+d*k*np.cos(a))
 def tail_color(u, t):
-    edge_ = .60+.045*np.abs(((u*11) % 1)*2-1)+.02*np.sin(u*two*3); return np.where((t > edge_)[:,None], lin(0x5d4848), lin(0xefd6bb)*(1-.10*(np.sin(u*two*9+6*t) < -.5))[:,None])
+    edge_ = .60+.045*np.abs(((u*11) % 1)*2-1)+.02*np.sin(u*two*3); return np.where((t > edge_)[:,None], lin(0x5d4848), lin(0xf4dfc8)*np.ones((len(u), 1)))
 grid('Lower', 66, 66, tail, tail_color, crisp=True)
 
 # ---------- 점퍼: 앞이 열린 통
@@ -96,14 +96,10 @@ def hood(u, t):
     def curve(p):
         p0, p1, p2, p3 = p[np.maximum(i-1, 0), n], p[i, n], p[i+1, n], p[np.minimum(i+2, 5), n]
         return .5*(2*p1+(p2-p0)*f+(2*p0-5*p1+4*p2-p3)*f*f+(3*p1-p0-3*p2+p3)*f**3)
-    r, y = curve(pr), curve(ph); return X(r*np.sin(a)*1.02), Y(y+3*np.sin(a*6)*b*t), X(-9+r*np.cos(a)*(.80+.18*b))
+    r, y = curve(pr), curve(ph); side = np.where(u < .5, 1, -1); k = sm(np.minimum(u, 1-u)/.17); w = t-.5 # 끝은 깃처럼 좁아져 지퍼에 닿는다
+    x0, y0, z0 = r*np.sin(a)*1.02, y+3*np.sin(a*6)*b*t, -9+r*np.cos(a)*(.80+.18*b); x1, y1, z1 = side*(33+7*w), 296+10*w, 42+4*np.sin(np.pi*t)-6*w
+    bow_ = np.sin(np.pi*k)*(1-k); return X(x0*k+x1*(1-k)), Y(y0*k+y1*(1-k)), X(z0*k+z1*(1-k)+14*bow_)
 grid('Coat', 64, 20, hood, lambda u, t: lin(YELLOW)*(1-.20*g(t-1, .22)-.18*g(t, .07))[:,None])
-
-k = np.linspace(0, 1, 30)
-for q in (-1, 1): # 후드에서 지퍼까지 이어지는 둥근 단
-    c = np.array([(20,237,16),(25,243,19),(30,254,24),(34,267,30),(37,281,35),(37,297,38),(35,315,40)], float); c = np.stack([np.interp(k, np.linspace(0, 1, 7), c[:,i]) for i in range(3)], 1)
-    for _ in range(8): c[1:-1] = .25*c[:-2]+.5*c[1:-1]+.25*c[2:]
-    tube('Coat', np.stack([X(q*c[:,0]), Y(c[:,1]), X(c[:,2])], 1), X(5.4*(1-.35*k)*np.minimum(1, .5+4*k)), YELLOW, 10)
 
 # ---------- 머리카락
 DARK, MID, LITE = lin(0xdcb79c), lin(0xfbe9d5), lin(0xffffff)
@@ -117,7 +113,7 @@ def dome(a, y, o=0):
 def drop(t, end, top=.34, start=.05):
     return np.where(t < top, cy+RY*np.cos((start+(1-start)*t/top)*np.pi/2), cy+(end-cy)*np.clip((t-top)/(1-top), 0, 1))
 # 두피를 머리색으로
-P = skin[1]; w = np.maximum(sm((P[:,1]-1.700)/.006), sm((-P[:,2]-.048*sm((1.625-P[:,1])/.03))/.012)*sm((P[:,1]-1.548)/.012)); skin[3][:,:3] = skin[3][:,:3]*(1-w[:,None])+DARK*w[:,None]
+P = skin[1]; w = np.maximum(sm((P[:,1]-1.700)/.006), sm((-P[:,2]-.048*sm((1.625-P[:,1])/.03))/.012)*sm((P[:,1]-1.598)/.014)); skin[3][:,:3] = skin[3][:,:3]*(1-w[:,None])+DARK*w[:,None]
 def bob(a, t, o, end, flare=0): # 목 쪽으로 오므라들었다가 끝이 밖으로 뻗친다
     y = drop(t, end); e = np.clip((t-.62)/.38, 0, 1); return dome(a, y+.36*flare*e**3, .003+o-.030*sm((1.66-y)/.12)+flare*e**2.2)
 under = lambda u: (2*u-1)*np.pi

@@ -82,12 +82,13 @@ loft('Dress', [(float(Y(y)), float(X(w)), float(X(w+1)), 0, float(X(-9))) for y,
 for q in (-1, 1):
     grid('Dress', 8, 8, lambda u, t, q=q: (X(q*(1+15*u+5*t*(1-u))), Y(199-3*u+(17-9*u)*t), X(11-9*u**1.6+7*t+1.5*np.sin(np.pi*t))), 0xf3e0d2, flip=q > 0)
 # 가슴 리본과 초승달 브로치
-chest_z = lambda x, y: 45-.006*np.abs(x)**2*.9+.03*(y-250)
-bow('Dress', (0, 251, .012), 47, 23, 7, chest_z, WINE, WINE_D, .04)
+def chest_z(x, y): # 망토 겉면을 따라간다. 리본 끝이 천 속으로 들어가지 않게
+    w, h, c = rows_at(CP, np.clip(y, 203, 292)); return c+h*np.sqrt(np.clip(1-(np.asarray(x, float)/w)**2, 0, 1))
+bow('Dress', (0, 251, .0155), 47, 23, 7, chest_z, WINE, WINE_D, .04)
 for q in (-1, 1):
     cloth('Dress', lambda u, t, o, q=q: (X(q*(4+20*t+(u-.5)*(12+18*t))), Y(262+(40+6*q*(u-.5)*2*-q)*t), X(47+3*np.sin(np.pi*t)+1.5*np.cos(np.pi*(u-.5)))+.012+o), 8, 10, WINE, WINE_D)
 def crescent(u, t, o=0): # 초승달: 바깥 원과 안쪽으로 밀린 원 사이
-    a = .55+(two-1.5)*u; r0 = np.array([0, 0]); p = np.stack([12.5*np.cos(a), 12.5*np.sin(a)], 1); b = .9+(two-2.2)*u; q = np.stack([5+8.6*np.cos(b), 3+8.6*np.sin(b)], 1); v = p*(1-t)[:,None]+q*t[:,None]; return X(v[:,0]-1), Y(250-v[:,1]), X(57.5+2.2*np.sin(np.pi*t))+.006+o
+    a = .55+(two-1.5)*u; r0 = np.array([0, 0]); p = np.stack([12.5*np.cos(a), 12.5*np.sin(a)], 1); b = .9+(two-2.2)*u; q = np.stack([5+8.6*np.cos(b), 3+8.6*np.sin(b)], 1); v = p*(1-t)[:,None]+q*t[:,None]; return X(v[:,0]-1), Y(250-v[:,1]), X(chest_z(0, 250)+12.8+2.*np.sin(np.pi*t))+.006+o
 grid('Dress', 34, 6, crescent, GOLD, ink=.5)
 
 # ---------- 다리와 구두
@@ -111,7 +112,7 @@ def cap(u, t):
 def cap_color(u, t):
     a = (2*u-1)*np.pi; y = cap(u, t)[1]; k = .5+.5*np.sin(84*(y+.10*np.abs(np.sin(a)))+.5); low = sm((1.63-y)/.05)*(np.cos(a) < .2); return (DARK+(MID-DARK)*(.55+.45*k)[:,None])*(1-.35*g(np.pi-np.abs(a), .03))[:,None]*(1-.16*low)[:,None]
 grid('Hair', 84, 28, cap, cap_color, flip=True)
-P = skin[1]; a = np.arctan2(P[:,0], P[:,2]-cz); w = sm((P[:,1]-hem(a)-.002)/.008)*((np.abs(P[:,0]) < .084) | (P[:,1] > 1.690)); w = np.maximum(w, sm((-.055-P[:,2])/.01)*sm((P[:,1]-1.568)/.012))
+P = skin[1]; a = np.arctan2(P[:,0], P[:,2]-cz); w = sm((P[:,1]-hem(a)-.026)/.008)*((np.abs(P[:,0]) < .084) | (P[:,1] > 1.690))
 skin[3][:,:3] = skin[3][:,:3]*(1-w[:,None])+DARK*w[:,None]
 # 일자에 가까운 앞머리
 def front_dome(a, y, o=0):

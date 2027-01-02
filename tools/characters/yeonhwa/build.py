@@ -38,7 +38,7 @@ def dress(u, t):
     return X(w*np.sin(a)), Y(py), X(c+h*np.cos(a))
 def dress_color(u, t):
     k = t*(len(D)-1); py = np.interp(k, np.arange(len(D)), D[:,0]); w, h, c = row(py); a = u*2*np.pi; x = w*np.sin(a); z = c+h*np.cos(a)
-    yoke = np.where(np.cos(a) > 0, py < front(x), py < rear(x)); hole = ((py-248)/35)**2+((z+9)/20)**2 < 1
+    yoke = np.where(np.cos(a) > 0, py < front(x), py < rear(x)); hole = ((py-248)/36.5)**2+((z+9)/21.5)**2 < 1
     col = np.where(yoke[:,None], lin(BLACK), lin(RED)*(1-.16*g(py-362, 10)[:,None]*(np.abs(np.sin(a*3))[:,None])))
     return np.where((hole & (np.abs(np.sin(a)) > .6))[:,None], lin(0xffd9c8), col)
 grid('Dress', 86, 66, dress, dress_color, crisp=True)
@@ -51,7 +51,8 @@ trim([(-26,249),(-34,258),(-39,266),(-42,280),(-41,300),(-37,320),(-34,340),(-36
 b = np.linspace(0, 2*np.pi, 40)
 for q in (-1, 1): # 민소매 둘레
     py, z = 248+36*np.cos(b), -9+21*np.sin(b); w, h, c = row(py); x = w*np.sqrt(np.clip(1-((z-c)/h)**2, .05, 1))
-    tube('Trim', np.stack([q*(X(x)+.002), Y(py), X(z)], 1), .0032, GOLD, 5)
+    tube('Trim', np.stack([q*(X(x)+.002), Y(py), X(z)], 1), .0044, GOLD, 7)
+    ball('~Dress', (q*.098, 1.418, X(-9)), (.022, .060, .033), 0xffd9c8, 16, 12) # 진동 안쪽의 살
 # 깃: 앞이 트인 세운 깃
 neck = lambda a: 180+20*np.clip(1-np.abs(a)/.95, 0, 1)**1.3
 def collar(u, t, o=0):
@@ -108,14 +109,14 @@ def dome(a, y, o=0, low=True):
 # 뒤통수를 감싸는 머리: 귀 위와 뒤를 지나 목덜미에서 뾰족하게 모인다
 def hem(a): a = np.abs(a); return np.interp(a, [0,.75,1.15,1.45,1.75,2.1,2.7,np.pi], [1.765,1.735,1.695,1.672,1.622,1.576,1.568,1.566])
 def cap(u, t):
-    a = (2*u-1)*np.pi; y = hem(a)+(cy+TOP-hem(a))*np.cos(t*np.pi/2); flow = np.sin(150*(y+.10*np.abs(np.sin(a)))); o = .0022*flow*sm(t*5)*np.where(np.cos(a) < .2, 1, .3)
+    a = (2*u-1)*np.pi; y = hem(a)+(cy+TOP-hem(a))*np.cos(t*np.pi/2); flow = np.sin(92*(y+.10*np.abs(np.sin(a)))); o = .0022*flow*sm(t*5)*np.where(np.cos(a) < .2, 1, .3)
     return dome(a, y, o)
 def cap_color(u, t):
-    a = (2*u-1)*np.pi; x, y, z = cap(u, t); k = .5+.5*np.sin(150*(y+.10*np.abs(np.sin(a)))+.5); part = g(np.abs(np.pi-np.abs(a)), .035)
+    a = (2*u-1)*np.pi; x, y, z = cap(u, t); k = .5+.5*np.sin(92*(y+.10*np.abs(np.sin(a)))+.5); part = g(np.abs(np.pi-np.abs(a)), .035)
     return (DARK+(MID-DARK)*(.30+.62*k)[:,None])*(1-.45*part)[:,None]
 grid('Hair', 96, 34, cap, cap_color, flip=True)
 # 두피를 머리색으로 칠해 가닥 사이로 살이 비치지 않게 한다
-P = skin[1]; a = np.arctan2(P[:,0], P[:,2]-cz); w = sm((P[:,1]-hem(a)-.002)/.008)*((np.abs(P[:,0]) < .084) | (P[:,1] > 1.672)); w = np.maximum(w, sm((-.055-P[:,2])/.01)*sm((P[:,1]-1.568)/.012))
+P = skin[1]; a = np.arctan2(P[:,0], P[:,2]-cz); w = sm((P[:,1]-hem(a)-.026)/.008)*((np.abs(P[:,0]) < .084) | (P[:,1] > 1.672))
 skin[3][:,:3] = skin[3][:,:3]*(1-w[:,None])+DARK*w[:,None]
 def sweep(name, pts, width, off, thick, n=6, m=18, ph=0): # 도안의 정면 좌표로 그린 가닥을 머리 겉면에 얹는다
     p0, p1, p2 = (np.array(p, float) for p in pts)

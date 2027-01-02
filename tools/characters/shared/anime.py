@@ -25,7 +25,12 @@ def fit(here):
         return mood, load(work/mood/'Body_Fitted.glb')
     with ThreadPoolExecutor(4) as pool:
         V = dict(pool.map(one, ('rest', 'blink', 'happy', 'sad')))
-    return V.pop('rest'), V
+    rest=V.pop('rest');step=faces['moods']['blink']['blink']
+    while len(V['blink'][0][1])!=len(rest[0][1]): # 눈을 많이 감으면 눈 둘레에 면이 늘어 이어지지 않는다. 덜 감은 얼굴에서 이어 계산한다
+        step*=.7;part=f'blink_{step:.3f}';faces['moods'][part]=dict(faces['moods']['blink'],blink=step);V['blink']=one(part)[1]
+    k=faces['moods']['blink']['blink']/step
+    if k>1:V['blink']=[(n,Q[1]+(P[1]-Q[1])*k if len(P[1])==len(Q[1]) else P[1],*P[2:]) for (n,*_),P,Q in zip(rest,V['blink'],rest)]
+    return rest,V
 
 
 # ---------- GLB 읽기와 도형
@@ -233,6 +238,7 @@ def smooth_lids(src,V,iris,rounds=3):
             if it==rounds-1:worst.append(max(np.abs(plan['rest',h][2]-plan['rest',h][1])[3:-3].max() for h in ('up','lo')))
             for m,S_ in sets.items():
                 (xu,yu,fu),(xl,yl,fl)=plan[m,'up'],plan[m,'lo']
+                if m=='blink':fu=fl=(fu+fl)/2 # 감은 눈은 위아래가 한 줄에서 만난다
                 for part in S_:
                     if part[0]!='Connected_skin' and not part[0].startswith('Sclera'):continue
                     Q=part[1];a=np.where((Q[:,0]*q>xu.min()-.006)&(Q[:,0]*q<xu.max()+.006)&(np.abs(Q[:,1]-iris[1])<.05)&(Q[:,2]>0))[0];x,y=Q[a,0]*q,Q[a,1]
@@ -242,7 +248,7 @@ def smooth_lids(src,V,iris,rounds=3):
     print('눈꺼풀 남은 흔들림 %.2f mm'%(1000*max(worst)))
 def eyeliner(src,V,iris,weight=1.,wing=.27,lift=.050,ink=0x0b0812):
     """눈 모양에 맞춘 매끈한 아이라인. 눈꺼풀 선을 낮은 차수의 곡선으로 맞춰 도안에서 딴 점의 흔들림을 없앤다"""
-    P,I=src[0][1],src[0][2];M={'rest':P,**{m:V[m][0][1] for m in V}}
+    P,I=src[0][1],src[0][2];M={'rest':P,**{m:V[m][0][1] for m in V}};remap={}
     for q in (-1,1):
         O=eye_hole(P,I,q,iris[0],iris[1]);O=O[2:-2];xs=O[:,0];xi,xo=xs[0],xs[-1];u=(xs-xi)/(xo-xi);pick=np.linspace(0,len(xs)-1,30).round().astype(int);u=u[pick]
         front=np.where((np.abs(P[:,0]*q-iris[0])<.07)&(np.abs(P[:,1]-iris[1])<.06)&(P[:,2]>.0))[0]
@@ -260,6 +266,10 @@ def eyeliner(src,V,iris,weight=1.,wing=.27,lift=.050,ink=0x0b0812):
             shape[m]=f
         mid=(up['blink'][:,1]+lo['blink'][:,1])/2;inner_=(u>.06)&(u<.94);bow=np.linalg.lstsq(np.stack([1+0*u,u,u*u],1)[inner_],mid[inner_],rcond=None)[0]
         depth_=np.linalg.lstsq(np.stack([1+0*u,u,u*u],1)[inner_],np.maximum(up['blink'],lo['blink'])[inner_,2],rcond=None)[0];xb=shape['blink']['up'][0]
+        def move(m,x,y,z,back,u=u,up=up,lo=lo,xi=xi,xo=xo,dep=depth_): # 뜬 눈의 한 점이 표정 m 에서 가는 곳. 위아래 눈꺼풀 사이의 비율을 지킨다
+            k=((x-xi)/(xo-xi)).clip(0,1);a0,b0=np.interp(k,u,up['rest'][:,1]),np.interp(k,u,lo['rest'][:,1]);a1,b1=np.interp(k,u,up[m][:,1]),np.interp(k,u,lo[m][:,1]);f=((y-b0)/np.maximum(a0-b0,.005)).clip(-.25,1.25)
+            zz=np.stack([1+0*k,k,k*k],1)@dep-back if m=='blink' else z-.0004;return np.c_[x,b1+f*(a1-b1),zz]
+        remap[q]=move
         def ribbon(m,v,t,which):
             cx,cy_,cz=shape[m][which];w=v.clip(0,1);ext=(v-1).clip(0);L=xo-xi
             x=cub(w)[:,:2]@cx;y=base(w)@cy_;z=cub(w)@cz
@@ -277,7 +287,8 @@ def eyeliner(src,V,iris,weight=1.,wing=.27,lift=.050,ink=0x0b0812):
         for which,n,mm,end in (('up',46,5,1+wing),('lo',34,3,1.)):
             g_u,g_t=np.meshgrid(np.linspace(0,1,n+1)**.9*end,np.linspace(0,1,mm+1));g_u=g_u.ravel();g_t=g_t.ravel();R=ribbon('rest',g_u,g_t,which);J=gridI(n,mm);nz=np.cross(R[J[:,1]]-R[J[:,0]],R[J[:,2]]-R[J[:,0]])[:,2].sum();J=J if nz>0 else J[:,::-1]
             add('Lids',(H(R),normals(R,J)),J,np.tile(lin(ink),(len(R),1)),None,{m:H(ribbon(m,g_u,g_t,which))-H(R) for m in V})
-def face_parts(src,V,tint,iris,iris_size,keep,lash=.55,flat=True):
+    return remap
+def face_parts(src,V,tint,iris,iris_size,keep,lash=.55,flat=True,liner=1.3,wing=.27,brow=None):
     """얼굴, 눈꺼풀, 눈. 눈동자는 게임에서 그리므로 흰자에 그 자리(uv)만 적는다"""
     P,I,C=src[0][1],src[0][2],src[0][3][:,:3]*tint; N=normals(P,I); hf=keep(P)[I].all(1)
     nose(P,C)
@@ -285,32 +296,30 @@ def face_parts(src,V,tint,iris,iris_size,keep,lash=.55,flat=True):
     def sub(f,ms,name):
         u,inv=np.unique(I[f],return_inverse=True);Q=H(P[u]);lip=(P[u][:,2]>.03)*sm((.040-np.abs(P[u][:,0]))/.012)*sm((.0165-np.abs(P[u][:,1]-1.5745))/.006);add(name,(Q,N[u]),inv.reshape(-1,3),np.c_[C[u],1-lip],None,{m:H(V[m][0][1][u])-Q for m in ms})
     sub(hf&~lf,('happy','sad'),'Face');sub(lf,('blink','happy','sad'),'Lids')
-    O=eye_hole(P,I,1,iris[0],iris[1]);o=O[np.abs(O[:,0]-iris[0])<iris_size[0]*.25];top_,low_=o[:,1].mean()-.0009,o[:,2].mean();eyeliner(src,V,iris,1.3)
+    O=eye_hole(P,I,1,iris[0],iris[1]);o=O[np.abs(O[:,0]-iris[0])<iris_size[0]*.25];top_,low_=o[:,1].mean()-.0009,o[:,2].mean();remap=eyeliner(src,V,iris,liner,wing)
     iris=(iris[0],(top_+low_)/2+.015*(top_-low_));iris_size=(iris_size[0],max(1.05*(top_-low_),1.12*iris_size[0])) # 눈을 낮추면 동공도 따라 내려와야 졸려 보이지 않는다
     print('눈 높이 %.4f 눈동자 %.4f x %.4f, 가운데 %.4f'%(top_-low_,*iris_size,iris[1]))
     for k,(n,Q,J,D,_,tex) in enumerate(src[1:],1):
         T={m:H(V[m][k][1])-H(Q) for m in V}
-        if n.startswith('Brows'):add('Lids',(H(Q),normals(Q,J)),J,D[:,:3]*(lash if n[0]=='L' else .8),None,T)
+        if n.startswith('Brows'):add('Lids',(H(Q),normals(Q,J)),J,D[:,:3]*.8 if brow is None else np.tile(lin(brow),(len(D),1)),None,T)
         if n.startswith('Sclera'):
             q=-1 if n.endswith('R') else 1;uv=np.stack([.5+(Q[:,0]-q*iris[0])/iris_size[0],.5+(Q[:,1]-iris[1])/iris_size[1]],1);top=sm((Q[:,1]-iris[1]-.004)/.009)
             # 눈동자 자리를 원래 눈동자 판이 있던 깊이까지 내밀어, 비스듬히 봐도 눈동자가 보이게 한다. flat 이면 눈동자가 놓이는 곳을 평평하게 펴 옆에서 휘어 보이지 않게 한다
             d=next(p[1] for p in src if p[0]=='Iris'+n[6:]);f_=np.linalg.lstsq(np.c_[d[:,:2],np.ones(len(d))],d[:,2],rcond=None)[0];e=np.hypot(uv[:,0]-.5,uv[:,1]-.5)*2
             gap=np.c_[Q[:,:2],np.ones(len(Q))]@f_-Q[:,2];Q0=Q;white=np.ones((len(Q),3))*(1-.34*top)[:,None]*np.array([1,.985,.99])
             out_=(.40 if flat else .85)*np.maximum(0,gap)*(sm((1.25-e)/.45) if flat else sm((1.25-e)/.4));Q=Q.copy();Q[:,2]+=out_
-            for m,back in (('blink',1.15),('happy',.6),('sad',.5)):T[m]=T[m]-np.stack([0*out_,0*out_,out_*K*back],1) # 눈을 감을 때는 도로 들어가 눈꺼풀을 뚫지 않는다
+            to=lambda X_,back:{m:(H(remap[q](m,q*X_[:,0],X_[:,1],X_[:,2],back)*[q,1,1])-H(X_)) for m in V}
+            if flat:T=to(Q,.0062)
             add('Eyes',(H(Q),normals(Q,J)),J,white,np.full((len(Q),2),.02) if flat else uv,T)
-            if flat:iris_disc(Q0,J,T,f_,(q*iris[0],iris[1]),iris_size,out_)
-def iris_disc(Q,J,T,plane,c,size,pushed):
+            if flat:iris_disc(Q0,J,lambda X_:to(X_,.0050),f_,(q*iris[0],iris[1]),iris_size)
+def iris_disc(Q,J,to,plane,c,size):
     """눈동자를 반듯한 원판으로 따로 놓고 눈이 뜬 모양대로 자른다. 휘어진 흰자에 그리면 옆에서 눈동자가 휘어 보인다"""
     n,m,R=32,9,1.05;u,t=np.meshgrid(np.linspace(0,1,n+1),np.linspace(0,1,m+1));a=u.ravel()*2*np.pi;r=t.ravel()*R
     D=np.stack([c[0]+size[0]/2*r*np.cos(a),c[1]+size[1]/2*r*np.sin(a)],1);I=gridI(n,m)
     A,B_,C_=(Q[J[:,v],:2] for v in (0,1,2));den=(B_[:,1]-C_[:,1])*(A[:,0]-C_[:,0])+(C_[:,0]-B_[:,0])*(A[:,1]-C_[:,1]);ok=np.abs(den)>1e-12;A,B_,C_,den=A[ok],B_[ok],C_[ok],den[ok]
     d=D[:,None]-C_[None];w0=((B_[:,1]-C_[:,1])*d[...,0]+(C_[:,0]-B_[:,0])*d[...,1])/den;w1=((C_[:,1]-A[:,1])*d[...,0]+(A[:,0]-C_[:,0])*d[...,1])/den
     inside=((w0>-.02)&(w1>-.02)&(w0+w1<1.02)).any(1);I=I[inside[I].any(1)]
-    P=np.c_[D,np.c_[D,np.ones(len(D))]@plane+.0006];near=((D[:,None]-Q[None,:,:2])**2).sum(2);k=np.argsort(near,1)[:,:5];w=1/(np.take_along_axis(near,k,1)+1e-8);w/=w.sum(1,keepdims=True)
-    T={h:(v[k]*w[...,None]).sum(1) for h,v in T.items()};depth=(Q[k,2]*w).sum(1)
-    T['blink'][:,2]=(depth-P[:,2])*K-.03 # 감을 때는 흰자와 함께 눈꺼풀 뒤로 숨는다
-    for h,f in (('happy',.35),('sad',.3)):T[h][:,2]=(depth-P[:,2])*K*f
+    P=np.c_[D,np.c_[D,np.ones(len(D))]@plane+.0006];T=to(P)
     shade=(1-.34*sm((D[:,1]-c[1]-.004)/.009))[:,None]*np.array([1,.985,.99]);uv=np.c_[.5+r*np.cos(a)/2,.5+r*np.sin(a)/2];N=np.tile([0,0,1.],(len(P),1))
     used,inv=np.unique(I,return_inverse=True);add('Eyes',(H(P[used]),N[used]),inv.reshape(-1,3),np.ones((len(used),3))*shade[used],uv[used],{h:v[used] for h,v in T.items()})
 def arm_out(Q,I): # 팔의 축에서 바깥으로
@@ -322,8 +331,8 @@ def sleeve(rows,col,n=24):
     u,t=np.meshgrid(np.linspace(0,1,n+1),np.linspace(0,1,m+1));u=u.ravel();t=t.ravel();l=np.interp(t,k,R[:,0]);r=np.interp(t,k,R[:,1]);b=u*2*np.pi
     r=r+.010*(np.sin(l*19+2*np.sin(b))*g(l-UP,.24)+.5*np.sin(l*27+b)*g(l-WR+.25,.2))*(r>.14)
     Q=np.stack([r*np.sin(b),-l,r*np.cos(b)*1.05],1);add('Sleeve',(Q,None),arm_out(Q,gridI(n,m)),np.tile(lin(col),(len(Q),1)),None,None,weights(Q[:,1]))
-def arm_skin(src,C,bare=False,hand=.74,thick=.92):
-    """기본 몸의 왼손(bare 면 팔 전체)을 아래로 곧게 편다. 엄지는 -X, 손바닥은 +Z"""
+def arm_skin(src,C,bare=False,hand=.74,thick=.92,start=None):
+    """기본 몸의 왼손(bare 면 팔 전체)을 아래로 곧게 편다. 엄지는 -X, 손바닥은 +Z. start: 소매에 가려지는 위쪽을 이 길이부터만 남긴다"""
     P,I=src[0][1],src[0][2]
     c1=P[(P[:,0]>.36)&(P[:,0]<.44)&(P[:,1]>.7)].mean(0);c0=P[(P[:,0]>.30)&(P[:,0]<.34)&(P[:,1]>.8)].mean(0)
     a=(c1-c0)/np.linalg.norm(c1-c0);ac=np.array([0,0,1.])-a*a[2];ac/=np.linalg.norm(ac);bk=np.cross(ac,a);bk*=np.sign(bk[0])
@@ -340,11 +349,13 @@ def arm_skin(src,C,bare=False,hand=.74,thick=.92):
         e=np.linspace(top,wrist,13);mid=(e[1:]+e[:-1])/2;q=[[np.ptp(v[(t>=p)&(t<=r)])/2+v[(t>=p)&(t<=r)].min() for p,r in zip(e,e[1:])] for v in (x,z)]
         x=x-np.interp(t,mid,q[0]);z=z-np.interp(t,mid,q[1]);f=sm((t-wrist+.16)/.16);r=K*(thick*(1-f)+hand*f)
         y=np.where(t<wrist,-.05+(t-top)*(WR+.05)/(wrist-top),WR+(t-wrist)*K*hand)
-        z=z*(1+.55*sm((1.15-y)/1.1));x=x*(1+.10*sm((1.15-y)/1.1))
+        z=z*(1+.55*sm((1.15-y)/1.1));x=x*(1+.10*sm((1.15-y)/1.1));top_=np.sqrt(np.clip(1-((.15-y)/.215)**2,.0,1));top_=np.where(y<.15,top_,1);x=x*top_;z=z*top_
         cap=np.percentile(np.hypot(x,z)[(y>.02)&(y<.16)],60)*K*thick*.97;n,m=18,10;U,V_=np.meshgrid(np.linspace(0,1,n+1),np.linspace(0,1,m+1));U=U.ravel()*2*np.pi;V_=V_.ravel()*np.pi
-        q_=np.stack([cap*np.sin(V_)*np.sin(U),cap*np.cos(V_)-.07,cap*np.sin(V_)*np.cos(U)],1);add('Sleeve',(q_,None),gridI(n,m),np.c_[np.tile(C[u[np.argmin(np.abs(y-.1))]],(len(q_),1)),np.zeros(len(q_))],None,None,weights(q_[:,1])) # 어깨
+        q_=np.stack([cap*np.sin(V_)*np.sin(U),cap*np.cos(V_)-.07,cap*np.sin(V_)*np.cos(U)],1)
+        if start is None:add('Sleeve',(q_,None),gridI(n,m),np.c_[np.tile(C[u[np.argmin(np.abs(y-.1))]],(len(q_),1)),np.zeros(len(q_))],None,None,weights(q_[:,1])) # 어깨
     else: r=K*hand;y=WR+(t-wrist)*K*hand
-    Q=np.stack([-x*r,-y,-z*r],1);add('Sleeve',(Q,None),arm_out(Q,inv.reshape(-1,3)),C[u],None,None,weights(Q[:,1]))
+    J=inv.reshape(-1,3);J=J if start is None else J[(y[J]>start).all(1)]
+    Q=np.stack([-x*r,-y,-z*r],1);add('Sleeve',(Q,None),arm_out(Q,J),C[u],None,None,weights(Q[:,1]))
 def export(out_path):
     buf=bytearray();Vw=[];Ac=[];M=[];nodes=[];mats=[]
     def view(b,t=None):

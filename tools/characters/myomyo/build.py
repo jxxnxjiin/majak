@@ -111,7 +111,7 @@ def tone(a, y, edge=1.):
 def dome(a, y, o=0):
     k = np.sqrt(np.clip(1-(np.maximum(y-cy, 0)/RY)**2, 0, 1)); rz = np.where(np.cos(a) > 0, .147, .152); return (RX+o)*k*np.sin(a), y, cz+(rz+o)*k*np.cos(a)
 def drop(t, end, top=.34, start=.04): return np.where(t < top, cy+RY*np.cos((start+(1-start)*t/top)*np.pi/2), cy+(end-cy)*np.clip((t-top)/(1-top), 0, 1))
-P = skin[1]; w = np.maximum(sm((P[:,1]-1.690)/.006), sm((-P[:,2]-.048*sm((1.625-P[:,1])/.03))/.012)*sm((P[:,1]-1.545)/.012)); skin[3][:,:3] = skin[3][:,:3]*(1-w[:,None])+DARK*w[:,None]
+P = skin[1]; w = np.maximum(sm((P[:,1]-1.690)/.006), sm((-P[:,2]-.048*sm((1.625-P[:,1])/.03))/.012)*sm((P[:,1]-1.598)/.014)); skin[3][:,:3] = skin[3][:,:3]*(1-w[:,None])+DARK*w[:,None]
 def bob(a, t, o, end): # 아래로 갈수록 부풀었다가 끝에서 안으로 말린다
     y = drop(t, end); return dome(a, y, .003+o+(.036-.012*np.maximum(0, np.cos(a)))*sm((1.72-y)/.13)-.020*sm((1.578-y)/.045))
 under = lambda u: (2*u-1)*np.pi
@@ -131,6 +131,8 @@ def side(s_, x0, dz):
 for s_ in (-1, 1):
     for a0, a1, x0, dz, e in ((1.0,1.32,.079,.008,176), (1.10,1.52,.088,-.004,189), (1.28,1.72,.100,-.018,187)):
         q = (a0, a1) if s_ > 0 else (a1, a0); leaf('Lock', tone, side(s_, x0, dz), q[0], q[1], float(Y(e)), 6, 20, .0075, .93, .4, ts=.60)
+
+ball('~Hair', (0, cy+RY+.0002, cz), (.024, .0034, .028), 0x553a42, 18, 8) # 정수리 가운데
 
 # ---------- 귀: 한쪽은 쫑긋, 한쪽은 접힌 빨간 귀
 def smooth_edge(E):
