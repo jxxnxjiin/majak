@@ -246,8 +246,9 @@ def smooth_lids(src,V,iris,rounds=3):
                     # 눈 안쪽은 위아래를 이어서, 바깥 피부는 멀어질수록 덜 움직인다
                     dy=np.where(t>=1,gu*np.exp(-((y-ru)/.0085)**2),np.where(t<=0,gl*np.exp(-((y-rl)/.0085)**2),gl+(gu-gl)*t.clip(0,1)));Q[a,1]+=dy*e
     print('눈꺼풀 남은 흔들림 %.2f mm'%(1000*max(worst)))
-def eyeliner(src,V,iris,weight=1.,wing=.27,lift=.050,ink=0x0b0812):
-    """눈 모양에 맞춘 매끈한 아이라인. 눈꺼풀 선을 낮은 차수의 곡선으로 맞춰 도안에서 딴 점의 흔들림을 없앤다"""
+def eyeliner(src,V,iris,weight=1.,wing=.27,inner=0.,lift=.050,ink=0x0b0812):
+    """눈 모양에 맞춘 매끈한 아이라인. 눈꺼풀 선을 낮은 차수의 곡선으로 맞춰 도안에서 딴 점의 흔들림을 없앤다.
+    inner: 눈 앞꼬리의 윗선을 살갗 위로 띄워 또렷하게 하는 정도"""
     P,I=src[0][1],src[0][2];M={'rest':P,**{m:V[m][0][1] for m in V}};remap={}
     for q in (-1,1):
         O=eye_hole(P,I,q,iris[0],iris[1]);O=O[2:-2];xs=O[:,0];xi,xo=xs[0],xs[-1];u=(xs-xi)/(xo-xi);pick=np.linspace(0,len(xs)-1,30).round().astype(int);u=u[pick]
@@ -281,14 +282,17 @@ def eyeliner(src,V,iris,weight=1.,wing=.27,lift=.050,ink=0x0b0812):
                 x=x+ext*L*1.0;y=y+lift*L*k**1.15*1.9+(t*1.0-.16)*th;z=z-ext*L*.62-.0006+.0022*np.sin(np.pi*t.clip(0,1))**.5-.12*t*th
                 x=x-np.where(w<.06,(.06-w)*L*.35,0) # 눈머리를 살짝 늘인다
             else:
-                th=weight*np.interp(w,[0,.25,.5,.75,.92,1],[.0,.0007,.0011,.0016,.0026,.0032]);top=base(w)@shape[m]['up'][1]
+                th=weight*np.interp(w,[0,.25,.5,.75,.92,1],[.0,.0007,.0011,.0016,.0026,.0032])*(sm((w-.15)/.16) if inner else 1);top=base(w)@shape[m]['up'][1]
                 y=np.where(w>.90,y+(top-y)*sm((w-.90)/.10)*.85,y)+(.25-t)*th;z=z+.0004+.0012*np.sin(np.pi*t)**.5
+            if inner: # 앞꼬리는 닫지 않고 열어 둔다. 윗선만 살갗에 묻히지 않게 띄우고 끝으로 갈수록 가늘어지고, 아랫선은 조금 떨어진 곳에서 시작한다
+                if which=='up':e=sm(1-w/.16);z=z+.0022*e;x=x-e*inner*.0011*t*sm(w/.05)
             return np.c_[q*x,y,z]
         for which,n,mm,end in (('up',46,5,1+wing),('lo',34,3,1.)):
-            g_u,g_t=np.meshgrid(np.linspace(0,1,n+1)**.9*end,np.linspace(0,1,mm+1));g_u=g_u.ravel();g_t=g_t.ravel();R=ribbon('rest',g_u,g_t,which);J=gridI(n,mm);nz=np.cross(R[J[:,1]]-R[J[:,0]],R[J[:,2]]-R[J[:,0]])[:,2].sum();J=J if nz>0 else J[:,::-1]
+            skip=.15 if inner else 0.
+            g_u,g_t=np.meshgrid(skip+(1-skip)*np.linspace(0,1,n+1)**(1.35 if inner else .9)*end if which=='lo' else np.linspace(0,1,n+1)**(1.35 if inner else .9)*end,np.linspace(0,1,mm+1));g_u=g_u.ravel();g_t=g_t.ravel();R=ribbon('rest',g_u,g_t,which);J=gridI(n,mm);nz=np.cross(R[J[:,1]]-R[J[:,0]],R[J[:,2]]-R[J[:,0]])[:,2].sum();J=J if nz>0 else J[:,::-1]
             add('Lids',(H(R),normals(R,J)),J,np.tile(lin(ink),(len(R),1)),None,{m:H(ribbon(m,g_u,g_t,which))-H(R) for m in V})
     return remap
-def face_parts(src,V,tint,iris,iris_size,keep,lash=.55,flat=True,liner=1.3,wing=.27,brow=None):
+def face_parts(src,V,tint,iris,iris_size,keep,lash=.55,flat=True,liner=1.3,wing=.27,brow=None,inner=0.):
     """얼굴, 눈꺼풀, 눈. 눈동자는 게임에서 그리므로 흰자에 그 자리(uv)만 적는다"""
     P,I,C=src[0][1],src[0][2],src[0][3][:,:3]*tint; N=normals(P,I); hf=keep(P)[I].all(1)
     nose(P,C)
@@ -296,7 +300,7 @@ def face_parts(src,V,tint,iris,iris_size,keep,lash=.55,flat=True,liner=1.3,wing=
     def sub(f,ms,name):
         u,inv=np.unique(I[f],return_inverse=True);Q=H(P[u]);lip=(P[u][:,2]>.03)*sm((.040-np.abs(P[u][:,0]))/.012)*sm((.0165-np.abs(P[u][:,1]-1.5745))/.006);add(name,(Q,N[u]),inv.reshape(-1,3),np.c_[C[u],1-lip],None,{m:H(V[m][0][1][u])-Q for m in ms})
     sub(hf&~lf,('happy','sad'),'Face');sub(lf,('blink','happy','sad'),'Lids')
-    O=eye_hole(P,I,1,iris[0],iris[1]);o=O[np.abs(O[:,0]-iris[0])<iris_size[0]*.25];top_,low_=o[:,1].mean()-.0009,o[:,2].mean();remap=eyeliner(src,V,iris,liner,wing)
+    O=eye_hole(P,I,1,iris[0],iris[1]);o=O[np.abs(O[:,0]-iris[0])<iris_size[0]*.25];top_,low_=o[:,1].mean()-.0009,o[:,2].mean();remap=eyeliner(src,V,iris,liner,wing,inner)
     iris=(iris[0],(top_+low_)/2+.015*(top_-low_));iris_size=(iris_size[0],max(1.05*(top_-low_),1.12*iris_size[0])) # 눈을 낮추면 동공도 따라 내려와야 졸려 보이지 않는다
     print('눈 높이 %.4f 눈동자 %.4f x %.4f, 가운데 %.4f'%(top_-low_,*iris_size,iris[1]))
     for k,(n,Q,J,D,_,tex) in enumerate(src[1:],1):

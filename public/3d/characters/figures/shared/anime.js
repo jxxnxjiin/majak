@@ -22,8 +22,8 @@ function anime(mesh, glow = .34, light = .36) {
 }
 
 /** 뒤집은 겉면을 화면에서 일정한 굵기로 넓혀 윤곽선을 그린다. 굵기는 정점 색의 알파에 들어 있다. */
-function ink(mesh) {
-  const mat = new T.MeshBasicMaterial({ color: 0x0d0b14, side: T.BackSide });
+function ink(mesh, color = 0x0d0b14) {
+  const mat = new T.MeshBasicMaterial({ color, side: T.BackSide });
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 color;\nvarying float vInk;')
@@ -88,9 +88,9 @@ function neckWeight(y, z) {
 /**
  * tools/characters/shared/anime.py 로 만든 모델의 머리.
  * iris 눈동자 색, dark 눈동자의 어두운 색, hair 머리카락 메시 이름 (제 색으로 hairGlow 만큼 더 밝힌다), bodyParts 몸에 붙는 메시, portrait 초상화 확대,
- * hang 위쪽만 고개를 따르고 아래는 몸에 남는 긴 머리
+ * line 윤곽선 색 (옅은 색 인물은 검정 대신 제 색을 어둡게 한 선이 어울린다), hang 위쪽만 고개를 따르고 아래는 몸에 남는 긴 머리
  */
-export function animeHead(model, { iris, dark, hair, hairGlow = .8, bodyParts, portrait, hang = [] }) {
+export function animeHead(model, { iris, dark, hair, hairGlow = .8, bodyParts, portrait, hang = [], line }) {
   const face = modelHead(model, { makeIris: animeIris(dark), irisColor: iris, skin: 0, hair: 0, bodyParts });
   const inner = face.head.children[0];
   // 고개를 숙여도 목이 깃을 뚫지 않게 목 아래는 몸을 따른다.
@@ -122,19 +122,19 @@ export function animeHead(model, { iris, dark, hair, hairGlow = .8, bodyParts, p
   for (const mesh of [...inner.children]) {
     if (!mesh.isMesh || mesh.name === 'Eyes') continue;
     anime(mesh, hair.includes(mesh.name) ? hairGlow : .5);
-    if (mesh.name !== 'Lids') ink(mesh);
+    if (mesh.name !== 'Lids') ink(mesh, line);
   }
   face.portraitScale = portrait;
   return face;
 }
 
 /** 머리와 같은 도구로 만든 몸. 팔은 어깨에서 손끝까지 한 메시다. parts 몸통 메시 이름, hairSize 머리카락까지 포함한 머리의 반지름 [x, y, z] */
-export function animeBody(model, root, body, { parts, shoulder, headAt, hairSize, glow = .62, armGlow = .5, ...rest }) {
+export function animeBody(model, root, body, { parts, shoulder, headAt, hairSize, glow = .62, armGlow = .5, line, ...rest }) {
   for (const name of parts) {
     const mesh = copyPart(model.getObjectByName(name));
     mesh.rotation.y = Math.PI;
     anime(mesh, glow);
-    ink(mesh);
+    ink(mesh, line);
     body.add(mesh);
   }
   const seated = seatedModel(model, root, body, 0, { shoulder, elbowPole: [.7, -.9, .4] });
@@ -142,7 +142,7 @@ export function animeBody(model, root, body, { parts, shoulder, headAt, hairSize
   root.traverse((mesh) => { if (mesh.name === 'Sleeve') sleeves.push(mesh); });
   for (const mesh of sleeves) {
     anime(mesh, armGlow);
-    ink(mesh);
+    ink(mesh, line);
   }
   const center = new T.Vector3(...headAt), size = new T.Vector3(...hairSize);
   const goal = new T.Vector3(), tip = new T.Vector3(), push = new T.Vector3();

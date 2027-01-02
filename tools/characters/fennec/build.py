@@ -31,9 +31,9 @@ def shell(name, rows, col, n=56):
         q = [np.interp(t, k, R[:,i]) for i in range(4)]; a = u*two
         return X(q[1]*np.sin(a)), Y(q[0]), X(q[3]+q[2]*np.cos(a))
     grid(name, n, (len(R)-1)*3, f, col)
-rib = lambda u, t: lin(WHITE)*(1-.13*(np.cos(u*two*28) > .62))[:,None]
+rib = lambda u, t: lin(WHITE)*(1-.07*g(t-.34, .05))[:,None] # 골 없는 민무늬. 접힌 목깃 아래만 살짝 어둡다
 belly = skin[3][np.argmin(np.linalg.norm(skin[1]-[0, 1.2, .1], axis=1)), :3]
-shell('Top', [(226,21.5,22,-9),(229,23,24,-9),(236,22.5,23.5,-9),(243,23,24,-9),(246,24.5,25.5,-9),(252,34,30,-8),(262,46,36,-6),(280,47,42,-3),(300,45,45,0),(320,41,43,0),(333,39,41,0),(336,38.5,40.5,0),(335,36,38,0)], rib, 84)
+shell('Top', [(226,21.5,22,-9),(229,23,24,-9),(236,22.5,23.5,-9),(243,23,24,-9),(246,24.5,25.5,-9),(252,34,30,-8),(262,46,36,-6),(280,47,42,-3),(300,45,45,0),(320,41,43,0),(333,39,41,0),(336,38.5,40.5,0),(335,36,38,0)], rib, 60)
 shell('Top', [(226,21.5,22,-9),(230,19.5,20,-9),(240,19,20,-9)], rib, 40)
 shell('Top', [(325,34,33,0),(345,33.5,32,0),(366,35,33,0)], lambda u, t: np.tile(belly, (len(u), 1)), 36)
 shell('Top', [(361,36,34.5,0),(375,38,36,0),(400,41,40,0),(440,46,46,0),(490,52,50,0)], BROWN, 40)
@@ -166,11 +166,10 @@ for q in (-1, 1):
         z = -20+.25*d*(1-2*u)+(-.62*d*np.sin(np.pi*u)**.8 if front else -1.05*d*np.sin(np.pi*u)**.6); return X(-q*p[:,0]), Y(p[:,1]), X(z)
     grid('Ears', 24, 26, lambda u, t: ear(u, t, True), ear_color, flip=q < 0)
     grid('Ears', 18, 22, lambda u, t: ear(u, t, False), lambda u, t: lin(0xf7e1ca)*(1-.10*g(t, .2))[:,None], flip=q > 0)
-    for bx, by, tx, ty, wd in ((-50,92,-88,66,13), (-56,104,-97,84,15), (-62,116,-99,103,15), (-68,127,-97,121,13), (-74,137,-92,136,10)): # 귀 안쪽 털
-        b0, b1 = np.array([bx, by], float), np.array([tx, ty], float); d = (b1-b0)/np.linalg.norm(b1-b0); nn = np.array([-d[1], d[0]])
-        def tuft(u, t, q=q):
-            v = b0+(b1-b0)*t[:,None]+nn*((u-.5)*wd*1.65*(1-t**1.5))[:,None]; return X(-q*v[:,0]), Y(v[:,1]), X(-25+5*np.sin(np.pi*u)*(1-t)+4*(1-t)-8*t)
-        grid('~Ears', 6, 8, tuft, lambda u, t: lin(0xfff4e8)*(1-.10*(1-np.sin(np.pi*u)))[:,None], flip=q > 0)
+    def fluff(u, t, q=q): # 귀 안쪽 털: 뿌리에서 한 덩어리로 부풀고 끝만 몇 번 갈라진다
+        f = (u*3) % 1; tip = (1-np.abs(2*f-1)**2.1)*(.62+.38*np.sin(np.pi*u)); reach = (17*np.sin(np.pi*np.clip(u, 0, 1))**.8+17*tip)*t
+        return X(-q*(-42-38*u-.88*reach)), Y(82+64*u-(.42+.25*(1-2*u))*reach), X(-25+6*np.sin(np.pi*np.clip(t, 0, 1))**.8-6*t)
+    grid('~Ears', 75, 8, fluff, lambda u, t: lin(0xfff6ec)*(.90+.10*t)[:,None], flip=q > 0)
 
 # ---------- 게임 형식으로 내보내기
 face_parts(src, V, 1., (WIDE*.0413, 1.6392), (0.0355, 0.0432), lambda P: (P[:,1] > 1.535) | ((P[:,1] > 1.475) & (np.abs(P[:,0]) < .046) & (P[:,2] > -.065)), .5)
