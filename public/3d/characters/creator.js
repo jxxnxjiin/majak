@@ -3,7 +3,7 @@ import { CAST, defOf, loadMe, portraitOf, saveMe } from './index.js';
 
 const $ = (id) => document.getElementById(id);
 const download = new URLSearchParams(location.search).has('portraits');
-const quality = localStorage.getItem('majak3d.quality') || 'low';
+const quality = localStorage.getItem('majak3d.quality') || 'medium';
 let studio, prepareFigures;
 if (download || quality !== 'low') {
   try {
