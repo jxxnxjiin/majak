@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>뒷골목 마작</title>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;900&display=swap" />
+  <link rel="stylesheet" href="3d/style.css" />
+  <!-- ponytail: CDN 에서 바로 로드. 배포할 때 번들러(Vite 등)로 묶으면서 npm 의존성으로 옮기기 -->
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body data-mode="lobby">
+  <p id="loading">자리를 준비하는 중…</p>
+  <script>
+    // 스크립트를 못 받거나 3D(WebGL)를 못 켜면 검은 화면만 남는다. 그럴 때 이유를 보여준다
+    addEventListener('error', () => {
+      const p = document.getElementById('loading');
+      if (p) p.textContent = '게임을 열지 못했습니다. npm run serve로 서버를 시작한 뒤 새로고침해 주세요.';
+    }, true);
+  </script>
+  <div id="vignette"></div>
+  <section id="board" aria-label="국과 도라"></section>
+  <div id="plates" aria-label="점수"></div>
+  <div id="centerScore" aria-hidden="true"></div>
+  <div id="preview" aria-hidden="true"></div>
+  <div id="menu">
+    <details id="settings">
+      <summary class="tag">화면 설정</summary>
+      <div class="paper">
+        <label>마작장<select id="theme">
+          <option value="alley">뒷골목</option><option value="ryokan">료칸</option>
+          <option value="hongkong">홍콩 야경</option><option value="casino">카지노</option><option value="cyber">사이버펑크</option>
+        </select></label>
+        <label>그래픽<select id="quality">
+          <option value="low">낮음 · CPU</option><option value="medium" selected>보통 · 3D</option><option value="high">높음 · 3D</option>
+        </select></label>
+        <small id="qualityNote">마작장과 그래픽을 바꾸면 화면을 다시 엽니다.</small>
+        <label>시야<input id="zoom" type="range" min="85" max="108" value="100"></label>
+        <button id="home">기본 시점</button>
+        <button id="fullscreen">전체 화면</button>
+        <label><input type="checkbox" id="hints">손 도움말 · 텐파이 표시</label>
+      </div>
+    </details>
+    <button id="leave" class="tag">나가기</button>
+  </div>
+  <div id="net" role="status" hidden>연결이 끊겼습니다. 다시 연결하는 중…</div>
+  <div id="shout" role="status"></div>
+  <aside id="helper" aria-label="손 도움말" tabindex="0"></aside>
+  <aside id="coach" role="status"></aside>
+  <div id="actions"></div>
+  <main id="lobby"></main>
+  <dialog id="dialog"></dialog>
+  <script type="module" src="3d/main.js"></script>
+</body>
+</html>
